@@ -414,3 +414,5 @@ person. It exists, with its command and its status item, only while `plaud-impor
 - **After a failed write the next one waits a moment** (`pluginDataStore`), so the caller that failed can put its value back first. All settings are written as one object, so the next save would otherwise store the value being undone.
 - **A failed save is tried once more a second later** with what is live by then, so a control that ignores the result loses nothing. If that fails too the person sees `settings-unsaved`.
 - **A caller that puts its own value back uses `putBack`** (`src/core/settingsRollback.ts`) or checks identity itself: a value changed since is never overwritten. For a single control use `saveSetting` (`src/ui/settings/saveSetting.ts`).
+
+**Waiting page, meetings:** to name first, then to review, then the rest, newest first. Two or more notes that may belong to a meeting are one closed line under its row (`foldNotes`), and go with it to Notes to file when filing is its only step. The status counter opens the page with the meetings in view.

@@ -11,7 +11,7 @@ import { MatchNotesModal } from '../modals/MatchNotesModal';
 import { openMeetingNames } from '../modals/MeetingNamesModal';
 import { openScribeWindow } from '../modals/ScribeImportModal';
 import { PROCESS_GROUPS, type ProcessAction, type ProcessGroup, type ProcessItem } from '../../services/process/processProjection';
-import { sliceRows, WAITING_PAGE_SIZE, type WaitingSnapshot } from '../../services/process/waitingModel';
+import { foldNotes, sliceRows, WAITING_PAGE_SIZE, type WaitingSnapshot } from '../../services/process/waitingModel';
 import { PROCESS_VIEW_TYPE } from './processRefresh';
 import { FileNoteModal } from '../modals/FileNoteModal';
 import { BringBackModal } from '../modals/BringBackModal';
@@ -67,6 +67,7 @@ export class ProcessView extends ItemView {
     private stripEl: HTMLElement | null = null;
     /** Asked to show the inbox: done once the page has been drawn with it */
     private wantInbox = false;
+    private wantMeetings = false;
     /** The weekly review: a mode of this page. Its step lives only in this open page, so leaving to a note and coming back keeps it. */
     private reviewing = false;
     /** The step shown, by what it is: a step that appears or goes after a reload must not move the person to another one */
@@ -163,6 +164,7 @@ export class ProcessView extends ItemView {
         if (snap.processing > 0) el.createDiv({ text: plural(t.processingLine, snap.processing), cls: 'setting-item-description ai-organiser-process-muted' });
 
         let focusTarget: HTMLElement | null = null;
+        let meetingsHeading: HTMLElement | null = null;
         let stripDrawn = false;
         for (const group of PROCESS_GROUPS) {
             if (group === 'filing' && !stripDrawn) { this.drawInbox(el, snap); stripDrawn = true; }
@@ -171,23 +173,25 @@ export class ProcessView extends ItemView {
             if (found.items.length === 0 && !found.error) continue;
             const total = snap.parts[group];
             const headingId = `ai-organiser-process-${this.uid}-${group}`;
-            el.createEl('h4', { text: `${t.groups[group]}${total > 0 && !found.error ? ` (${total})` : ''}`, attr: { id: headingId } });
+            const title = el.createEl('h4', { text: `${t.groups[group]}${total > 0 && !found.error ? ` (${total})` : ''}`, attr: { id: headingId } });
+            if (group === 'meetings') meetingsHeading = title;
             if (found.error) {
                 el.createDiv({ text: `${t.groupFailed} ${formatGuidance(describeError(this.plugin.t, found.error))}`, cls: 'setting-item-description ai-organiser-capture-warning' });
                 continue;
             }
-            // From two notes on: all of them and their meetings on one list, instead of a window for each
-            const own = group === 'meetings' ? found.items.filter((i) => i.route.type === 'join' && i.actions.includes('join')) : [];
+            const { rows, under } = foldNotes(found.items);
+            // From two notes on: all of them and their meetings on one list, instead of a window for each. Folded notes have it inside the fold.
+            const own = group === 'meetings' ? rows.filter((i) => i.route.type === 'join' && i.actions.includes('join')) : [];
             if (own.length > 1 && own.some((i) => i.route.type === 'join' && i.route.meetingId !== null)) {
                 const btn = el.createEl('button', { text: plural(t.matchNotes, own.length), cls: 'ai-organiser-process-more' });
                 this.cleanups.push(listen(btn, 'click', () => new MatchNotesModal(this.app, this.plugin).open()));
             }
             const limit = this.limits.get(group) ?? WAITING_PAGE_SIZE;
-            const { shown, more } = sliceRows(found.items, limit);
+            const { shown, more } = sliceRows(rows, limit);
             const list = el.createEl('ul', { cls: 'ai-organiser-action-rows', attr: { 'aria-labelledby': headingId } });
             shown.forEach((item, i) => {
-                this.cleanups.push(this.row(list, item));
-                list.lastElementChild?.querySelectorAll('button').forEach((b, bi) => { (b as HTMLElement).dataset.waitingKey = `${group}|${item.sourceId}|${bi}`; });
+                this.cleanups.push(this.row(list, item, under.get(item.sourceId)));
+                list.lastElementChild?.querySelectorAll(':scope > .ai-organiser-action-row-buttons > button').forEach((b, bi) => { (b as HTMLElement).dataset.waitingKey = `${group}|${item.sourceId}|${bi}`; });
                 if (held && !focusItem) { const again = list.lastElementChild?.querySelector(`button[data-waiting-key="${held.replace(/"/g, '')}"]`); if (again) focusTarget = again as HTMLElement; }
                 if (focusItem?.group === group && i === focusItem.from) focusTarget = list.lastElementChild?.querySelector('button') ?? null;
             });
@@ -203,7 +207,15 @@ export class ProcessView extends ItemView {
         if (snap.setAside.length > 0) this.drawSetAside(el, snap);
         const strip = this.stripEl as HTMLElement | null;
         const heading = strip?.querySelector<HTMLElement>('h4') ?? null;
-        if (wanted && strip) { strip.scrollIntoView({ block: 'start' }); heading?.focus(); }
+        // Used up like the inbox request. A short group above the meetings stays in view; a long one does not hide them.
+        const toMeetings = this.wantMeetings && snap !== null;
+        if (snap) this.wantMeetings = false;
+        const meetingsAt = meetingsHeading as HTMLElement | null;
+        if (toMeetings && meetingsAt) {
+            this.contentEl.scrollTop = 0;
+            if (meetingsAt.offsetTop > this.contentEl.clientHeight / 3) meetingsAt.scrollIntoView({ block: 'start' });
+        }
+        else if (wanted && strip) { strip.scrollIntoView({ block: 'start' }); heading?.focus(); }
         else {
             // Not an explicit move: the page stays where it was, the focus returns without scrolling, and a focused heading stays in view.
             if (!focusItem) this.contentEl.scrollTop = place;
@@ -318,6 +330,12 @@ export class ProcessView extends ItemView {
         return true;
     }
 
+    /** Bring the meetings into view: the page opened from the status item comes here. */
+    showMeetings(): void {
+        this.wantMeetings = true;
+        if (this.snapshot) this.draw(this.snapshot);
+    }
+
     /** Show the inbox strip: the page opened from "Process my inbox" comes here. */
     showInbox(): void {
         this.wantInbox = true;
@@ -356,7 +374,7 @@ export class ProcessView extends ItemView {
         }));
     }
 
-    private row(list: HTMLElement, item: ProcessItem): () => void {
+    private row(list: HTMLElement, item: ProcessItem, notes?: ProcessItem[]): () => void {
         const t = this.plugin.t.process;
         const label: Record<ProcessAction, string> = { review: t.actions.review, retry: t.actions.retry, open: t.actions.open, name: t.actions.name, reviewActions: t.actions.reviewActions, choose: t.actions.choose, setup: t.actions.setup, file: t.actions.file, later: t.actions.later, done: t.actions.done, join: t.actions.join, notMeeting: t.actions.notMeeting, late: t.actions.late, import: t.actions.import, remove: t.actions.remove, openTranscript: t.actions.openTranscript };
         const detail = item.group === 'handbacks' && item.detail ? (item.detail === 'new' ? t.handbackNew : plural(t.handbackWaiting, Number(item.detail))) : item.group === 'backToday' && item.detail ? t.backSince.replace('{date}', describeShortDay(item.detail, Date.now())) : item.detail;
@@ -364,7 +382,7 @@ export class ProcessView extends ItemView {
         const release = renderActionRow(list, {
             title: item.title,
             ...(detail || item.agenda ? { detail: [detail, item.agenda?.text, item.agenda?.lastMet ? `${this.plugin.t.rhythm.lastMetLine.replace('{date}', describeShortDay(item.agenda.lastMet.day, Date.now()))} ${titleWithoutDay(item.agenda.lastMet.title, item.agenda.lastMet.day)}` : ''].filter(Boolean).join('\n') } : {}),
-            ...((item.agenda && item.agenda.waiting.length > 0) || item.lastTime !== undefined ? { extra: (el: HTMLElement) => this.rowFolds(el, item) } : {}),
+            ...((item.agenda && item.agenda.waiting.length > 0) || item.lastTime !== undefined || notes ? { extra: (el: HTMLElement) => this.rowFolds(el, item, notes) } : {}),
             ...(item.heldReason ? { held: this.heldText(item.heldReason) } : {}),
             actions: item.actions.map((a) => ({ label: label[a], ...(a === 'name' ? { tip: t.actions.nameTip } : a === 'reviewActions' ? { tip: t.actions.reviewActionsTip } : {}), onClick: () => { void this.go(item, a); } })),
         });
@@ -374,11 +392,31 @@ export class ProcessView extends ItemView {
 
     private readonly openFolds = new Set<string>();
     /** What stands under a row: the lines a person is waited for, and what is open from the last time of the meeting. */
-    private rowFolds(el: HTMLElement, item: ProcessItem): () => void {
+    private rowFolds(el: HTMLElement, item: ProcessItem, notes?: ProcessItem[]): () => void {
         const releases = [
+            ...(notes ? [this.notesFold(el, item, notes)] : []),
             ...(item.agenda && item.agenda.waiting.length > 0 ? [this.agendaFold(el, item)] : []),
             ...(item.lastTime !== undefined ? [mountLastTime(el.createDiv(), this.plugin, item.lastTime, { page: true, folds: this.openFolds })] : []),
         ];
+        return () => { for (const r of releases) r(); };
+    }
+
+    /** The notes that may belong to a meeting, closed until asked for; inside, all of them at once or one by one. */
+    private notesFold(el: HTMLElement, item: ProcessItem, notes: ProcessItem[]): () => void {
+        const t = this.plugin.t.process;
+        const key = `notes:${item.sourceId}`;
+        // On the row, not in its text column: opened, it takes the whole width and the meeting's own buttons stay beside its title
+        const fold = (el.parentElement ?? el).createEl('details', { cls: 'ai-organiser-process-notes' });
+        fold.open = this.openFolds.has(key);
+        const sameDay = notes.every((n) => n.detail === this.plugin.t.meetingJoin.sameDay.replace('{meeting}', () => item.title));
+        fold.createEl('summary', { text: plural(sameDay ? t.notesSameDay : t.notesMayBelong, notes.length) });
+        const releases = [listen(fold, 'toggle', () => { if (fold.open) this.openFolds.add(key); else this.openFolds.delete(key); })];
+        releases.push(listen(fold.createEl('button', { text: t.matchAll, cls: 'ai-organiser-process-more' }), 'click', () => new MatchNotesModal(this.app, this.plugin).open()));
+        const list = fold.createEl('ul', { cls: 'ai-organiser-action-rows' });
+        for (const note of notes) {
+            releases.push(this.row(list, note));
+            list.lastElementChild?.querySelectorAll('button').forEach((b, bi) => { (b as HTMLElement).dataset.waitingKey = `notes|${note.sourceId}|${bi}`; });
+        }
         return () => { for (const r of releases) r(); };
     }
 

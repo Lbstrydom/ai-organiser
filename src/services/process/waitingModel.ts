@@ -91,22 +91,27 @@ export function meetingItems(input: MeetingItemsInput): ProcessItem[] {
         else { actions = open; route = path ? { type: 'open-note', path } : { type: 'names', meetingId: id }; }
         out.push({ sourceId: id, group: 'meetings', title: shownTitle, ...(detail ? { detail } : {}), actions, route, ...(path ? { path } : {}), sort: day });
     }
-    // Newest first; the title keeps equal days in a stable order.
-    out.sort((a, b) => b.sort.localeCompare(a.sort) || a.title.localeCompare(b.title) || (a.sourceId < b.sourceId ? -1 : 1));
+    // To name first, then to review, then the rest; newest first within each. The title keeps equal days in a stable order.
+    const step = (i: ProcessItem): number => (i.route.type === 'names' ? 0 : i.route.type === 'meeting-review' ? 1 : 2);
+    out.sort((a, b) => step(a) - step(b) || b.sort.localeCompare(a.sort) || a.title.localeCompare(b.title) || (a.sourceId < b.sourceId ? -1 : 1));
     return out.map(({ sort: _sort, ...item }) => item);
 }
 
+/** A line about a note that may belong to the meeting row it stands under; its meeting's id. */
+const mayBelongTo = (i: ProcessItem): string | null => (i.route.type === 'join' && i.uncounted === true ? i.route.meetingId : null);
+
 /**
- * A meeting whose only step left is filing is a note to file, not a meeting that waits: it is listed and counted there, once. One with a
- * line of its own under it (a note or pages to add) stays where it is.
+ * A meeting whose only step left is filing is a note to file, not a meeting that waits: it is listed and counted there, once, and the notes
+ * that may belong to it go with it. One with pages that came later stays where it is.
  */
 export function moveToFiling(groups: readonly ProcessGroupResult[]): ProcessGroupResult[] {
     const meetings = groups.find((g) => g.group === 'meetings');
     const filing = groups.find((g) => g.group === 'filing');
     if (!meetings || !filing || filing.error) return [...groups];
-    const followed = new Set(meetings.items.flatMap((i) => (i.route.type === 'join' && i.route.meetingId ? [i.route.meetingId] : i.sourceId.startsWith('late:') ? [i.sourceId.slice(5)] : [])));
-    const move = meetings.items.filter((i) => i.route.type === 'file-note' && !followed.has(i.sourceId));
-    if (move.length === 0) return [...groups];
+    const late = new Set(meetings.items.flatMap((i) => (i.sourceId.startsWith('late:') ? [i.sourceId.slice(5)] : [])));
+    const ids = new Set(meetings.items.filter((i) => i.route.type === 'file-note' && !late.has(i.sourceId)).map((i) => i.sourceId));
+    if (ids.size === 0) return [...groups];
+    const move = meetings.items.filter((i) => ids.has(i.sourceId) || ids.has(mayBelongTo(i) ?? ''));
     const moved = new Set(move);
     const paths = new Set(move.map((i) => i.path));
     return groups.map((g) => {
@@ -114,6 +119,21 @@ export function moveToFiling(groups: readonly ProcessGroupResult[]): ProcessGrou
         if (g.group === 'filing') return { ...g, items: [...move.map((i): ProcessItem => ({ ...i, group: 'filing' })), ...g.items.filter((i) => !paths.has(i.path))] };
         return g;
     });
+}
+
+/** Two or more notes that may belong to a meeting are drawn closed under it, not as rows of their own. */
+export function foldNotes(items: readonly ProcessItem[]): { rows: ProcessItem[]; under: Map<string, ProcessItem[]> } {
+    const listed = new Set(items.map((i) => i.sourceId));
+    const byMeeting = new Map<string, ProcessItem[]>();
+    for (const i of items) {
+        const id = mayBelongTo(i);
+        if (id === null || !listed.has(id)) continue;
+        const known = byMeeting.get(id);
+        if (known) known.push(i); else byMeeting.set(id, [i]);
+    }
+    const under = new Map([...byMeeting].filter(([, lines]) => lines.length > 1));
+    const folded = new Set([...under.values()].flat());
+    return { rows: items.filter((i) => !folded.has(i)), under };
 }
 
 /**

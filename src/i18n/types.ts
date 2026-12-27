@@ -4592,6 +4592,9 @@ export interface Translations {
     },
     process: {
         matchNotes: string;
+        notesSameDay: string;
+        notesMayBelong: string;
+        matchAll: string;
         title: string;
         refresh: string;
         nothingEnabled: string;

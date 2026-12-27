@@ -11234,3 +11234,8 @@ button.ai-organiser-scribe-found {
 .ai-organiser-meeting-done .ai-organiser-done-row .setting-item-name,
 .ai-organiser-meeting-done .ai-organiser-capture-row-title { color: var(--text-muted); }
 .ai-organiser-meeting-done .ai-organiser-done-row { padding-block: var(--size-4-2); }
+
+/* What's waiting for me: the notes that may belong to a meeting, closed under its row */
+.ai-organiser-process-notes { flex: 1 1 100%; order: 1; }
+.ai-organiser-process-notes > summary { cursor: pointer; font-size: var(--font-ui-smaller); color: var(--text-muted); padding-block: var(--size-4-1); }
+.is-mobile .ai-organiser-process-notes > summary { min-height: 44px; }

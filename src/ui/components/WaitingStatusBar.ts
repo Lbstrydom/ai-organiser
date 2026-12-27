@@ -42,7 +42,9 @@ export class WaitingStatusBar {
     private el: HTMLElement | null = null;
     private unsubscribe: (() => void) | null = null;
 
-    constructor(private readonly plugin: AIOrganiserPlugin, private readonly store: WaitingStore, private readonly open: () => void) {}
+    constructor(private readonly plugin: AIOrganiserPlugin, private readonly store: WaitingStore, private readonly open: (at?: 'meetings') => void) {}
+
+    private meetings = false;
 
     mount(): void {
         if (Platform.isMobile || this.el || typeof this.plugin.addStatusBarItem !== 'function') return;
@@ -51,8 +53,9 @@ export class WaitingStatusBar {
         el.setAttribute('role', 'button');
         el.setAttribute('tabindex', '0');
         el.hide();
-        el.addEventListener('click', this.open);
-        el.addEventListener('keydown', (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.open(); } });
+        const go = (): void => this.open(this.meetings ? 'meetings' : undefined);
+        el.addEventListener('click', go);
+        el.addEventListener('keydown', (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
         this.el = el;
         this.unsubscribe = this.store.subscribe((s) => this.draw(s));
     }
@@ -60,6 +63,7 @@ export class WaitingStatusBar {
     private draw(s: WaitingSnapshot): void {
         const el = this.el;
         if (!el) return;
+        this.meetings = s.parts.meetings > 0;
         const out = waitingStatus(s, this.plugin.t.process);
         if (!out) { el.hide(); return; }
         el.empty();
