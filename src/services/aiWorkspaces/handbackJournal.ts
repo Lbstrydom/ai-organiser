@@ -89,7 +89,7 @@ export function supersede(records: Readonly<Record<string, HandbackRecord>>, id:
         if (r.id !== id && r.notePath !== current.notePath) { out[r.id] = r; continue; }
         const items: Record<string, JournalItem> = {};
         for (const [key, it] of Object.entries(r.items)) {
-            const { replaced: _old, ...rest } = it;
+            const rest: JournalItem = { section: it.section, state: it.state, ...(it.error ? { error: it.error } : {}) };
             items[key] = r.id === id || it.state === 'applied' || it.state === 'applying' ? rest : { ...rest, replaced: true };
         }
         out[r.id] = { ...r, items };
