@@ -866,7 +866,7 @@ recording. The setting `recordingCleanup` is `unset` (ask the first time it woul
   to delete permanently; exactly one reference in the whole vault, the note's own embed line.
 - A stretch of more than 5 minutes without words, or a long silent end (over 3 minutes and a tenth), is **asked**, never guessed; the yes is
   for exactly those times.
-- **Order:** checks, one last look with nothing awaited, `fileManager.trashFile`, then the player line is then taken out of the note through `applyNoteEdit`; nothing is written in its place, and Undo puts it back. A refused note write puts the file back. A crash between the two leaves a missing embed and
+- **Order:** checks, one last look with nothing awaited, `fileManager.trashFile`, then the player line is taken out of the note through `applyNoteEdit`; nothing is written in its place, and Undo puts it back. A refused note write puts the file back. A crash between the two leaves a missing embed and
   the file in the bin. Undo (in the filing notice) writes the file back from the bytes that were hashed.
 - "Keep the recording" in the filing window writes `aio-keep-recording`.
 - The names window says when there is no recording to play.

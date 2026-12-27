@@ -9,9 +9,9 @@ import { cleanAfterFiling } from '../src/ui/recordingCleanupFlow';
 import { en } from '../src/i18n/en';
 import type { JournalEntry } from '../src/services/meetingPipeline/processingJournal';
 
-const answers = vi.hoisted(() => ({ queue: [] as string[], asked: [] as string[] }));
+const answers = vi.hoisted(() => ({ queue: [] as string[], asked: [] as string[], labels: [] as unknown[] }));
 vi.mock('../src/ui/modals/ConfirmationModal', () => ({
-    answerWithModal: vi.fn(async (_p: unknown, title: string) => { answers.asked.push(title); return answers.queue.shift() ?? 'closed'; }),
+    answerWithModal: vi.fn(async (_p: unknown, title: string, _b: string, labels: unknown) => { answers.asked.push(title); answers.labels.push(labels); return answers.queue.shift() ?? 'closed'; }),
 }));
 
 const AUDIO = 'Meetings audio/standup.m4a';
@@ -58,7 +58,7 @@ async function world(): Promise<World> {
 }
 
 let w: World;
-beforeEach(async () => { w = await world(); answers.queue = []; answers.asked = []; });
+beforeEach(async () => { w = await world(); answers.queue = []; answers.asked = []; answers.labels = []; });
 
 describe('binRecording', () => {
     it('bins the recording and takes its player out of the note; Undo puts both back', async () => {
@@ -256,5 +256,13 @@ describe('"Keep the recording" on the note', () => {
         expect(await setKeepRecording({} as never, file as never, false)).toBe(true);
         expect(text).not.toContain('aio-keep-recording');
         vi.restoreAllMocks();
+    });
+});
+
+describe('the silent-end question and the keyboard', () => {
+    it('asks for the focus on the button that keeps', async () => {
+        w.set.duration = 2400;
+        await cleanAfterFiling({ settings: { recordingCleanup: 'on' }, saveSettings: async () => {}, t: en } as unknown as Parameters<typeof cleanAfterFiling>[0], NOTE, w.ports);
+        expect(answers.labels.at(-1)).toMatchObject({ confirm: en.recordingCleanup.silentNo, focusConfirm: true });
     });
 });
