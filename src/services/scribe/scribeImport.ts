@@ -282,7 +282,8 @@ async function newNote(env: ImportEnv, plan: SourcePlan, notePath: string, built
                 parts.push(`![[${stored.value}]]\n`);
             }
         }
-        parts.push('## Highlights\n');
+        // Chapter headings stand at the same level: one empty heading above the first would say nothing.
+        if (!built.some((b) => b.block.chapter)) parts.push('## Highlights\n');
     } else {
         parts.push(`---\ntitle: ${JSON.stringify(plan.title)}\nsource: kindle-scribe\nkindle_notebook: ${plan.sourceId}\npages: ${parsed.pages.length}\nlast_synced: ${new Date(env.now()).toISOString()}\ntags: []\n---\n`);
         parts.push(`# ${plan.title}\n`);

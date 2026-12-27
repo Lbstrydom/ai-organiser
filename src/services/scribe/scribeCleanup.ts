@@ -58,7 +58,10 @@ export type Trash = (path: string) => Promise<void>;
 
 /** The system bin. It refuses (throws) where there is none, so a file is never deleted for good. */
 export const systemTrash = (): Trash | null => {
-    const shell = desktopRequire<{ shell?: { trashItem?: Trash } }>('electron')?.shell;
+    type Shell = { trashItem?: Trash };
+    const electron = desktopRequire<{ shell?: Shell; remote?: { shell?: Shell } }>('electron');
+    // Called from the window itself, `shell.trashItem` fails on Windows ("Failed to create FileOperation instance"): the main process's works.
+    const shell = electron?.remote?.shell?.trashItem ? electron.remote.shell : electron?.shell;
     return shell?.trashItem ? (path) => shell.trashItem!(path) : null;
 };
 

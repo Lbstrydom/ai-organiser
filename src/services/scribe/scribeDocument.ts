@@ -55,6 +55,6 @@ export interface OpenedScribePdf {
 export const MAX_SCRIBE_BYTES = 60 * 1024 * 1024;
 export const MAX_SCRIBE_PAGES = 500;
 /** A page with less ink than this share is blank: it says nothing about which notebook it is from, and is never sent. */
-export const BLANK_INK_SHARE = 0.002;
+export const BLANK_INK_SHARE = 0.0002;
 export const THUMB_W = 32;
 export const THUMB_H = 42;
