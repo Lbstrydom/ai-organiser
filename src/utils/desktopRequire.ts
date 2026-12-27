@@ -29,6 +29,7 @@ export function getOs(): typeof import('os') | undefined {
 }
 
 type ElectronModule = {
+    webUtils?: { getPathForFile?: (file: File) => string };
     remote?: { dialog?: unknown; BrowserWindow?: unknown };
     dialog?: unknown;
     BrowserWindow?: unknown;

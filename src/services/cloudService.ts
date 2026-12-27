@@ -67,6 +67,9 @@ export function resolveModelOverride(
     return resolved;
 }
 
+
+/** Failures that a next request would meet again. */
+const LASTING_FAILURES: ReadonlySet<AiFailure> = new Set(['key-refused', 'no-access', 'no-credit', 'model-unknown', 'not-there', 'no-connection', 'not-running']);
 export class CloudLLMService extends BaseLLMService implements MultimodalLLMService {
     private adapter: BaseAdapter;
     private readonly adapterType: AdapterType;
@@ -1044,8 +1047,8 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
             // retried + conservative >TPM fail-fast (PDF is the high-TPM workload).
             failure = 'no-connection';
             const response = this.isAzureAdapter()
-                ? await this.sendMultimodalAzure(opts, timeoutMs, options?.maxTokens, options?.test ? 1 : this.MAX_RETRIES)
-                : await this.requestWithTimeout(requestUrl(opts), timeoutMs);
+                ? await this.sendMultimodalAzure(opts, timeoutMs, options?.maxTokens, options?.test ? 1 : this.MAX_RETRIES, options?.signal)
+                : await this.requestWithTimeout(options?.signal ? abortableRequestUrl(opts, { signal: options.signal }) : requestUrl(opts), timeoutMs);
 
             if (response.status < 200 || response.status >= 300) {
                 const responseText = response.text;
@@ -1093,7 +1096,8 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
             if (error instanceof DeclinedError) return { success: false, declined: true, error: aiErrorText(error) };
             const said = failureIn(error) ?? (failure === 'no-answer' ? undefined : failure);
             const timedOut = errorMessage === REQUEST_TIMEOUT_ERROR || errorMessage === 'Request timed out';
-            return { success: false, error: aiErrorText(error, said), ...(timedOut ? { timedOut } : {}), ...kind() };
+            const lasting = said !== undefined && LASTING_FAILURES.has(said);
+            return { success: false, error: aiErrorText(error, said), ...(timedOut ? { timedOut } : {}), ...(lasting ? { lasting } : {}), ...kind() };
         }
     }
 
@@ -1116,10 +1120,11 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
         timeoutMs: number,
         maxTokens?: number,
         tries = this.MAX_RETRIES,
+        signal?: AbortSignal,
     ): Promise<import('obsidian').RequestUrlResponse> {
         let last!: import('obsidian').RequestUrlResponse;
         for (let attempt = 0; attempt < tries; attempt++) {
-            last = await this.pacedRequestUrl(opts, timeoutMs);
+            last = await this.pacedRequestUrl(opts, timeoutMs, signal);
             if (last.status >= 200 && last.status < 300) return last;
 
             const info = parseAzureRateLimitHeaders(last.headers);
@@ -1128,14 +1133,14 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
                 const est = estimateMultimodalMinTokens(maxTokens);
                 if (classifyTpm(errBody, info, est)) throw this.azureTpmError(info.limitTokens, est); // immediate >TPM
                 if (attempt < tries - 1) {
-                    await abortableSleep(computeAzureBackoffMs(info, attempt));
+                    await abortableSleep(computeAzureBackoffMs(info, attempt), signal);
                     continue;
                 }
                 // Exhausted on a token-dimension 429 (the conservative est couldn't
                 // pre-empt) → still surface the actionable >TPM error (audit M4).
                 if (info.limitTokens != null && /token/i.test(errBody)) throw this.azureTpmError(info.limitTokens, est);
             } else if (this.RETRIABLE_STATUSES.has(last.status) && attempt < tries - 1) {
-                await abortableSleep(computeAzureBackoffMs(info, attempt));
+                await abortableSleep(computeAzureBackoffMs(info, attempt), signal);
                 continue;
             }
             return last; // non-retriable, or exhausted non-token-429 → caller formats it

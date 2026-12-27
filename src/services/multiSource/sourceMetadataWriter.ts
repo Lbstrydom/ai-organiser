@@ -9,6 +9,7 @@
  * `summaryParity` golden test holds.
  */
 
+import { fileUrl, pdfSourceKind } from '../../utils/pdfSource';
 import type { NoteMutation } from '../noteEdit/noteMutation';
 import type { SourceReference, NoteSourceType } from '../../utils/noteStructure';
 import type { SelectedSources } from '../../ui/modals/MultiSourceModal';
@@ -70,7 +71,10 @@ export function addSourceReferences(
             const ref: SourceReference = {
                 type: toReferenceType(processed.type),
                 title: processed.title,
-                link: processed.url,
+                // A PDF outside the vault: a link that opens the file
+                link: processed.type === 'pdf' && pdfSourceKind(processed.url, () => vaultFilePaths.has(processed.url as string)) === 'file'
+                    ? fileUrl(processed.url)
+                    : processed.url,
                 date: processed.date,
                 isInternal: vaultFilePaths.has(processed.url),
             };

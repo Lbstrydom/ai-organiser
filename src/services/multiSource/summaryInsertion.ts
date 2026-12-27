@@ -92,6 +92,9 @@ export class SummaryInsertion {
         const allSources = outcomes.map((o) => o.processed);
 
         let combinedOutput = '\n\n## Summary\n\n';
+        for (const o of successes) {
+            if (o.notice) combinedOutput += `${o.notice.trimEnd()}\n> *${o.label}*\n\n`;
+        }
 
         if (summaries.length === 1) {
             combinedOutput += summaries[0];

@@ -56,8 +56,9 @@ export interface PdfHandle {
     getPageLines(page: number): Promise<string>;
     /** Figure-bearing pages (highest-signal first), truncated to `maxVisualPages` (G3). */
     detectFigurePages(maxVisualPages?: number): Promise<DetectFiguresResult>;
-    /** Bounded raster of a page as a data URI; never holds it — caller embeds + discards (C25). */
-    renderPageImage(page: number, maxPx?: number): Promise<Result<string>>;
+    /** Bounded raster of a page as a data URI; never holds it — caller embeds + discards (C25). `longEdge` draws the page with
+     *  its long side that many pixels, also upwards: a page is measured in points, too few to read small print. */
+    renderPageImage(page: number, maxPx?: number, longEdge?: number): Promise<Result<string>>;
     /** Destroys the PDFDocumentProxy. Idempotent. */
     dispose(): void;
 }
@@ -87,7 +88,7 @@ interface PdfPageProxy {
     getTextContent(): Promise<{ items: Array<{ str?: string; hasEOL?: boolean }> }>;
     getOperatorList(): Promise<{ fnArray: number[]; argsArray: unknown[][] }>;
     getViewport(opts: { scale: number }): { width: number; height: number };
-    render(opts: { canvasContext: unknown; viewport: unknown }): { promise: Promise<void> };
+    render(opts: { canvasContext: unknown; viewport: unknown; intent?: string }): { promise: Promise<void> };
     objs?: { get(name: string, cb?: (o: unknown) => void): unknown };
     commonObjs?: { get(name: string, cb?: (o: unknown) => void): unknown };
     cleanup?: () => void;
@@ -204,16 +205,19 @@ class PdfHandleImpl implements PdfHandle {
         return { pages, capped };
     }
 
-    async renderPageImage(page: number, maxPx = MAX_PAGE_IMAGE_PIXELS): Promise<Result<string>> {
+    async renderPageImage(page: number, maxPx = MAX_PAGE_IMAGE_PIXELS, longEdge?: number): Promise<Result<string>> {
         if (!this.deps.createCanvas) return err('render-unavailable: no canvas factory');
         const p = await this.pdf.getPage(page);
         try {
             const base = p.getViewport({ scale: 1 });
-            const scale = Math.min(1, Math.sqrt(Math.max(1, maxPx) / Math.max(1, base.width * base.height)));
+            const scale = longEdge
+                ? longEdge / Math.max(1, base.width, base.height)
+                : Math.min(1, Math.sqrt(Math.max(1, maxPx) / Math.max(1, base.width * base.height)));
             const vp = p.getViewport({ scale });
             const made = this.deps.createCanvas(Math.ceil(vp.width), Math.ceil(vp.height));
             if (!made || !made.context) return err('render-unavailable: canvas creation failed');
-            await p.render({ canvasContext: made.context, viewport: vp }).promise;
+            // 'print' does not wait for screen frames: a long read goes on while the window is hidden.
+            await p.render({ canvasContext: made.context, viewport: vp, ...(longEdge ? { intent: 'print' } : {}) }).promise;
             const canvas = made.canvas as { toDataURL?: (t?: string, q?: number) => string };
             const url = canvas.toDataURL?.('image/jpeg', 0.82) ?? '';
             return url.startsWith('data:image/') ? ok(url) : err('render-failed: empty data url');

@@ -660,6 +660,14 @@ export const GUIDANCE_CODES = [
     'ai-facts-unreadable',
     'azure-address-invalid',
     'local-ai-not-running',
+    // Summarising a PDF
+    'pdf-link-private',
+    'pdf-link-not-pdf',
+    'pdf-download-failed',
+    'pdf-not-found',
+    'pdf-desktop-only',
+    'pdf-cannot-split',
+    'pdf-no-pages-read',
 ] as const;
 
 export type GuidanceCode = (typeof GUIDANCE_CODES)[number];

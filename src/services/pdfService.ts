@@ -3,7 +3,11 @@
  * Handles PDF files for multimodal LLM summarization
  */
 
-import { App, TFile } from 'obsidian';
+import { App, TFile, requestUrl } from 'obsidian';
+import { abortableRequestUrl } from '../utils/abortableRequestUrl';
+import { driveDownloadUrl, driveFileId, looksLikePdf } from '../utils/pdfSource';
+import { PDF_MAX_BYTES } from './pdf/pdfSummaryReader';
+import type { GuidanceCode } from '../core/friendlyErrors';
 import { getFs, getPath } from '../utils/desktopRequire';
 import { logger } from '../utils/logger';
 
@@ -20,6 +24,15 @@ export interface PdfServiceResult {
     content?: PdfContent;
     error?: string;
 }
+
+/** The bytes of a PDF to summarise, wherever it is. `filePath`: the vault path, the file on this computer, or the address. */
+export interface PdfBytes {
+    fileName: string;
+    filePath: string;
+    bytes: ArrayBuffer;
+}
+
+export type PdfBytesResult = { ok: true; value: PdfBytes } | { ok: false; error: GuidanceCode };
 
 // Max PDF size (20MB) - most multimodal APIs have limits
 const MAX_PDF_SIZE_BYTES = 20 * 1024 * 1024;
@@ -130,7 +143,6 @@ export class PdfService {
                 return { success: false, error: 'PDF download requires HTTPS. Insecure HTTP URLs are not supported.' };
             }
 
-            const { requestUrl } = await import('obsidian');
             const response = await requestUrl({ url, method: 'GET' });
 
             if (!response.arrayBuffer) {
@@ -174,6 +186,85 @@ export class PdfService {
             const message = error instanceof Error ? error.message : 'Unknown error';
             return { success: false, error: `Failed to download PDF from URL: ${message}` };
         }
+    }
+
+    /** A PDF of the vault, to summarise. Its size does not matter here: a large one is read in parts. */
+    async readVaultPdfBytes(file: TFile): Promise<PdfBytesResult> {
+        if (file.stat.size > PDF_MAX_BYTES) return { ok: false, error: 'pdf-cannot-split' };
+        try {
+            return { ok: true, value: { fileName: file.name, filePath: file.path, bytes: await this.app.vault.readBinary(file) } };
+        } catch (error) {
+            logger.warn('Core', 'Could not read the PDF:', error);
+            return { ok: false, error: 'pdf-not-found' };
+        }
+    }
+
+    /** A PDF outside the vault: a file on this computer, read where it is and never written, or a web address. */
+    async readOutsidePdfBytes(source: string, signal?: AbortSignal): Promise<PdfBytesResult> {
+        if (/^https?:\/\//i.test(source)) return this.downloadPdfBytes(source, signal);
+        const fs = getFs()?.promises;
+        const pathMod = getPath();
+        if (!fs || !pathMod) return { ok: false, error: 'pdf-desktop-only' };
+        try {
+            const path = this.normalizeExternalPath(source);
+            const stats = await fs.stat(path);
+            if (!stats.isFile()) return { ok: false, error: 'pdf-not-found' };
+            if (stats.size > PDF_MAX_BYTES) return { ok: false, error: 'pdf-cannot-split' };
+            const data = await fs.readFile(path);
+            const bytes = new Uint8Array(data.byteLength);
+            bytes.set(data);
+            return { ok: true, value: { fileName: pathMod.basename(path), filePath: path, bytes: bytes.buffer } };
+        } catch (error) {
+            logger.warn('Core', 'Could not read the PDF:', error);
+            return { ok: false, error: 'pdf-not-found' };
+        }
+    }
+
+    /** Nothing is saved: the note links to the address. A Drive file link is asked for the file itself. */
+    private async downloadPdfBytes(url: string, signal?: AbortSignal): Promise<PdfBytesResult> {
+        if (!url.toLowerCase().startsWith('https://')) return { ok: false, error: 'pdf-download-failed' };
+        const driveId = driveFileId(url);
+        try {
+            const request = { url: driveId ? driveDownloadUrl(driveId) : url, method: 'GET', throw: false };
+            const response = await (signal ? abortableRequestUrl(request, { signal }) : requestUrl(request));
+            if (driveId && (response.status === 401 || response.status === 403)) {
+                return { ok: false, error: /quota/i.test(response.text ?? '') ? 'pdf-download-failed' : 'pdf-link-private' };
+            }
+            if (response.status < 200 || response.status >= 300) return { ok: false, error: 'pdf-download-failed' };
+            const bytes = response.arrayBuffer;
+            if (bytes.byteLength > PDF_MAX_BYTES) return { ok: false, error: 'pdf-cannot-split' };
+            if (!looksLikePdf(bytes)) {
+                if (!driveId) return { ok: false, error: 'pdf-link-not-pdf' };
+                return { ok: false, error: /quota exceeded/i.test(response.text ?? '') ? 'pdf-download-failed' : 'pdf-link-private' };
+            }
+            return { ok: true, value: { fileName: this.downloadName(url, response.headers), filePath: url, bytes } };
+        } catch (error) {
+            if (signal?.aborted) throw error;
+            logger.warn('Core', 'Could not download the PDF:', error);
+            return { ok: false, error: 'pdf-download-failed' };
+        }
+    }
+
+    private downloadName(url: string, headers: Record<string, string> | undefined): string {
+        const sent = Object.entries(headers ?? {}).find(([k]) => k.toLowerCase() === 'content-disposition')?.[1] ?? '';
+        const named = /filename\*=UTF-8''([^;]+)/i.exec(sent)?.[1] ?? /filename="?([^";]+)"?/i.exec(sent)?.[1];
+        const last = new URL(url).pathname.split('/').at(-1) ?? '';
+        const raw = named ?? (last.toLowerCase().endsWith('.pdf') ? last : 'downloaded.pdf');
+        let name = raw;
+        try { name = decodeURIComponent(raw); } catch { /* kept as sent */ }
+        // The name is shown inside a link in the note.
+        return name.replace(/[[\]()]/g, ' ').trim() || 'downloaded.pdf';
+    }
+
+    /** The whole PDF as one request takes it. */
+    toContent(pdf: PdfBytes): PdfContent {
+        return {
+            fileName: pdf.fileName,
+            filePath: pdf.filePath,
+            base64Data: this.arrayBufferToBase64(pdf.bytes),
+            mimeType: 'application/pdf',
+            sizeBytes: pdf.bytes.byteLength,
+        };
     }
 
     /**
@@ -261,7 +352,6 @@ export class PdfService {
      */
     async downloadPdfToVault(url: string, fileName: string): Promise<TFile | null> {
         try {
-            const { requestUrl } = await import('obsidian');
             const response = await requestUrl({
                 url,
                 method: 'GET',

@@ -49,6 +49,9 @@ const LENGTH_INSTRUCTIONS: Record<string, string> = {
 };
 
 /** Asked when a long source is read whole; without it the note comes out thin. */
+/** A note is the reader's own: what the model adds by itself must not read as theirs. */
+const OWN_REMARKS_REQUIREMENT = 'If you add a remark of your own, label it "AI comment". Never write it as "My note" or in the reader\'s voice.';
+
 export const COVERAGE_REQUIREMENT = 'Give a reader who never opens the source everything they would be sorry to have missed, from its beginning, middle and end. An article needs about ten points; a report or a book needs more.';
 
 /** Prompt injection guard for document content being summarized. */
@@ -130,6 +133,7 @@ ${personaPrompt}`,
 - ${LENGTH_INSTRUCTIONS[options.length]}
 ${options.language ? `- Write the summary in ${options.language}.` : '- Write the summary in the same language as the source content.'}
 ${options.userContext ? `- User focus: ${options.userContext}` : ''}${options.longSource ? `\n- ${COVERAGE_REQUIREMENT}` : ''}
+- ${OWN_REMARKS_REQUIREMENT}
 </additional_requirements>
 
 ${LINK_HANDLING_DOCUMENT}${companionBlock}${chunkContext}
@@ -156,6 +160,7 @@ ${CRITICAL_INSTRUCTIONS_DOCUMENT}
 - Maintain objectivity - do not add opinions or interpretations
 ${options.language ? `- Write the summary in ${options.language}.` : '- Write the summary in the same language as the source content.'}
 ${options.userContext ? `- User focus: ${options.userContext}` : ''}${options.longSource ? `\n- ${COVERAGE_REQUIREMENT}` : ''}
+- ${OWN_REMARKS_REQUIREMENT}
 </requirements>
 
 ${LINK_HANDLING_DOCUMENT}

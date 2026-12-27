@@ -1494,6 +1494,14 @@ export interface Translations {
         pdfNotSupported: string;
         noPdfsFound: string;
         readingPdf: string;
+        pdfCancelled: string;
+        readingPdfPages: string;
+        pdfPageUnreadable: string;
+        pdfReadInParts: string;
+        pdfIncompleteTitle: string;
+        pdfMissingPages: string;
+        pdfCutShortPages: string;
+        pdfPageLimitFallback: string;
         summaryInserted: string;
         summaryInsertedIn: string;
         insertUndone: string;
@@ -1970,6 +1978,7 @@ export interface Translations {
             addUrlPlaceholder: string;
             addYoutubePlaceholder: string;
             addPdfPlaceholder: string;
+            browsePdf: string;
             addDocumentPlaceholder: string;
             addAudioPlaceholder: string;
             addImagePlaceholder: string;

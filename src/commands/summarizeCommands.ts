@@ -14,7 +14,16 @@ import { getPath } from '../utils/desktopRequire';
 import { fetchArticle, openInBrowser, WebContent } from '../services/webContentService';
 import { assessContent, isLongSource } from '../services/contentSizePolicy';
 import { orchestrateChunked } from '../services/chunkingOrchestrator';
-import { PdfService, PdfContent, PdfServiceResult, isPdfPageLimitError } from '../services/pdfService';
+import { PdfService, PdfContent, isPdfPageLimitError, type PdfBytesResult } from '../services/pdfService';
+import { summarizePdfInParts, incompleteCallout, WHOLE_PDF_MAX_BYTES, WHOLE_PDF_MAX_PAGES } from '../services/pdf/pdfSummaryReader';
+import { loadPdfBytes } from '../services/pdf/pdfPageRenderer';
+import { pdfCanvas } from '../services/pdf/pdfCanvas';
+import { buildPdfPartInstructions, buildPdfOverviewPrompt } from '../services/prompts/pdfPartPrompts';
+import { driveFileId, fileUrl, isWebAddress } from '../utils/pdfSource';
+import type { GuidanceCode } from '../core/friendlyErrors';
+import { loadPdfJs } from 'obsidian';
+import type { ContentPart } from '../services/adapters/types';
+import type { PdfProviderConfig } from '../services/pdfTranslationService';
 import { buildSummaryPrompt, buildSummaryPromptParts, buildChunkCombinePrompt, insertContentIntoPrompt, insertSectionsIntoPrompt, SummaryPromptOptions } from '../services/prompts/summaryPrompts';
 import { buildStructuredSummaryPrompt, insertContentIntoStructuredPrompt } from '../services/prompts/structuredPrompts';
 import { parseStructuredResponse } from '../utils/responseParser';
@@ -24,7 +33,7 @@ import { getTranscriptFullPath } from '../core/settings';
 import { ensureFolderExists } from '../utils/minutesUtils';
 import { isContentTooLarge, getMaxContentChars, truncateContent, truncateAtBoundary } from '../services/tokenLimits';
 import { ensurePrivacyConsent, resetPrivacyNotice } from '../services/privacyNotice';
-import { isPdfUrl, extractFilenameFromUrl } from '../utils/urlValidator';
+import { isPdfUrl } from '../utils/urlValidator';
 import { UrlInputModal } from '../ui/modals/UrlInputModal';
 import { PdfSelectModal } from '../ui/modals/PdfSelectModal';
 import { YouTubeInputModal } from '../ui/modals/YouTubeInputModal';
@@ -66,7 +75,7 @@ import {
 } from '../services/noteEdit/applyNoteEdit';
 import { saveResultNote } from '../services/resultNote';
 import { NoteMutation } from '../services/noteEdit/noteMutation';
-import { aiFailureText, type AiFailure } from '../services/aiFailure';
+import { aiErrorText, aiFailureText, type AiFailure } from '../services/aiFailure';
 import { MultiSourceOrchestrator } from '../services/multiSource/multiSourceOrchestrator';
 import { SummaryInsertion, buildFailureChecklist } from '../services/multiSource/summaryInsertion';
 import { offerUndo, showResultOrInsert as showResult, textOf } from '../ui/resultWindow';
@@ -316,6 +325,11 @@ async function executeSmartSummarize(
     plugin: AIOrganiserPlugin,
     pdfService: PdfService
 ): Promise<void> {
+    // Refused before anything is chosen or typed
+    if (summaryBusy()) {
+        new Notice(summarySignal()?.aborted ? plugin.t.messages.summaryStillStopping : plugin.t.messages.summaryAlreadyRunning, 6000);
+        return;
+    }
     if (!plugin.settings.enableWebSummarization) {
         new Notice(plugin.t.messages.webSummarizationDisabled);
         return;
@@ -1026,25 +1040,16 @@ async function handleUrlSummarization(
         if (!proceed) return { success: false };
     }
 
-    // Check if URL is a direct PDF link
-    if (isPdfUrl(url)) {
-        say(plugin.t.messages.savingPdfFromUrl);
-
-        // Try to download and save PDF
-        const fileName = extractFilenameFromUrl(url) || `downloaded-${Date.now()}.pdf`;
-        const pdfFile = await pdfService.downloadPdfToVault(url, fileName);
-        if (summaryStopped()) return { success: false };
-
-        if (pdfFile && await canSummarizePdf(plugin)) {
-            return { success: await handlePdfSummarization(plugin, pdfService, into, { path: pdfFile.path, isVaultFile: true }, personaPrompt) };
-        } else if (!await canSummarizePdf(plugin)) {
-            say(plugin.t.settings.pdf?.noProviderConfigured || plugin.t.messages.pdfNotSupported);
-            return { success: false };
-        } else {
-            say('Failed to download PDF');
-            openInBrowser(url);
+    // A PDF, or a file shared from Google Drive: read from where it is, nothing saved in the vault
+    const asPdf = async (): Promise<{ success: boolean }> => {
+        if (!(await canSummarizePdf(plugin))) {
+            say(plugin.t.settings.pdf?.noProviderConfigured || plugin.t.messages.pdfNotSupported, 10_000);
             return { success: false };
         }
+        return { success: await handlePdfSummarization(plugin, pdfService, into, { path: url, isVaultFile: false }, personaPrompt, userContext, personaId) };
+    };
+    if (isPdfUrl(url) || driveFileId(url)) {
+        return asPdf();
     }
 
     say(plugin.t.messages.fetchingUrl);
@@ -1104,6 +1109,8 @@ async function handleUrlSummarization(
         }
 
         return await summarizeAndInsert(plugin, into, content, result.content, personaPrompt, userContext, personaId);
+    } else if (result.isPdfUrl) {
+        return asPdf();
     } else if (result.requiresPdfFallback) {
         // Offer PDF fallback
         say(plugin.t.messages.fetchFailed + ' ' + plugin.t.messages.openingBrowser);
@@ -1185,10 +1192,10 @@ async function readAndSummarizePdf(
     const result = await withBusyIndicator(plugin, () => summarizePdfWithFullWorkflow(plugin, pdfService, pdf.path, pdf.isVaultFile, { personaPrompt, userContext }));
     if (summaryStopped()) return null;
     if (!result.success || !result.summary || !result.pdfContent) {
-        say(result.error || 'Failed to summarize PDF');
+        say(result.error || 'Failed to summarize PDF', 20_000);
         return null;
     }
-    return { summary: result.summary, pdfContent: result.pdfContent };
+    return { summary: `${result.notice ?? ''}${result.summary}`, pdfContent: result.pdfContent };
 }
 
 /** The PDF that was clicked, summarised. No note is part of this, so the summary goes to a note of its own, once the person says so. */
@@ -2271,52 +2278,18 @@ async function summarizeTextWithLLM(
     }
 }
 
-/**
- * Call LLM service to summarize PDF
- */
-async function summarizePdfWithLLM(
-    plugin: AIOrganiserPlugin,
-    pdfContent: PdfContent,
-    prompt: string
-): Promise<{ success: boolean; content?: string; error?: string }> {
+type PdfSend = (parts: ContentPart[], maxTokens: number) => ReturnType<CloudLLMService['sendMultimodal']>;
+
+/** Runs `work` with a way to send to the company that reads PDFs, which need not be the one of the main AI. */
+async function withPdfReader<T>(plugin: AIOrganiserPlugin, config: PdfProviderConfig, work: (send: PdfSend) => Promise<T>): Promise<T> {
+    const main = pdfUsesMainService(plugin.settings, config);
+    const service = main ? plugin.llmService as CloudLLMService : await pdfServiceFor(plugin.app, config);
+    const signal = summarySignal();
     try {
-        // Get PDF provider config (may be different from main provider)
-        const pdfConfig = await getPdfProviderConfig(plugin);
-
-        if (!pdfConfig) {
-            return {
-                success: false,
-                error: plugin.t.settings.pdf?.noProviderConfigured ||
-                    'PDF summarization requires Claude or Gemini. Configure a PDF provider in Settings.'
-            };
-        }
-
-        // If main provider matches PDF provider, use existing service
-        if (pdfUsesMainService(plugin.settings, pdfConfig)) {
-            const cloudService = plugin.llmService as CloudLLMService;
-            const parts = [
-                { type: 'document' as const, data: pdfContent.base64Data, mediaType: 'application/pdf' },
-                { type: 'text' as const, text: prompt }
-            ];
-            const response = await cloudService.sendMultimodal(parts, { maxTokens: 4096 });
-            return response;
-        }
-
-        const pdfCloudService = await pdfServiceFor(plugin.app, pdfConfig);
-
-        try {
-            const parts = [
-                { type: 'document' as const, data: pdfContent.base64Data, mediaType: 'application/pdf' },
-                { type: 'text' as const, text: prompt }
-            ];
-            return await pdfCloudService.sendMultimodal(parts, { maxTokens: 4096 });
-        } finally {
-            // Dispose the temp PDF service (clears any in-flight timeout) — H13/M5.
-            await pdfCloudService.dispose();
-        }
-    } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-        return { success: false, error: errorMessage };
+        return await work((parts, maxTokens) => service.sendMultimodal(parts, { maxTokens, signal }));
+    } finally {
+        // A service made for this run: disposing clears its timeouts (H13/M5).
+        if (!main) await service.dispose();
     }
 }
 
@@ -2435,95 +2408,111 @@ export async function summarizePdfWithFullWorkflow(
     isVaultFile: boolean,
     options: PdfSummarizationOptions
 ): Promise<PdfSummarizationResult> {
-    // Step 1: Resolve and read the PDF
-    let pdfResult: PdfServiceResult;
+    const signal = summarySignal();
+    // Cancel ends the run at once; what was already sent may still be charged, and the person is told so.
+    const billed = (): void => { new Notice(plugin.t.messages.pdfCancelled, 10_000); };
+    signal?.addEventListener('abort', billed, { once: true });
+    try {
+        return await summarizePdf(plugin, pdfService, pdfPath, isVaultFile, options);
+    } catch (error) {
+        if (signal?.aborted) return { success: false, error: plugin.t.messages.operationCancelled };
+        logger.error('Summary', 'Failed to summarise the PDF:', error);
+        return { success: false, error: aiErrorText(error) };
+    } finally {
+        signal?.removeEventListener('abort', billed);
+    }
+}
 
+function findVaultPdf(plugin: AIOrganiserPlugin, path: string, from: string): TFile | null {
+    const linked = plugin.app.metadataCache.getFirstLinkpathDest(path, from) ?? plugin.app.vault.getAbstractFileByPath(path);
+    return linked instanceof TFile ? linked : null;
+}
+
+/** A short PDF goes whole, in one request. A long or large one is read in parts, so that every page reaches the summary. */
+async function summarizePdf(
+    plugin: AIOrganiserPlugin,
+    pdfService: PdfService,
+    pdfPath: string,
+    isVaultFile: boolean,
+    options: PdfSummarizationOptions
+): Promise<PdfSummarizationResult> {
+    const failed = (code: GuidanceCode): PdfSummarizationResult => ({ success: false, error: formatGuidance(describeError(plugin.t, code)) });
+
+    let read: PdfBytesResult;
     if (isVaultFile) {
-        // Use Obsidian's link resolution for vault files
-        let file = plugin.app.metadataCache.getFirstLinkpathDest(
-            pdfPath,
-            options.currentFilePath || ''
-        );
-
-        // Fallback to direct path lookup
-        if (!file) {
-            const directFile = plugin.app.vault.getAbstractFileByPath(pdfPath);
-            if (directFile instanceof TFile) {
-                file = directFile;
-            }
-        }
-
-        if (!file || !(file instanceof TFile)) {
-            return {
-                success: false,
-                error: 'Could not find PDF file in vault'
-            };
-        }
-
-        pdfResult = await pdfService.readPdfAsBase64(file);
+        const file = findVaultPdf(plugin, pdfPath, options.currentFilePath || '');
+        if (!file) return failed('pdf-not-found');
+        read = await pdfService.readVaultPdfBytes(file);
     } else {
-        // External PDF
-        pdfResult = await pdfService.readExternalPdfAsBase64(pdfPath);
+        read = await pdfService.readOutsidePdfBytes(pdfPath, summarySignal());
     }
+    if (!read.ok) return failed(read.error);
+    if (summaryStopped()) return { success: false, error: plugin.t.messages.operationCancelled };
 
-    if (!pdfResult.success || !pdfResult.content) {
-        return {
-            success: false,
-            error: pdfResult.error || 'Failed to read PDF'
+    const pdfConfig = await getPdfProviderConfig(plugin);
+    if (!pdfConfig) return { success: false, error: plugin.t.settings.pdf?.noProviderConfigured || plugin.t.messages.pdfNotSupported };
+
+    const { bytes, fileName, filePath } = read.value;
+    const small = bytes.byteLength <= WHOLE_PDF_MAX_BYTES;
+    // Encoded before pdf.js takes the bytes over.
+    const whole = small ? pdfService.toContent(read.value) : null;
+    const info: PdfContent = whole ?? { fileName, filePath, base64Data: '', mimeType: 'application/pdf', sizeBytes: bytes.byteLength };
+
+    const opened = await loadPdfBytes(new Uint8Array(bytes), { loadPdfJs, createCanvas: pdfCanvas });
+    const pages = opened.ok ? opened.value : null;
+    try {
+        const promptOptions: SummaryPromptOptions = {
+            length: plugin.settings.summaryLength,
+            language: getLanguageNameForPrompt(plugin.settings.summaryLanguage),
+            personaPrompt: options.personaPrompt,
+            userContext: options.userContext,
         };
-    }
+        const prompt = buildSummaryPrompt(promptOptions);
 
-    // Step 2: Build the prompt
-    const promptOptions: SummaryPromptOptions = {
-        length: plugin.settings.summaryLength,
-        language: getLanguageNameForPrompt(plugin.settings.summaryLanguage),
-        personaPrompt: options.personaPrompt,
-        userContext: options.userContext,
-    };
-    const prompt = buildSummaryPrompt(promptOptions);
+        if (whole && (!pages || pages.numPages <= WHOLE_PDF_MAX_PAGES)) {
+            const response = await withBusyIndicator(plugin, () => withPdfReader(plugin, pdfConfig, send => send([
+                { type: 'document', data: whole.base64Data, mediaType: 'application/pdf' },
+                { type: 'text', text: prompt },
+            ], 4096)));
+            // A cut-off answer about several pages is read again in parts.
+            const cutOff = response.truncated === true && pages !== null && pages.numPages > 1;
+            if (!cutOff) {
+                if (response.success && response.content) return { success: true, summary: response.content, pdfContent: info };
+                if (!isPdfPageLimitError(response.error)) return { success: false, error: response.error || 'Failed to generate summary' };
 
-    // Step 3: Call LLM to summarize
-    const pdfContent = pdfResult.content; // Extract after narrowing for closure
-    const response = await withBusyIndicator(plugin, () => summarizePdfWithLLM(plugin, pdfContent, prompt));
-
-    if (!response.success || !response.content) {
-        if (isPdfPageLimitError(response.error)) {
-            say('PDF exceeds multimodal page limit. Falling back to text extraction and chunked summarization.', 5000);
-
-            // The words go to the main AI
-            if (!(await ensurePrivacyConsent(plugin, mainService(plugin)))) return { success: false, error: plugin.t.messages.operationCancelled };
-            const fallback = await withBusyIndicator(plugin, () => summarizePdfByTextFallback(
-                plugin,
-                pdfPath,
-                isVaultFile,
-                options
-            ));
-
-            if (fallback.success && fallback.summary) {
-                return {
-                    success: true,
-                    summary: fallback.summary,
-                    pdfContent: pdfResult.content
-                };
+                say(plugin.t.messages.pdfPageLimitFallback, 8000);
+                // The words go to the main AI
+                if (!(await ensurePrivacyConsent(plugin, mainService(plugin)))) return { success: false, error: plugin.t.messages.operationCancelled };
+                const fallback = await withBusyIndicator(plugin, () => summarizePdfByTextFallback(plugin, pdfPath, isVaultFile, options));
+                return fallback.success && fallback.summary
+                    ? { success: true, summary: fallback.summary, pdfContent: info }
+                    : { success: false, error: fallback.error || response.error || 'Failed to summarize PDF' };
             }
-
-            return {
-                success: false,
-                error: fallback.error || response.error || 'Failed to summarize PDF'
-            };
         }
+        if (!pages) return failed('pdf-cannot-split');
 
-        return {
-            success: false,
-            error: response.error || 'Failed to generate summary'
-        };
+        const result = await withBusyIndicator(plugin, () => plugin.withForeground(() => withPdfReader(plugin, pdfConfig, send => summarizePdfInParts({
+            pages,
+            send,
+            partPrompt: (from, to, total) => insertContentIntoPrompt(prompt, buildPdfPartInstructions(from, to, total)),
+            overviewPrompt: texts => buildPdfOverviewPrompt(texts, promptOptions.language),
+            onProgress: (from, to, total) => summaryProgress(plugin.t.messages.readingPdfPages
+                .replace('{from}', String(from)).replace('{to}', String(to)).replace('{total}', String(total))),
+            signal: summarySignal(),
+            unreadableReason: plugin.t.messages.pdfPageUnreadable,
+        }))));
+        if (!result.ok) return { success: false, error: `${formatGuidance(describeError(plugin.t, 'pdf-no-pages-read'))} ${result.error}` };
+
+        const notice = incompleteCallout({
+            title: plugin.t.messages.pdfIncompleteTitle,
+            missingLine: plugin.t.messages.pdfMissingPages,
+            cutShortLine: plugin.t.messages.pdfCutShortPages,
+        }, result.value);
+        const how = `*${plugin.t.messages.pdfReadInParts.replace('{total}', String(pages.numPages))}*`;
+        return { success: true, summary: `${result.value.text}\n\n${how}`, notice, pdfContent: info };
+    } finally {
+        pages?.dispose();
     }
-
-    return {
-        success: true,
-        summary: response.content,
-        pdfContent: pdfResult.content
-    };
 }
 
 /**
@@ -2660,7 +2649,7 @@ function insertPdfSummary(
     return insertSummary(plugin, into, output, {
         type: 'pdf',
         title: pdfContent.fileName,
-        link: pdfContent.filePath,
+        link: !isInternal && !isWebAddress(pdfContent.filePath) ? fileUrl(pdfContent.filePath) : pdfContent.filePath,
         date: getTodayDate(),
         isInternal: isInternal
     }, showPreview);

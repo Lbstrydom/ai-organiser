@@ -12,6 +12,8 @@ export interface PdfSummarizationResult {
     success: boolean;
     summary?: string;
     pdfContent?: PdfContent;
+    /** Set when the summary does not hold every page. Goes on top, never through a model. */
+    notice?: string;
     error?: string;
 }
 

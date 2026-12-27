@@ -1,3 +1,4 @@
+import { Platform } from 'obsidian';
 import { chunkPlainTextAsync } from '../../utils/textChunker';
 import type { IEmbeddingService } from '../embeddings/types';
 import { cosineSimilarity } from '../vector/vectorMath';
@@ -36,7 +37,6 @@ export class AttachmentIndexService {
             });
 
             // Mobile cap
-            const { Platform } = await import('obsidian');
             const maxChunks = Platform.isMobile ? MOBILE_CHUNK_CAP : rawChunks.length;
             const cappedChunks = rawChunks.slice(0, maxChunks);
 
