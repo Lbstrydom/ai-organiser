@@ -29,6 +29,8 @@ export interface DigitiseOptions {
     mode?: DigitiseMode;
     maxDimension?: number;
     quality?: number;
+    /** Cancel: a stopped job sends nothing. */
+    signal?: AbortSignal;
 }
 
 export interface DigitiseResultWithImage {
@@ -120,6 +122,7 @@ export class VisionService {
             { type: 'image', data: processedImage.base64, mediaType: processedImage.mediaType }
         ];
 
+        options?.signal?.throwIfAborted();
         const llmResult = await sendMultimodal(
             { llmService: this.plugin.llmService, settings: this.plugin.settings },
             parts, { maxTokens: DIGITISE_OUTPUT_TOKENS, timeoutMs: DIGITISE_TIMEOUT_MS }

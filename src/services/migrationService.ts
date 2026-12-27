@@ -3,6 +3,7 @@
  * Migrates existing notes to Obsidian Bases-compatible metadata format
  */
 
+import { toModelText } from '../utils/excalidrawContent';
 import { App, TFile, TFolder } from 'obsidian';
 import { AIO_META, ContentType, isAiProcessingMark } from '../core/constants';
 import { AIO_ROLE_KEY } from './projects/projectIndex';
@@ -256,7 +257,7 @@ export class MigrationService {
      */
     private extractSummaryFromContent(content: string): string | null {
         // Remove frontmatter
-        const withoutFrontmatter = content.replace(/^---[\s\S]*?---\n?/, '');
+        const withoutFrontmatter = toModelText(content.replace(/^---[\s\S]*?---\n?/, ''));
         
         // Look for summary section
         const summaryMatch = withoutFrontmatter.match(/##\s*Summary[\s\S]*?\n\n([\s\S]*?)(?=\n##|$)/i);

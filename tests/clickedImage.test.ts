@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const { digitise } = vi.hoisted(() => ({ digitise: vi.fn() }));
 vi.mock('../src/services/visionService', () => ({ VisionService: class { canDigitise() { return { supported: true }; } digitiseWithImage = digitise; findNearestImage() { return null; } } }));
 vi.mock('../src/services/privacyNotice', () => ({ ensurePrivacyConsent: async () => true }));
-vi.mock('../src/services/progress', () => ({ withProgress: async (_o: unknown, run: (r: unknown) => Promise<unknown>) => { await run({ setPhase: () => undefined }); return { ok: false }; } }));
+vi.mock('../src/services/progress', () => ({ get withStoppableProgress(): unknown { return (this as { withProgress?: unknown }).withProgress; }, withProgress: async (_o: unknown, run: (r: unknown) => Promise<unknown>) => { await run({ signal: new AbortController().signal, setCancellable: () => undefined, setPhase: () => undefined }); return { ok: false }; } }));
 
 import { MarkdownView } from 'obsidian';
 import { createTFile } from './mocks/obsidian';
@@ -45,7 +45,7 @@ describe('Digitise on a right-clicked picture', () => {
         const [item] = s.offered(TWO);
         expect(item).toMatchObject({ id: 'digitise-image' });
         await item.run();
-        expect(digitise.mock.calls).toEqual([[TWO]]);
+        expect(digitise.mock.calls).toEqual([[TWO, expect.anything()]]);
         // The result goes to the cursor: after the picture that was clicked.
         expect(s.at).toEqual({ line: 4, ch: '![[img/two.png]]'.length });
     });

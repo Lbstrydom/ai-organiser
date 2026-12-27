@@ -3,6 +3,7 @@
  * Commands for generating and improving notes from embedded multimedia content
  */
 
+import { setAsideDataBlocks } from '../utils/hiddenBlocks';
 import { jobNotice } from '../ui/components/jobNotice';
 import { JOB_ICONS } from '../core/jobIcons';
 import { toModelText } from '../utils/excalidrawContent';
@@ -33,7 +34,7 @@ import { exportFlashcards } from './flashcardCommands';
 import { SEARCH_TERM_SNIPPET_CHARS } from '../core/constants';
 import { getServiceType, summarizeText, pluginContext } from '../services/llmFacade';
 import { withBusyIndicator } from '../utils/busyIndicator';
-import { withProgress } from '../services/progress';
+import { withStoppableProgress } from '../services/progress';
 import { logger } from '../utils/logger';
 
 
@@ -265,14 +266,14 @@ async function generateMermaidDiagram(
 
     type DiagramPhase = 'diagramming' | 'validating';
     const t = plugin.t;
-    const r = await withProgress<string | null, DiagramPhase>(
+    const r = await withStoppableProgress<string | null, DiagramPhase>(
         {
             plugin,
             initialPhase: { key: 'diagramming' },
             resolvePhase: (p) => t.progress.smartNote[p.key],
         },
         async (reporter) => {
-            const response = await summarizeText(pluginContext(plugin), prompt);
+            const response = await summarizeText(pluginContext(plugin), prompt, { signal: reporter.signal });
             if (!response.success || !response.content) {
                 throw new Error(response.error || t.messages.unknownError);
             }
@@ -313,18 +314,19 @@ async function improveNoteWithQuery(
     // Strip References/Pending sections before sending to LLM to prevent duplication
     const strippedBody = stripTrailingSections(bodyContent);
 
-    const prompt = buildImprovePrompt(strippedBody, query, plugin.settings.summaryLanguage, personaPrompt, placement);
+    const aside = setAsideDataBlocks(strippedBody);
+    const prompt = buildImprovePrompt(aside.text, query, plugin.settings.summaryLanguage, personaPrompt, placement);
 
     type ImprovePhase = 'improving' | 'validating';
     const t = plugin.t;
-    const r = await withProgress<string, ImprovePhase>(
+    const r = await withStoppableProgress<string, ImprovePhase>(
         {
             plugin,
             initialPhase: { key: 'improving' },
             resolvePhase: (p) => t.progress.smartNote[p.key],
         },
         async (reporter) => {
-            const response = await summarizeText(pluginContext(plugin), prompt);
+            const response = await summarizeText(pluginContext(plugin), prompt, { signal: reporter.signal });
             if (!response.success || !response.content) {
                 throw new Error(response.error || t.messages.unknownError);
             }
@@ -334,7 +336,8 @@ async function improveNoteWithQuery(
     );
     if (!r.ok) return; // reporter showed the toast
 
-    const content = r.value;
+    // Put back where the whole body is replaced; an addition elsewhere must not carry a second copy of them.
+    const content = placement === 'replace' ? aside.back(r.value) : r.value;
 
     const apply = () => applyImprovement(plugin, into, content, frontmatter, strippedBody, placement);
 

@@ -38,6 +38,8 @@ export interface InvestigationOptions {
     /** Phase progress callback — lets callers update their busy indicator with
      *  human-readable steps. Callers pass localized strings via `progressStrings`. */
     onProgress?: (phase: string) => void;
+    /** Cancel: once stopped, no board is written. */
+    signal?: AbortSignal;
     progressStrings?: InvestigationProgressStrings;
 }
 
@@ -114,7 +116,7 @@ export async function buildInvestigationBoard(
         }));
 
         const prompt = buildEdgeLabelPrompt(pairs, options.language);
-        const response = await summarizeText(llmContext, prompt);
+        const response = await summarizeText(llmContext, prompt, options.signal ? { signal: options.signal } : undefined);
         if (response.success && response.content) {
             const parsed = parseEdgeLabelResponse(response.content, pairs.length);
             if (parsed.some(Boolean)) {
@@ -138,6 +140,7 @@ export async function buildInvestigationBoard(
         edges: canvasEdges
     };
 
+    if (options.signal?.aborted) return { success: false, errorCode: 'creation-failed' };
     options.onProgress?.(progressStrings.building);
     const result = await writeCanvasFile(
         app,

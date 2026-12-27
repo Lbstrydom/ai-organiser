@@ -438,10 +438,13 @@ export class RelatedNotesView extends ItemView {
         this.resultContainer.empty();
         const emptyEl = this.resultContainer.createEl('div', { cls: 'ai-organiser-related-notes-empty' });
         emptyEl.createEl('p', { text: message || t?.noNoteOpen || 'No note open' });
-        emptyEl.createEl('small', {
-            text: t?.openNoteHint || 'Open a note to find related content',
-            cls: 'ai-organiser-related-notes-empty-hint'
-        });
+        // Under the kept-out sentence a note is open already.
+        if (message !== this.plugin.t?.messages?.relatedKeptOut) {
+            emptyEl.createEl('small', {
+                text: t?.openNoteHint || 'Open a note to find related content',
+                cls: 'ai-organiser-related-notes-empty-hint'
+            });
+        }
     }
 
     /** Scoped empty state — preserves scope indicator and offers "Search all notes" action */

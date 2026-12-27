@@ -3,6 +3,7 @@
  * Parses markdown content to detect embedded and linked content
  */
 
+import { blankDataBlocks } from './hiddenBlocks';
 import { App, TFile } from 'obsidian';
 import { isYouTubeUrl } from '../services/youtubeService';
 import {
@@ -48,7 +49,7 @@ const PDF_EXTENSION = '.pdf';
  */
 export function detectEmbeddedContent(app: App, content: string, currentFile?: TFile): DetectionResult {
     const items: DetectedContent[] = [];
-    const lines = content.split('\n');
+    const lines = blankDataBlocks(content).split('\n'); // the narration player is not the person's source
 
     for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
         const line = lines[lineIndex];

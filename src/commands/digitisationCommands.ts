@@ -10,7 +10,7 @@ import { VisionService, type DigitiseResult } from '../services/visionService';
 import { VisionPreviewModal } from '../ui/modals/VisionPreviewModal';
 import { CompressionConfirmModal } from '../ui/modals/CompressionConfirmModal';
 import { ImageProcessorService, type ProcessedImage } from '../services/imageProcessorService';
-import { withProgress } from '../services/progress';
+import { withStoppableProgress } from '../services/progress';
 import { detectEmbeddedContent } from '../utils/embeddedContentDetector';
 import { ensurePrivacyConsent } from '../services/privacyNotice';
 import { holdNote, type NoteTarget } from '../services/noteEdit/applyNoteEdit';
@@ -105,7 +105,7 @@ async function digitiseImages(plugin: AIOrganiserPlugin, visionService: VisionSe
         const progressMsg = imageFiles.length > 1
             ? `Digitising ${i + 1}/${imageFiles.length}: ${imageFiles[i].basename}...`
             : (plugin.t.digitisation?.digitising || 'Digitising image...');
-        await digitiseSingleImage(plugin, visionService, imageFiles[i], progressMsg, into);
+        if (!await digitiseSingleImage(plugin, visionService, imageFiles[i], progressMsg, into)) return; // stopped: no next picture
     }
 }
 
@@ -118,14 +118,14 @@ async function digitiseSingleImage(
     imageFile: TFile,
     progressMsg: string,
     into: NoteTarget | null | 'new'
-): Promise<void> {
+): Promise<boolean> {
     type Phase = 'processing' | 'extracting' | 'raw';
     const tp = plugin.t.progress;
 
     // VLM call wrapped in reporter — persistent phase label replaces the
     // silent status-bar-only previous UX. Preview modal + compression still
     // run OUTSIDE the reporter so the user's decisions aren't rushed.
-    const r = await withProgress<Awaited<ReturnType<typeof visionService.digitiseWithImage>>, Phase>(
+    const r = await withStoppableProgress<Awaited<ReturnType<typeof visionService.digitiseWithImage>>, Phase>(
         {
             plugin,
             initialPhase: { key: 'processing', params: { name: imageFile.basename, current: 1, total: 1 } },
@@ -145,10 +145,10 @@ async function digitiseSingleImage(
             // Single-image path — use the legacy progressMsg as the initial
             // phase text so callers that pass contextual info keep it.
             if (progressMsg) reporter.setPhase({ key: 'raw', params: { text: progressMsg } });
-            return visionService.digitiseWithImage(imageFile);
+            return visionService.digitiseWithImage(imageFile, { signal: reporter.signal });
         },
     );
-    if (!r.ok) return;
+    if (!r.ok) return r.error !== 'cancelled';
 
     const { result, processedImage } = r.value;
     const imageDataUrl = await loadImageDataUrl(plugin.app, imageFile);
@@ -166,6 +166,7 @@ async function digitiseSingleImage(
     if (action !== 'discard' && shouldOfferCompression(plugin, imageFile, processedImage)) {
         await offerImageCompression(plugin, imageFile, processedImage);
     }
+    return true;
 }
 
 /**

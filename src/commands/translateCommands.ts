@@ -3,6 +3,7 @@
  * Commands for translating note content and multi-source content
  */
 
+import { setAsideDataBlocks } from '../utils/hiddenBlocks';
 import { aiErrorText } from '../services/aiFailure';
 import { actionName } from '../core/actionRegistry';
 import { Editor, MarkdownView, Notice, TFile } from 'obsidian';
@@ -34,7 +35,7 @@ import {
 import { dropEmptyOwn } from '../utils/keptSection';
 import { withTextBelow } from '../ui/resultWindow';
 import { summarizeText, pluginContext } from '../services/llmFacade';
-import { withProgress } from '../services/progress';
+import { withStoppableProgress } from '../services/progress';
 import { detectSourcesFromContent, hasAnySources } from '../utils/sourceDetection';
 import { fetchArticle, chunkContent } from '../services/webContentService';
 import { getTranslationChunkChars } from '../services/tokenLimits';
@@ -240,7 +241,7 @@ async function translateNote(
     // disposes (not fail) so it never double-toasts with the specific notice.
     const phaseText = noticeMessage || plugin.t.messages.translating;
     type TranslatePhase = 'progress';
-    await withProgress<void, TranslatePhase>(
+    await withStoppableProgress<void, TranslatePhase>(
         {
             plugin,
             initialPhase: { key: 'progress', params: { text: phaseText } },
@@ -248,7 +249,10 @@ async function translateNote(
         },
         async (reporter) => {
             try {
-                const translated = await translateSourceContent(plugin, content, targetLanguage, serviceType);
+                const aside = setAsideDataBlocks(content);
+                const answer = await translateSourceContent(plugin, aside.text, targetLanguage, serviceType, undefined, undefined, reporter.signal);
+                const translated = answer && aside.back(answer);
+                if (reporter.signal.aborted) return;
 
                 if (!translated) {
                     reporter.dispose();
@@ -279,11 +283,13 @@ async function translateNote(
                     };
                 }
 
+                reporter.setCancellable(false); // the answer is here; the review window has its own way out
                 const r = await applyNoteEdit(plugin, target, { review: true });
                 if (r.ok) {
                     new Notice(withTextBelow(plugin.t, snapshot.baseline, plugin.t.messages.noteTranslatedSuccess), 5000);
                 }
             } catch (error) {
+                if (reporter.signal.aborted) return;
                 reporter.dispose();
                 const errorMessage = error instanceof Error ? error.message : plugin.t.messages.unknownError;
                 new Notice(`${plugin.t.messages.translationFailed}: ${errorMessage}`, 5000);
@@ -313,7 +319,7 @@ async function translateSelection(
     // + heartbeat (waiting-state-ux Cluster B). Inner catch disposes (not fail)
     // so it never double-toasts with the specific notice.
     type TranslatePhase = 'progress';
-    await withProgress<void, TranslatePhase>(
+    await withStoppableProgress<void, TranslatePhase>(
         {
             plugin,
             initialPhase: { key: 'progress', params: { text: plugin.t.messages.translating } },
@@ -324,7 +330,15 @@ async function translateSelection(
                 // snapshot.selection is non-null here (guarded above).
                 const selection = snapshot.selection;
                 if (!selection) return;
-                const translated = await translateSourceContent(plugin, selection.selected, targetLanguage, serviceType);
+                const aside = setAsideDataBlocks(selection.selected);
+                if (!aside.text.trim()) {
+                    reporter.dispose();
+                    new Notice(plugin.t.messages.noContent);
+                    return;
+                }
+                const answer = await translateSourceContent(plugin, aside.text, targetLanguage, serviceType, undefined, undefined, reporter.signal);
+                const translated = answer && aside.back(answer);
+                if (reporter.signal.aborted) return;
 
                 if (!translated) {
                     reporter.dispose();
@@ -343,11 +357,13 @@ async function translateSelection(
                         .tidyHeadings()
                         .build(),
                 };
+                reporter.setCancellable(false); // the answer is here; the review window has its own way out
                 const r = await applyNoteEdit(plugin, target, { review: true });
                 if (r.ok) {
                     new Notice(plugin.t.messages.selectionTranslatedSuccess, 3000);
                 }
             } catch (error) {
+                if (reporter.signal.aborted) return;
                 reporter.dispose();
                 const errorMessage = error instanceof Error ? error.message : plugin.t.messages.unknownError;
                 new Notice(`${plugin.t.messages.translationFailed}: ${errorMessage}`, 5000);
@@ -361,12 +377,13 @@ async function translateSelection(
  */
 async function translateWithLLM(
     plugin: AIOrganiserPlugin,
-    prompt: string
+    prompt: string,
+    signal?: AbortSignal
 ): Promise<{ success: boolean; content?: string; error?: string; truncated?: boolean }> {
     // D3: hold the foreground gate so background indexing yields during translation.
     // Status bar is owned by each command's ProgressReporter (waiting-state-ux
     // Cluster B) — no nested busy indicator here (would fight the broker).
-    return await plugin.withForeground(() => summarizeText(pluginContext(plugin), prompt));
+    return await plugin.withForeground(() => summarizeText(pluginContext(plugin), prompt, signal ? { signal } : undefined));
 }
 
 // ─── Multi-Source Translation ───────────────────────────────────────
@@ -433,7 +450,7 @@ async function handleMultiSourceTranslate(
     // errors are isolated inside the loops, so a throw reaching the wrapper is a
     // genuinely unexpected failure.
     type TranslatePhase = 'progress';
-    await withProgress<void, TranslatePhase>(
+    await withStoppableProgress<void, TranslatePhase>(
         {
             plugin,
             initialPhase: {
@@ -451,6 +468,7 @@ async function handleMultiSourceTranslate(
             let processedCount = 0;
 
             const showProgress = (name: string): void => {
+                reporter.signal.throwIfAborted();
                 reporter.setPhase({
                     key: 'progress',
                     params: {
@@ -480,7 +498,9 @@ async function handleMultiSourceTranslate(
                     // Strip References/Pending sections to prevent duplication via the main-content replace
                     const noteContent = stripTrailingSections(snapshot.baseline);
                     new Notice(plugin.t.messages.translatingFullNote || 'Translating note...', 5000);
-                    const translated = await translateSourceContent(plugin, noteContent, targetLanguage, serviceType);
+                    const aside = setAsideDataBlocks(noteContent);
+                    const answer = await translateSourceContent(plugin, aside.text, targetLanguage, serviceType, undefined, undefined, reporter.signal);
+                    const translated = answer && aside.back(answer);
                     allSources.push({
                         type: 'note',
                         title: view.file.basename,
@@ -507,7 +527,7 @@ async function handleMultiSourceTranslate(
             for (const url of result.sources.urls) {
                 showProgress(sourceDisplayName(url));
                 try {
-                    const translated = await extractAndTranslateUrl(plugin, url, targetLanguage, serviceType);
+                    const translated = await extractAndTranslateUrl(plugin, url, targetLanguage, serviceType, reporter.signal);
                     allSources.push(translated);
                 } catch (e) {
                     logger.error('Summary', `Failed to translate URL ${url}:`, e);
@@ -528,7 +548,7 @@ async function handleMultiSourceTranslate(
             for (const url of result.sources.youtube) {
                 showProgress(sourceDisplayName(url));
                 try {
-                    const translated = await extractAndTranslateYouTube(plugin, url, targetLanguage, serviceType);
+                    const translated = await extractAndTranslateYouTube(plugin, url, targetLanguage, serviceType, reporter.signal);
                     allSources.push(translated);
                 } catch (e) {
                     logger.error('Summary', `Failed to translate YouTube ${url}:`, e);
@@ -552,7 +572,7 @@ async function handleMultiSourceTranslate(
                 showProgress(pdfTitle);
                 try {
                     const translated = await extractAndTranslatePdf(
-                        plugin, pdfService, pdf.path, pdf.isVaultFile, targetLanguage, serviceType, view.file?.path
+                        plugin, pdfService, pdf.path, pdf.isVaultFile, targetLanguage, serviceType, view.file?.path, reporter.signal
                     );
                     allSources.push(translated);
                 } catch (e) {
@@ -576,7 +596,7 @@ async function handleMultiSourceTranslate(
                 showProgress(docTitle);
                 try {
                     const translated = await extractAndTranslateDocument(
-                        plugin, view, doc.path, doc.isVaultFile, targetLanguage, serviceType
+                        plugin, view, doc.path, doc.isVaultFile, targetLanguage, serviceType, reporter.signal
                     );
                     allSources.push(translated);
                 } catch (e) {
@@ -601,7 +621,7 @@ async function handleMultiSourceTranslate(
                 showProgress(audioTitle);
                 try {
                     const translated = await extractAndTranslateAudio(
-                        plugin, view, audio.path, audio.isVaultFile, targetLanguage, serviceType, audioTranscriptionConfig
+                        plugin, view, audio.path, audio.isVaultFile, targetLanguage, serviceType, audioTranscriptionConfig, reporter.signal
                     );
                     allSources.push(translated);
                 } catch (e) {
@@ -644,7 +664,7 @@ async function handleMultiSourceTranslate(
                             continue;
                         }
 
-                        const translation = await translateSourceContent(plugin, extracted.text, targetLanguage, serviceType, 'image', imageTitle);
+                        const translation = await translateSourceContent(plugin, extracted.text, targetLanguage, serviceType, 'image', imageTitle, reporter.signal);
                         if (translation) {
                             allSources.push({ type: 'image', url: image.path, title: imageTitle, date: today, success: true, translation });
                         } else {
@@ -659,6 +679,8 @@ async function handleMultiSourceTranslate(
             }
 
             // ── Assemble output ──
+            reporter.signal.throwIfAborted();
+            reporter.setCancellable(false);
             await assembleTranslatedOutput(plugin, snapshot, result, allSources, targetLanguage);
         },
     );
@@ -674,10 +696,12 @@ async function translateChunk(
     plugin: AIOrganiserPlugin,
     chunk: string,
     options: Parameters<typeof buildTranslatePrompt>[0],
-    splitsLeft = MAX_TRUNCATION_SPLITS
+    splitsLeft = MAX_TRUNCATION_SPLITS,
+    signal?: AbortSignal
 ): Promise<string | null> {
+    signal?.throwIfAborted();
     const prompt = insertContentIntoTranslatePrompt(buildTranslatePrompt(options), chunk);
-    const response = await translateWithLLM(plugin, prompt);
+    const response = await translateWithLLM(plugin, prompt, signal);
     if (!response.truncated) {
         // Say why: the caller shows the reason and what to do.
         if (!response.success && response.error) throw new Error(response.error);
@@ -689,7 +713,7 @@ async function translateChunk(
 
     const translated: string[] = [];
     for (const half of halves) {
-        const part = await translateChunk(plugin, half, options, splitsLeft - 1);
+        const part = await translateChunk(plugin, half, options, splitsLeft - 1, signal);
         if (!part) return null;
         translated.push(part);
     }
@@ -705,7 +729,8 @@ export async function translateSourceContent(
     targetLanguage: string,
     serviceType: string,
     sourceType?: string,
-    sourceTitle?: string
+    sourceTitle?: string,
+    signal?: AbortSignal
 ): Promise<string | null> {
     const maxChars = getTranslationChunkChars(serviceType);
 
@@ -718,7 +743,7 @@ export async function translateSourceContent(
                 targetLanguage, sourceType, sourceTitle,
                 chunkIndex: i + 1,
                 chunkTotal: chunks.length,
-            });
+            }, undefined, signal);
             // If any chunk fails, return null
             if (!translated) return null;
             translatedChunks.push(translated);
@@ -726,7 +751,7 @@ export async function translateSourceContent(
         return translatedChunks.join('\n\n');
     }
 
-    return translateChunk(plugin, text, { targetLanguage, sourceType, sourceTitle });
+    return translateChunk(plugin, text, { targetLanguage, sourceType, sourceTitle }, undefined, signal);
 }
 
 /**
@@ -803,7 +828,8 @@ async function extractAndTranslateUrl(
     plugin: AIOrganiserPlugin,
     url: string,
     targetLanguage: string,
-    serviceType: string
+    serviceType: string,
+    signal?: AbortSignal
 ): Promise<TranslatedSource> {
     const today = getTodayDate();
 
@@ -826,7 +852,7 @@ async function extractAndTranslateUrl(
 
     const title = webResult.content.title || url;
     const translated = await translateSourceContent(
-        plugin, webResult.content.textContent, targetLanguage, serviceType, 'web article', title
+        plugin, webResult.content.textContent, targetLanguage, serviceType, 'web article', title, signal
     );
 
     return {
@@ -848,7 +874,8 @@ async function extractAndTranslateYouTube(
     plugin: AIOrganiserPlugin,
     url: string,
     targetLanguage: string,
-    serviceType: string
+    serviceType: string,
+    signal?: AbortSignal
 ): Promise<TranslatedSource> {
     const today = getTodayDate();
 
@@ -913,7 +940,7 @@ async function extractAndTranslateYouTube(
     // Got transcript - translate it
     const title = transcriptResult.videoInfo?.title || url;
     const translated = await translateSourceContent(
-        plugin, transcriptResult.transcript, targetLanguage, serviceType, 'YouTube transcript', title
+        plugin, transcriptResult.transcript, targetLanguage, serviceType, 'YouTube transcript', title, signal
     );
 
     return {
@@ -937,7 +964,8 @@ export async function extractAndTranslatePdf(
     isVaultFile: boolean,
     targetLanguage: string,
     serviceType: string,
-    currentFilePath?: string
+    currentFilePath?: string,
+    signal?: AbortSignal
 ): Promise<TranslatedSource> {
     const today = getTodayDate();
     const pdfTitle = pdfPath.split('/').pop() || pdfPath;
@@ -975,7 +1003,7 @@ export async function extractAndTranslatePdf(
     if (extractedText) {
         // Text-extractable PDF - translate via chunking
         const translated = await translateSourceContent(
-            plugin, extractedText, targetLanguage, serviceType, 'PDF document', pdfTitle
+            plugin, extractedText, targetLanguage, serviceType, 'PDF document', pdfTitle, signal
         );
         return {
             type: 'pdf',
@@ -1068,7 +1096,7 @@ export async function extractAndTranslatePdf(
                 targetLanguage,
                 serviceType,
                 'PDF document',
-                pdfTitle
+                pdfTitle, signal
             );
 
             return {
@@ -1106,7 +1134,8 @@ async function extractAndTranslateDocument(
     docPath: string,
     isVaultFile: boolean,
     targetLanguage: string,
-    serviceType: string
+    serviceType: string,
+    signal?: AbortSignal
 ): Promise<TranslatedSource> {
     const today = getTodayDate();
     const docTitle = docPath.split('/').pop() || docPath;
@@ -1152,7 +1181,7 @@ async function extractAndTranslateDocument(
         }
 
         const translated = await translateSourceContent(
-            plugin, result.text, targetLanguage, serviceType, 'document', docTitle
+            plugin, result.text, targetLanguage, serviceType, 'document', docTitle, signal
         );
         return {
             type: 'document',
@@ -1182,7 +1211,7 @@ async function extractAndTranslateDocument(
     }
 
     const translated = await translateSourceContent(
-        plugin, result.text, targetLanguage, serviceType, 'document', docTitle
+        plugin, result.text, targetLanguage, serviceType, 'document', docTitle, signal
     );
     return {
         type: 'document',
@@ -1205,7 +1234,8 @@ async function extractAndTranslateAudio(
     isVaultFile: boolean,
     targetLanguage: string,
     serviceType: string,
-    audioConfig: ResolvedTranscriptionConfig | null
+    audioConfig: ResolvedTranscriptionConfig | null,
+    signal?: AbortSignal
 ): Promise<TranslatedSource> {
     const today = getTodayDate();
     const audioTitle = audioPath.split('/').pop() || audioPath;
@@ -1301,7 +1331,7 @@ async function extractAndTranslateAudio(
 
     // Translate the transcript
     const translated = await translateSourceContent(
-        plugin, transcriptionResult.transcript, targetLanguage, serviceType, 'audio transcript', audioTitle
+        plugin, transcriptionResult.transcript, targetLanguage, serviceType, 'audio transcript', audioTitle, signal
     );
 
     return {

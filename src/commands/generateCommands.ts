@@ -3,7 +3,7 @@ import { MarkdownView, Notice, TFile } from 'obsidian';
 import { addMenuProvider } from '../ui/pluginMenu';
 import type AIOrganiserPlugin from '../main';
 import { TagScopeModal, TagScope } from '../ui/modals/TagScopeModal';
-import { withProgress } from '../services/progress';
+import { withStoppableProgress } from '../services/progress';
 
 import { guardActiveNote } from '../utils/protectedGuard';
 import { logger } from '../utils/logger';
@@ -101,7 +101,7 @@ async function tagCurrentNote(plugin: AIOrganiserPlugin): Promise<void> {
     // pipeline phase without our duplicating the string catalog here.
     type Phase = 'analyzing' | 'applying' | 'raw';
 
-    const r = await withProgress<Awaited<ReturnType<typeof plugin.analyzeAndTagNote>>, Phase>(
+    const r = await withStoppableProgress<Awaited<ReturnType<typeof plugin.analyzeAndTagNote>>, Phase>(
         {
             plugin,
             initialPhase: { key: 'analyzing' },
@@ -118,6 +118,7 @@ async function tagCurrentNote(plugin: AIOrganiserPlugin): Promise<void> {
                 content,
                 {
                     onProgress: (phase: string) => reporter.setPhase({ key: 'raw', params: { text: phase } }),
+                    signal: reporter.signal,
                 },
             );
         },
