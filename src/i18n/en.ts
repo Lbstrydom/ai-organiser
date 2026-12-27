@@ -4969,7 +4969,7 @@ export const en: Translations = {
         permissionTitle: "One more paste: the permissions file",
         permissionWhy: "With this file Google lets the script see information about your Drive files, never edit or delete them.",
         permissionScriptFirst: "First paste the script, which is on your clipboard now, over everything in the editor and save.",
-        permissionShow: "Open Project Settings (the gear on the left) and tick \"Show appsscript.json manifest file in editor\".",
+        permissionShow: "In Project Settings (the gear on the left), tick \"Show appsscript.json manifest file in editor\".",
         permissionPaste: "Then press \"Copy permissions file\". In the editor open appsscript.json, paste it over everything and save. It also turns on what the script needs, so you add no service by hand.",
         permissionThenDeploy: "Then deploy as you were asked to. Check that \"Execute as\" is Me and \"Who has access\" is Anyone.",
         copyScriptAgain: "Copy script again",
