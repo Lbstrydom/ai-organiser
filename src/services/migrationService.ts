@@ -3,6 +3,7 @@
  * Migrates existing notes to Obsidian Bases-compatible metadata format
  */
 
+import { assertWritableActive } from '../core/protectedPaths';
 import { toModelText } from '../utils/excalidrawContent';
 import { App, TFile, TFolder } from 'obsidian';
 import { AIO_META, ContentType, isAiProcessingMark } from '../core/constants';
@@ -107,11 +108,11 @@ export class MigrationService {
     public async migrateNote(
         file: TFile,
         options: MigrationOptions
-    ): Promise<boolean> {
+    ): Promise<'updated' | 'skipped' | 'failed'> {
         try {
             // Check if already migrated and should skip
             if (this.isMigrated(file) && !options.overwriteExisting) {
-                return false; // Skip - already migrated
+                return 'skipped'; // already migrated
             }
             
             // Read note content
@@ -166,12 +167,13 @@ export class MigrationService {
             }
             
             // Update frontmatter
-            const success = await updateAIOMetadata(this.app, file, metadata);
-            return success;
+            if (await updateAIOMetadata(this.app, file, metadata)) return 'updated';
+            // A protected note is left alone, not failed.
+            return assertWritableActive('modify', file.path).ok ? 'failed' : 'skipped';
             
         } catch (error) {
             logger.error('Migration', `Error migrating ${file.path}:`, error);
-            return false;
+            return 'failed';
         }
     }
     
@@ -231,13 +233,16 @@ export class MigrationService {
             }
             
             try {
-                const migrated = await this.migrateNote(file, options);
+                const outcome = await this.migrateNote(file, options);
                 
                 result.processed++;
-                if (migrated) {
+                if (outcome === 'updated') {
                     result.updated++;
-                } else {
+                } else if (outcome === 'skipped') {
                     result.skipped++;
+                } else {
+                    result.errors++;
+                    result.errorMessages.push(file.basename);
                 }
                 
             } catch (error) {

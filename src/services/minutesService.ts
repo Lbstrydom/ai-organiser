@@ -592,6 +592,7 @@ export class MinutesService {
 
         // Phase 5: Optional LLM audit (DD-5: fail-open, never blocking)
         if (this.plugin.settings.enableLLMAudit && this.plugin.llmService) {
+            await this.stopIfNotAllowed(); // the check sends the meeting's words too
             try {
                 const providerConfig = await getAuditProviderConfig(this.plugin);
                 const validationOptions = {
@@ -840,6 +841,7 @@ export class MinutesService {
     private async extractStyleGuide(referenceDocument: string): Promise<string> {
         logger.debug('Minutes', `Extracting style guide from reference (${referenceDocument.length} chars)`);
 
+        await this.stopIfNotAllowed(); // outside the try: a refusal stops the run, it is no reason to truncate
         try {
             this.notify(this.plugin.t.minutes?.extractingStyle || 'Extracting style from reference...', 2000);
             const prompt = buildStyleExtractionPrompt(referenceDocument);
@@ -876,6 +878,7 @@ export class MinutesService {
     private async extractContextSummary(contextDocuments: string): Promise<string> {
         logger.debug('Minutes', `Extracting context summary from documents (${contextDocuments.length} chars)`);
 
+        await this.stopIfNotAllowed(); // outside the try: a refusal stops the run, it is no reason to truncate
         try {
             this.notify(this.plugin.t.minutes?.extractingContext || 'Extracting key facts from documents...', 2000);
             const prompt = buildContextExtractionPrompt(contextDocuments);
