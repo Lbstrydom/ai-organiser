@@ -52,7 +52,7 @@ export function meetingItems(input: MeetingItemsInput): ProcessItem[] {
         if (bucket) bucket.push(n); else byId.set(n.meetingId, [n]);
     }
     const namesById = new Map(input.names.map((r) => [r.meetingId, r]));
-    const missingById = new Map((input.missing ?? []).map((r) => [r.meetingId as string, r]));
+    const missingById = new Map((input.missing ?? []).map((r) => [r.meetingId, r]));
     const ids = new Set<string>([...byId.keys(), ...namesById.keys(), ...missingById.keys()]);
     const out: Array<ProcessItem & { sort: string }> = [];
     for (const id of ids) {
