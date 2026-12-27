@@ -36,6 +36,7 @@ interface Entry {
 }
 
 const MANIFEST: Record<string, Entry> = {
+	'src/services/scribe/scribeVault.ts': { count: 2, cls: 'guarded', reason: 'a new note and its pictures are made only after assertWritable on their path; a note that is there goes through applyNoteEdit' },
 	// ── The seam and the guarded user-note writers ──────────────────────────────────────────
 	'src/services/noteEdit/noteWritePort.ts': { count: 3, cls: 'guarded', exempt: 2, reason: 'the seam; asserts writability before any editor or vault write (the editor retry, setValue, is one more write after that same check)' },
 	'src/utils/tagUtils.ts': { count: 3, cls: 'guarded', exempt: 0, reason: 'the tag writers go through writeNote (guarded at entry and again at the write); saveAllTags guards its target; the rest is the tags output file' },

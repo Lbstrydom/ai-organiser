@@ -55,6 +55,8 @@ export const DATA_ONLY_KEYS = [
     'meeting-actions',
     'meeting-actions-backup',
     'add-to-note',
+    'kindle-scribe-record',
+    'kindle-scribe-record-backup',
 ] as const;
 
 export type DataOnlyKey = (typeof DATA_ONLY_KEYS)[number];

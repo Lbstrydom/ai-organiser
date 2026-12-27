@@ -1,0 +1,293 @@
+/** The Scribe import on synthetic files with the layout of real exports: what is read, what is new, what may be removed. */
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { ok, err, type Result } from '../src/core/result';
+import { THUMB_H, THUMB_W, type DocInk, type DocPage, type ScribeDocument, type ScribePictures } from '../src/services/scribe/scribeDocument';
+import { parseScribeDocument, type ParsedBook, type ParsedNotebook } from '../src/services/scribe/scribeParse';
+import { baseName, identify } from '../src/services/scribe/scribePlan';
+import { planSource, runSource, type ImportEnv, type ImportFile, type NotePort } from '../src/services/scribe/scribeImport';
+import { decodeRecord, emptyRecord, type RecordPort, type ScribeRecord } from '../src/services/scribe/scribeRecord';
+import { removable, type FolderFile } from '../src/services/scribe/scribeCleanup';
+import { findBlocks } from '../src/services/scribe/scribeNote';
+
+const hash = (text: string): Promise<string> => Promise.resolve(createHash('sha256').update(text).digest('hex'));
+
+// ── Synthetic documents ─────────────────────────────────────────────────────
+
+interface Item { head: string; body?: string[]; date?: string; ink?: boolean; chapter?: string }
+const ink = (y: number, seed: number): DocInk => ({ rect: [100, y - 6, 160, y + 6], strokes: [[100, y, 120 + seed, y + 4, 140, y - 3, 160, y + seed]] });
+
+/** A book export: a title page head, the count line, then the items, a few per page. */
+function bookDoc(items: Item[], declared = items.length): ScribeDocument {
+    const pages: DocPage[] = [];
+    let page: DocPage;
+    let y = 0;
+    const newPage = (): void => {
+        page = { width: 1036, height: 1372, texts: [], inks: [], images: [] };
+        pages.push(page);
+        y = 1300;
+        page.texts.push({ text: String(pages.length), x: 975, y: 44, h: 14 });
+    };
+    const line = (text: string, x: number, h = 18): void => { page.texts.push({ text, x, y, h }); y -= 30; };
+    newPage();
+    line('A Made Up Title', 212);
+    line('by Nobody Real', 212);
+    line('kshare?asin=B000000001', 212);
+    line(`Annotations (${declared})`, 50);
+    line('• 2 Highlights | Yellow (2)', 58);
+    items.forEach((item, i) => {
+        if (y < 260) newPage();
+        if (item.chapter) line(item.chapter, 50);
+        line(item.head, 66);
+        if (item.ink) { page.inks.push(ink(y, i)); y -= 30; }
+        for (const body of item.body ?? []) line(body, 82);
+        line(item.date ?? '15 Nov 2026', 66, 14);
+    });
+    return { pages };
+}
+
+const thumbOf = (cells: number[]): string => {
+    const bytes = new Uint8Array((THUMB_W * THUMB_H) / 8);
+    for (const c of cells) bytes[c >> 3] |= 128 >> (c & 7);
+    return btoa(String.fromCharCode(...bytes));
+};
+const range = (from: number, n: number): number[] => Array.from({ length: n }, (_, i) => from + i);
+
+/** A notebook export: one picture per page and the "N of M" foot line. */
+const notebookDoc = (pictures: Array<{ id: string; cells: number[] }>): ScribeDocument => ({
+    pages: pictures.map((p, i) => ({
+        width: 595, height: 842, inks: [],
+        texts: [{ text: `${i + 1} of ${pictures.length}`, x: 280, y: 24, h: 10 }],
+        images: [{ hash: p.id, width: 1860, height: 2480, thumb: thumbOf(p.cells), inkShare: p.cells.length ? 0.05 : 0 }],
+    })),
+});
+
+const file = (doc: ScribeDocument, name: string, mtime: number): ImportFile => {
+    const parsed = parseScribeDocument(doc);
+    if (parsed.kind === 'unknown') throw new Error('not an export');
+    return { name, mtime, parsed, sha: createHash('sha256').update(JSON.stringify(doc)).digest('hex') };
+};
+
+// ── A vault and a record in memory ──────────────────────────────────────────
+
+function world() {
+    const notes = new Map<string, string>();
+    let record: ScribeRecord = emptyRecord();
+    const sent: string[] = [];
+    let answers = 0;
+    let failing = false;
+    const port: NotePort = {
+        exists: (p) => notes.has(p),
+        read: (p) => Promise.resolve(notes.get(p) ?? ''),
+        find: (id) => Promise.resolve([...notes].find(([, c]) => c.includes(id.replace(/^book-/, '')))?.[0] ?? null),
+        freePath: (name) => Promise.resolve(`Kindle/${name}.md`),
+        create: (p, c) => { notes.set(p, c); return Promise.resolve(ok(undefined)); },
+        edit: (p, _baseline, recompute) => { notes.set(p, recompute(notes.get(p) ?? '')); return Promise.resolve(ok(undefined)); },
+        picture: (_note, name) => Promise.resolve(ok(`Kindle/attachments/${name}`)),
+    };
+    const store: RecordPort = {
+        load: () => Promise.resolve(ok(structuredClone(record))),
+        change: (mutate) => { const next = structuredClone(record); mutate(next); record = next; return Promise.resolve(ok(structuredClone(next))); },
+    };
+    const pictures: ScribePictures = { render: () => Promise.resolve(new Uint8Array([1])), close: () => undefined };
+    const env: ImportEnv = {
+        record: store, notes: port, hash,
+        pictures: () => Promise.resolve(ok(pictures)),
+        read: (_p, kind): Promise<Result<string>> => {
+            if (failing) return Promise.resolve(err('scribe-unread'));
+            sent.push(kind);
+            return Promise.resolve(ok(`reading ${++answers}`));
+        },
+        style: 'blockquote', cover: false, now: () => 0,
+        text: { unread: 'Could not be read', newReading: 'New reading' },
+    };
+    const run = async (sourceId: string, ...files: ImportFile[]) => {
+        const plan = await planSource(env, sourceId, files);
+        if (!plan.ok) throw new Error(plan.error);
+        const report = await runSource(env, plan.value);
+        if (!report.ok) throw new Error(report.error);
+        return { plan: plan.value, report: report.value, content: notes.get(report.value.notePath) ?? '' };
+    };
+    return { notes, env, run, sent, record: () => record, setFailing: (v: boolean) => { failing = v; } };
+}
+
+const BOOK = 'book-B000000001';
+const first: Item[] = [
+    { head: 'Page 3 | Highlight (Yellow)', body: ['The first passage.'], chapter: 'One' },
+    { head: 'Page 9 | Note', ink: true },
+    { head: 'Page 12 | Bookmark (Blue)' },
+];
+const later: Item[] = [
+    first[0],
+    { head: 'Page 5 | Highlight (Yellow)', body: ['A passage added between.'] },
+    first[1],
+    first[2],
+    { head: 'Page 20 | Underline (Default)', body: ['The last passage.'] },
+];
+
+describe('reading a book export', () => {
+    it('takes each item with its place, colour, date and words, and knows when some are missing', () => {
+        const parsed = parseScribeDocument(bookDoc(first)) as ParsedBook;
+        expect(parsed).toMatchObject({ kind: 'book', title: 'A Made Up Title', author: 'Nobody Real', asin: 'B000000001', declared: 3, complete: true });
+        expect(parsed.items.map((i) => [i.kind, i.place, i.color, i.text, i.ink.length])).toEqual([
+            ['highlight', '3', 'yellow', 'The first passage.', 0],
+            ['note', '9', undefined, '', 1],
+            ['bookmark', '12', 'blue', '', 0],
+        ]);
+        expect((parseScribeDocument(bookDoc(first, 4)) as ParsedBook).complete).toBe(false);
+    });
+
+    it('refuses a layout it does not know', () => {
+        expect(parseScribeDocument({ pages: [{ width: 500, height: 700, texts: [{ text: 'A letter', x: 10, y: 600, h: 12 }], inks: [], images: [] }] })).toEqual({ kind: 'unknown' });
+    });
+
+    it('joins highlight pieces of one sentence and keeps two sentences apart', async () => {
+        const w = world();
+        const pieces: Item[] = ['a sentence that is', 'cut in three', 'pieces.'].map((t, i) => ({ head: 'Page 4 | Highlight (Yellow)', body: [i === 0 ? 'A sentence that is' : t] }));
+        const { content, report } = await w.run(BOOK, file(bookDoc([...pieces, { head: 'Page 4 | Highlight (Yellow)', body: ['Another one.'] }]), 'b.pdf', 1));
+        expect(content).toContain('A sentence that is cut in three pieces.');
+        expect(findBlocks(content)).toHaveLength(2);
+        expect(report.added).toBe(4);
+    });
+});
+
+describe('sharing a book again', () => {
+    it('adds only the new items, in book order, and keeps what the person typed', async () => {
+        const w = world();
+        const made = await w.run(BOOK, file(bookDoc(first), 'b.pdf', 1));
+        w.notes.set(made.report.notePath, `${made.content}\nMy own thoughts.\n`);
+        const again = await w.run(BOOK, file(bookDoc(later), 'b (1).pdf', 2));
+        expect(again.report).toMatchObject({ created: false, added: 2 });
+        expect(w.sent).toEqual(['handwriting']);
+        expect(again.content).toContain('My own thoughts.');
+        expect(again.content.indexOf('A passage added between.')).toBeGreaterThan(again.content.indexOf('The first passage.'));
+        expect(again.content.indexOf('A passage added between.')).toBeLessThan(again.content.indexOf('reading 1'));
+        for (const words of ['The first passage.', 'A passage added between.', 'The last passage.', 'reading 1']) {
+            expect(again.content.split(words)).toHaveLength(2);
+        }
+        const third = await w.run(BOOK, file(bookDoc(later), 'b (2).pdf', 3));
+        expect(third.report.added).toBe(0);
+        expect(third.content).toBe(again.content);
+    });
+
+    it('an older copy that arrives late only adds what is missing', async () => {
+        const w = world();
+        await w.run(BOOK, file(bookDoc(later), 'b (1).pdf', 2));
+        const old = await w.run(BOOK, file(bookDoc(first), 'b.pdf', 1));
+        expect(old.report.added).toBe(0);
+    });
+
+    it('with a lost record, the markers in the note stop a second copy', async () => {
+        const w = world();
+        const made = await w.run(BOOK, file(bookDoc(first), 'b.pdf', 1));
+        await w.env.record.change((r) => { r.sources = {}; r.files = {}; });
+        const again = await w.run(BOOK, file(bookDoc(first), 'b.pdf', 1));
+        expect(again.report.added).toBe(0);
+        expect(again.content).toBe(made.content);
+    });
+});
+
+// ── Notebooks ───────────────────────────────────────────────────────────────
+
+const p1 = { id: 'p1', cells: range(0, 40) };
+const p2 = { id: 'p2', cells: range(400, 40) };
+const p3 = { id: 'p3', cells: range(800, 40) };
+const p2more = { id: 'p2b', cells: range(400, 90) };
+const identity = async (doc: ScribeDocument, name: string, record: ScribeRecord) => identify(parseScribeDocument(doc) as ParsedNotebook, name, record, hash);
+
+describe('a notebook', () => {
+    it('is the same one only when the name and a page agree', async () => {
+        const w = world();
+        expect(baseName('Plans (3).pdf')).toBe('Plans');
+        const start = await identity(notebookDoc([p1, p2]), 'Plans.pdf', w.record());
+        expect(start.kind).toBe('new');
+        await w.run(start.sourceId, file(notebookDoc([p1, p2]), 'Plans.pdf', 1));
+        expect(await identity(notebookDoc([p1, p2, p3]), 'Plans (1).pdf', w.record())).toMatchObject({ kind: 'known', sourceId: start.sourceId });
+        expect((await identity(notebookDoc([p3]), 'Plans (1).pdf', w.record())).kind).toBe('ask');
+    });
+
+    it('sends only the new page', async () => {
+        const w = world();
+        await w.run('notebook-aa', file(notebookDoc([p1, p2]), 'Plans.pdf', 1));
+        const again = await w.run('notebook-aa', file(notebookDoc([p1, p2, p3]), 'Plans (1).pdf', 2));
+        expect(again.report.added).toBe(1);
+        expect(w.sent).toHaveLength(3);
+        expect(again.content.match(/^## Page \d+$/gm)).toEqual(['## Page 1', '## Page 2', '## Page 3']);
+    });
+
+    it('an added-to page takes the place of the old one', async () => {
+        const w = world();
+        await w.run('notebook-aa', file(notebookDoc([p1, p2]), 'Plans.pdf', 1));
+        const again = await w.run('notebook-aa', file(notebookDoc([p1, p2more]), 'Plans (1).pdf', 2));
+        expect(again.content).not.toContain('reading 2');
+        expect(again.content).toContain('reading 3');
+    });
+
+    it('keeps words the person typed through two later changes of that page', async () => {
+        const w = world();
+        const made = await w.run('notebook-aa', file(notebookDoc([p1, p2]), 'Plans.pdf', 1));
+        w.notes.set(made.report.notePath, made.content.replace('reading 2', 'reading 2, and my correction'));
+        const second = await w.run('notebook-aa', file(notebookDoc([p1, p2more]), 'Plans (1).pdf', 2));
+        expect(second.content).toContain('my correction');
+        expect(second.content).toContain('reading 3');
+        const third = await w.run('notebook-aa', file(notebookDoc([p1, { id: 'p2c', cells: range(400, 140) }]), 'Plans (2).pdf', 3));
+        expect(third.content).toContain('my correction');
+        expect(third.content).toContain('reading 4');
+    });
+
+    it('a page the AI could not read is kept as a picture and can be read later', async () => {
+        const w = world();
+        w.setFailing(true);
+        const made = await w.run('notebook-aa', file(notebookDoc([p1]), 'Plans.pdf', 1));
+        expect(made.report.unread).toBe(1);
+        expect(made.content).toContain('Could not be read');
+        w.setFailing(false);
+        const again = await w.run('notebook-aa', file(notebookDoc([p1]), 'Plans.pdf', 1));
+        expect(again.report).toMatchObject({ added: 0, updated: 1 });
+        expect(again.content).toContain('reading 1');
+        expect(again.content).not.toContain('Could not be read');
+    });
+});
+
+// ── Removing older copies ───────────────────────────────────────────────────
+
+const inFolder = (f: ImportFile): FolderFile => ({ name: f.name, path: `/k/${f.name}`, fid: f.name, size: 1, mtimeMs: f.mtime, sha: f.sha });
+
+describe('what may go to the bin', () => {
+    const setUp = async () => {
+        const w = world();
+        const old = file(bookDoc(first), 'b.pdf', 1);
+        const newer = file(bookDoc(later), 'b (1).pdf', 2);
+        await w.run(BOOK, old);
+        const made = await w.run(BOOK, newer);
+        const read = (p: string): Promise<string | null> => Promise.resolve(w.notes.get(p) ?? null);
+        return { w, old, newer, made, read, folder: [inFolder(old), inFolder(newer)] };
+    };
+    const names = (files: FolderFile[]): string[] => files.map((f) => f.name);
+
+    it('offers the older copy and never the newest', async () => {
+        const s = await setUp();
+        expect(names(await removable(s.w.record(), s.folder, s.read))).toEqual(['b.pdf']);
+    });
+
+    it('offers nothing without the newer copy, the note, a block of the note, or a full read', async () => {
+        const s = await setUp();
+        expect(await removable(s.w.record(), [inFolder(s.old)], s.read)).toEqual([]);
+        expect(await removable(s.w.record(), s.folder, () => Promise.resolve(null))).toEqual([]);
+        expect(await removable(s.w.record(), s.folder, () => Promise.resolve(s.made.content.replace(/<!-- aio:scribe [^>]*-->[\s\S]*?<!-- \/aio:scribe -->/, '')))).toEqual([]);
+        const partial = s.w.record();
+        partial.files[s.old.sha].complete = false;
+        expect(await removable(partial, s.folder, s.read)).toEqual([]);
+        const unread = s.w.record();
+        unread.sources[BOOK].blocks[0].unread = true;
+        expect(await removable(unread, s.folder, s.read)).toEqual([]);
+    });
+});
+
+describe('the stored record', () => {
+    it('starts empty and refuses a shape it does not know', () => {
+        expect(decodeRecord(undefined)).toEqual(ok(emptyRecord()));
+        expect(decodeRecord({ v: 2 }).ok).toBe(false);
+        expect(decodeRecord({ v: 1, sources: { x: {} }, files: {}, readings: {} }).ok).toBe(false);
+    });
+});
