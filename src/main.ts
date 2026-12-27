@@ -10,6 +10,8 @@ import { PlaudStatusBar } from './ui/components/PlaudStatusBar';
 import { createConsentStaleWatch } from './services/meetingPipeline/meetingConsentNotice';
 import { showGuidance } from './ui/utils/guidanceNotice';
 import { createLivePackRuntime, type LivePackRuntime } from './services/aiWorkspaces/livePackRuntime';
+import { createScribeRuntime, type ScribeRuntime } from './services/scribe/scribeRuntime';
+import { scribeActive } from './services/scribe/scribeGate';
 import { createClaudeImportRuntime, type ClaudeImportRuntime } from './services/claudeImport/importRuntime';
 import { LaterReturnJob } from './services/filing/laterReturn';
 import { SyncedLaterReader } from './core/syncedLaterSettings';
@@ -106,7 +108,7 @@ import { processViewActive } from './services/process/processGate';
 import { startWaitingStore } from './services/process/waitingWiring';
 import type { WaitingStore } from './services/process/waitingStore';
 import { WaitingStatusBar } from './ui/components/WaitingStatusBar';
-import { openWaitingPage } from './commands/processCommands';
+import { openWaitingPage, registerProcessCommands } from './commands/processCommands';
 import { TagOperations } from './utils/tagOperations';
 import { BatchProcessResult } from './utils/batchProcessor';
 import { getTranslations } from './i18n';
@@ -287,6 +289,10 @@ export default class AIOrganiserPlugin extends Plugin {
     /** Import from Claude (desktop, while the feature is on); null otherwise. */
     public claudeImport: ClaudeImportRuntime | null = null;
     public plaudImport: PlaudRuntime | null = null;
+    /** The Kindle Scribe import, while the Kindle feature and its Scribe switch are on; null otherwise. */
+    public scribe: ScribeRuntime | null = null;
+    private processSurfaces = false;
+    private scribeKey = '';
     /** The review of meeting actions: on every device, also where nothing can be imported */
     public meetingActions: MeetingActionsService | null = null;
     /** Brings due notes back from the Later folder (does nothing unless the folder is set, valid, and this computer owns the return) */
@@ -540,6 +546,7 @@ export default class AIOrganiserPlugin extends Plugin {
         await this.applyPart('live packs', () => this.livePacks?.afterSave(), runner);
         await this.applyPart('Import from Claude', () => this.claudeImport?.afterSave(), runner);
         await this.applyPart('Plaud import', () => this.plaudImport?.afterSave(), runner);
+        await this.applyPart('Kindle Scribe', () => this.syncScribe(), runner);
         await this.applyPart('AI provider', () => this.initializeLLMService(), runner);
         // Not waited for: a menu that opens meanwhile knows nothing and claims nothing
         void this.aiFacts.changed();
@@ -694,6 +701,9 @@ export default class AIOrganiserPlugin extends Plugin {
             // A running import makes no further write; the automatic look stops.
             this.claudeImport?.teardown();
             this.claudeImport = null;
+        } else if (id === 'kindle') {
+            this.scribe?.stop();
+            this.scribe = null;
         } else if (id === 'plaud-import') {
             // A running operation is aborted and the CLI child is told to stop; nothing more is written.
             this.plaudImport?.teardown();
@@ -701,6 +711,38 @@ export default class AIOrganiserPlugin extends Plugin {
             this.meetingActions = null;
         }
         // Other features own no active background work → reload-deferred (FT-5).
+    }
+
+    private scribeSettingsKey(): string {
+        const s = this.settings;
+        return JSON.stringify([scribeActive(s), s.kindleScribeFolder, s.kindleScribeDeviceId, s.claudeImportAutoMinutes]);
+    }
+
+    /** The Scribe switch and its folder act at once: no restart between choosing a Scribe and seeing what waits. */
+    private syncScribe(): void {
+        const key = this.scribeSettingsKey();
+        if (key === this.scribeKey) return;
+        if (!scribeActive(this.settings)) {
+            this.scribeKey = key;
+            this.scribe?.stop();
+            this.scribe = null;
+            this.waitingStore?.request();
+            return;
+        }
+        const created = this.scribe === null;
+        this.scribe ??= createScribeRuntime(this);
+        if (!this.waitingStore) {
+            this.waitingStore = startWaitingStore(this);
+            this.setUpWaitingStatus();
+        } else if (created) this.waitingStore.follow((cb) => this.scribe?.subscribe(cb) ?? (() => undefined));
+        if (!this.processSurfaces) {
+            this.safeRegisterView(PROCESS_VIEW_TYPE, (leaf) => new ProcessView(leaf, this));
+            registerProcessCommands(this);
+            this.processSurfaces = true;
+        }
+        this.scribe?.start();
+        // Recorded last, so that a step that failed is tried again at the next save.
+        this.scribeKey = key;
     }
 
     /**
@@ -1535,6 +1577,9 @@ export default class AIOrganiserPlugin extends Plugin {
         this.app.workspace.onLayoutReady(() => this.claudeImport?.start());
         if (plaudImportActive(this.settings)) this.meetingActions = new MeetingActionsService(this);
         this.plaudImport = createPlaudRuntime(this);
+        this.scribe = createScribeRuntime(this);
+        this.scribeKey = this.scribeSettingsKey();
+        this.app.workspace.onLayoutReady(() => this.scribe?.start());
         this.laterReturn = new LaterReturnJob(this);
         this.laterReturn.setResync(() => this.syncedLater.apply(async () => migrateOldSettings(await this.loadData())));
         this.app.workspace.onLayoutReady(() => this.laterReturn?.start());
@@ -1676,7 +1721,10 @@ export default class AIOrganiserPlugin extends Plugin {
         }
 
         // The Process view is registered only while a feature that feeds it is on.
-        if (processViewActive(this.settings)) this.safeRegisterView(PROCESS_VIEW_TYPE, (leaf) => new ProcessView(leaf, this));
+        if (processViewActive(this.settings)) {
+            this.safeRegisterView(PROCESS_VIEW_TYPE, (leaf) => new ProcessView(leaf, this));
+            this.processSurfaces = true;
+        }
 
         // Register command picker command
         this.addCommand({
@@ -2216,6 +2264,7 @@ export default class AIOrganiserPlugin extends Plugin {
         this.aiRetest.end();
         this.livePacks?.stop();
         this.claudeImport?.stop();
+        this.scribe?.stop();
         this.laterReturn?.stop();
         this.unloaded = true;
         this.plaudImport?.stop();

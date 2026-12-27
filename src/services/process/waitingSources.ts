@@ -22,6 +22,7 @@ import { isUnderWay } from '../meetingPipeline/processingJournal';
 import { meetingGuardPolicy } from '../meetingPipeline/meetingPolicy';
 import { queueCounts } from '../captureInbox/captureQueueModel';
 import { captureItems, handbackItems, heldItems, newHandbackItems, projectProcess, type ProcessAdapter, type ProcessItem } from './processProjection';
+import { scribeItems } from './scribeRows';
 import { collectMeetingNotes, meetingItems, recordingItems, withLatePages, withPlaceholders } from './waitingModel';
 import type { WaitingRead } from './waitingStore';
 import { noteFilingOn } from '../filing/filingGate';
@@ -169,6 +170,9 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
 
     // Notes to file exist only while filing is on: a group that is never added is a page byte-identical to before.
     if (scan && filingOn) adapters.push({ group: 'filing', read: () => ok(scan.toFile) });
+
+    const scribe = plugin.scribe;
+    if (scribe) adapters.push({ group: 'kindle', read: () => ok(scribeItems(scribe.current(), t.scribe)) });
 
     const groups = await projectProcess(adapters);
     // Back today: notes whose return date has come, each once: a note another group already lists stays there. Exists only while the rhythm is on.

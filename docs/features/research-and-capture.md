@@ -291,6 +291,21 @@ Fast 1-paragraph triage summaries for embedded sources (URLs, PDFs, YouTube, doc
 
 **Plan**: [docs/completed/quic-plan.md](../completed/quic-plan.md)
 
+## Kindle Scribe import
+
+The second Kindle route: PDFs that a Kindle Scribe shares to a Drive for desktop or OneDrive folder, or that the person picks by hand, become one note per book or notebook. Own switch (`kindleScribeOn`), off by default and byte-identical when off; the Kindle window asks "Which Kindle do you have?" once. No Google script or sign-in; files are read through `services/localFolder/sourceFolder.ts`, the reader Import from Claude also uses.
+
+**Code** (`src/services/scribe/`): `scribePdf.ts` (the only pdf.js code) -> `scribeParse.ts` -> `scribePlan.ts` (identity and what is new) -> `scribeImport.ts` + `scribeNote.ts` -> `scribeRecord.ts`; `scribeRuntime.ts` joins them; `scribeCleanup.ts` is the only code that removes anything.
+
+**Invariants**
+- The `(n)` in a file name is never trusted. A book is its ASIN; a notebook is its name and at least one shared page, else the person is asked.
+- Pages are compared by the embedded picture, never a rendering.
+- Every block stands between `aio:scribe` markers; an id in the note is never written again, so a lost record doubles nothing. Nothing outside the markers is changed, and a block the person edited is kept, with the new reading below.
+- A note is found by what it records (ASIN or notebook id), wherever it was filed. Before a first note of a book, notes another importer made (ASIN property or link, never the title) are offered; nothing is added to one without that click.
+- Order of work: AI readings saved, pictures, note, record. A cancel or failure never pays twice.
+- AI only after a click that says how many pages go to which company; highlights are copied by code.
+- An older copy is offered for the bin only when it is unchanged since it was read, everything in it is in the note and a newer copy is imported and present. It goes to the system bin or stays.
+
 ## Kindle Sync
 
 **Status**: Phases 1-3 ✅ Implemented (February 2026) | Phase 4 ⏳ TODO

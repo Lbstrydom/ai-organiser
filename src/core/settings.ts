@@ -349,6 +349,16 @@ export interface AIOrganiserSettings {
     kindleIncludeCoverImage: boolean;        // Embed cover image in note (default: true)
     kindleSyncState: KindleSyncState;        // Persisted sync state for differential sync
     // NOTE: Bright Data API key and Amazon cookies stored in SecretStorage, not here
+    /** Which Kindle the person said they have; '' = not asked yet. */
+    kindleDevice: '' | 'scribe' | 'other';
+    /** The Kindle Scribe route (off by default; inside the Kindle feature). */
+    kindleScribeOn: boolean;
+    /** The `Kindle Scribe` folder of Google Drive for desktop or OneDrive; '' = choose files by hand. */
+    kindleScribeFolder: string;
+    /** The computer that looks at that folder and tidies it. */
+    kindleScribeDeviceId: string;
+    /** Move older copies that are already in notes to the bin without asking. */
+    kindleScribeAutoTidy: boolean;
 
     // === RESEARCH ASSISTANT SETTINGS ===
     researchProvider: 'tavily' | 'brightdata-serp' | 'claude-web-search';
@@ -1151,6 +1161,11 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     kindleGroupByColor: false,
     kindleIncludeCoverImage: true,
     kindleSyncState: { importedHighlights: {} },
+    kindleDevice: '' as const,
+    kindleScribeOn: false,
+    kindleScribeFolder: '',
+    kindleScribeDeviceId: '',
+    kindleScribeAutoTidy: false,
 
     // Research Assistant Defaults
     researchProvider: 'claude-web-search' as const,
@@ -2177,6 +2192,11 @@ export function migrateAgentIndexAndInventorySettings(old: Record<string, unknow
         ? 0 : clampInt(old.claudeImportAutoMinutes, 2, 240, d.claudeImportAutoMinutes);
     old.claudeImportDeviceId = typeof old.claudeImportDeviceId === 'string' ? old.claudeImportDeviceId : d.claudeImportDeviceId;
     old.aiHandbacks = normaliseHandbacks(old.aiHandbacks);
+    old.kindleDevice = old.kindleDevice === 'scribe' || old.kindleDevice === 'other' ? old.kindleDevice : '';
+    old.kindleScribeOn = old.kindleScribeOn === true;
+    old.kindleScribeFolder = typeof old.kindleScribeFolder === 'string' ? old.kindleScribeFolder.trim() : '';
+    old.kindleScribeDeviceId = typeof old.kindleScribeDeviceId === 'string' ? old.kindleScribeDeviceId : '';
+    old.kindleScribeAutoTidy = old.kindleScribeAutoTidy === true;
 
     old.cloudInventoryScriptUrl = typeof old.cloudInventoryScriptUrl === 'string' ? old.cloudInventoryScriptUrl.trim() : '';
     const pairs = Array.isArray(old.cloudInventoryPairs) ? old.cloudInventoryPairs : [];

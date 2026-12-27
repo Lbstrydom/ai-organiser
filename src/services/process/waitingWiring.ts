@@ -19,6 +19,7 @@ export function startWaitingStore(plugin: AIOrganiserPlugin): WaitingStore | nul
     plugin.register(() => { registerWaitingStore(plugin.app, null); store.dispose(); });
     // Recordings, processing and names: one subscription of the Plaud runtime.
     if (plugin.plaudImport) store.follow((cb) => plugin.plaudImport!.subscribe(cb));
+    if (plugin.scribe) store.follow((cb) => plugin.scribe?.subscribe(cb) ?? (() => undefined));
     plugin.app.workspace.onLayoutReady(() => {
         const request = (): void => store.request();
         whenPicturesSettle(plugin, request);

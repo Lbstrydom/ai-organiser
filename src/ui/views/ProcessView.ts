@@ -9,6 +9,7 @@ import { joinNote, sayBelongs } from '../../commands/meetingJoinCommands';
 import { openMeetingDocuments } from '../modals/MeetingDocumentsModal';
 import { MatchNotesModal } from '../modals/MatchNotesModal';
 import { openMeetingNames } from '../modals/MeetingNamesModal';
+import { openScribeWindow } from '../modals/ScribeImportModal';
 import { PROCESS_GROUPS, type ProcessAction, type ProcessGroup, type ProcessItem } from '../../services/process/processProjection';
 import { sliceRows, WAITING_PAGE_SIZE, type WaitingSnapshot } from '../../services/process/waitingModel';
 import { PROCESS_VIEW_TYPE } from './processRefresh';
@@ -104,6 +105,7 @@ export class ProcessView extends ItemView {
         });
         // Opening the page reads now, not after the coalescing delay. It also brings due notes back from the Later folder (not on its refreshes).
         store.request({ immediate: true });
+        void this.plugin.scribe?.look();
         void this.plugin.laterReturn?.run();
         return Promise.resolve();
     }
@@ -122,6 +124,7 @@ export class ProcessView extends ItemView {
 
     /** Read again now (used when something this view lists has just changed elsewhere). */
     refresh(): void {
+        void this.plugin.scribe?.look();
         this.plugin.waitingStore?.request({ immediate: true });
     }
 
@@ -355,7 +358,7 @@ export class ProcessView extends ItemView {
 
     private row(list: HTMLElement, item: ProcessItem): () => void {
         const t = this.plugin.t.process;
-        const label: Record<ProcessAction, string> = { review: t.actions.review, retry: t.actions.retry, open: t.actions.open, name: t.actions.name, reviewActions: t.actions.reviewActions, choose: t.actions.choose, setup: t.actions.setup, file: t.actions.file, later: t.actions.later, done: t.actions.done, join: t.actions.join, notMeeting: t.actions.notMeeting, late: t.actions.late };
+        const label: Record<ProcessAction, string> = { review: t.actions.review, retry: t.actions.retry, open: t.actions.open, name: t.actions.name, reviewActions: t.actions.reviewActions, choose: t.actions.choose, setup: t.actions.setup, file: t.actions.file, later: t.actions.later, done: t.actions.done, join: t.actions.join, notMeeting: t.actions.notMeeting, late: t.actions.late, import: t.actions.import };
         const detail = item.group === 'handbacks' && item.detail ? (item.detail === 'new' ? t.handbackNew : plural(t.handbackWaiting, Number(item.detail))) : item.group === 'backToday' && item.detail ? t.backSince.replace('{date}', describeShortDay(item.detail, Date.now())) : item.detail;
         const job = rowJob(item);
         const release = renderActionRow(list, {
@@ -405,6 +408,7 @@ export class ProcessView extends ItemView {
             if (action === 'done' && item.path) { const r = await bringBackNow(this.plugin, [item.path]); const failed = firstFailure(r); if (failed !== null) new Notice(formatGuidance(describeError(this.plugin.t, failed)), 8000); return; }
             if (action === 'notMeeting' && item.path) { await sayBelongs(this.plugin, item.path, false); return; }
             if (route.type === 'join' && action === 'join') { joinNote(this.plugin, route.path, route.meetingId); return; }
+            if (route.type === 'scribe') { openScribeWindow(this.plugin, route.sourceId); return; }
             if (route.type === 'names') { openMeetingNames(this.plugin, route.meetingId); return; }
             if (route.type === 'command') { (this.app as App & { commands: { executeCommandById: (id: string) => void } }).commands.executeCommandById(`ai-organiser:${route.id}`); return; }
             if (route.type === 'recordings') { const m = await import('../../commands/plaudImportCommands'); await m.importPlaudMeetings(this.plugin); return; }

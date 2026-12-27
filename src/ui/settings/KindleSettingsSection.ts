@@ -6,6 +6,7 @@
  * output folder, highlight style, grouping, cover image, auto-tag.
  */
 
+import { useScribeFolder } from '../modals/scribeSetupView';
 import { Notice, Platform, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
@@ -23,6 +24,37 @@ export class KindleSettingsSection extends BaseSettingSection {
         super(plugin, containerEl, settingTab);
     }
 
+    private scribeSettings(): void {
+        const t = this.plugin.t.scribe;
+        const s = this.plugin.settings;
+        new Setting(this.containerEl).setName(t.question).addDropdown((dd) => dd
+            .addOption('', '').addOption('scribe', t.deviceScribe).addOption('other', t.deviceOther)
+            .setValue(s.kindleDevice)
+            .onChange((v) => {
+                s.kindleDevice = v as typeof s.kindleDevice;
+                if (v === 'scribe') s.kindleScribeOn = true;
+                void this.plugin.saveSettings().then(() => this.settingTab.display());
+            }));
+        new Setting(this.containerEl).setName(t.settingsOn).setDesc(t.settingsOnDesc).addToggle((toggle) => toggle
+            .setValue(s.kindleScribeOn)
+            .onChange((v) => { s.kindleScribeOn = v; void this.plugin.saveSettings().then(() => this.settingTab.display()); }));
+        if (!s.kindleScribeOn) return;
+        if (!Platform.isMobile) {
+            new Setting(this.containerEl).setName(t.folderName).setDesc(`${t.folderDesc} ${t.styleNote}`).addText((text) => text
+                .setPlaceholder(t.folderPlaceholder)
+                .setValue(s.kindleScribeFolder)
+                // When the person has finished typing, not at each key: half a path can be a real folder.
+                .then((c) => c.inputEl.addEventListener('change', () => { void useScribeFolder({ plugin: this.plugin }, c.inputEl.value.trim()); })));
+            if (this.plugin.scribe?.ownership() === 'other') {
+                new Setting(this.containerEl).setName(t.otherComputer).addButton((b) => b.setButtonText(t.useThisComputer)
+                    .onClick(() => { void this.plugin.scribe?.claim().then(() => this.settingTab.display()); }));
+            }
+            new Setting(this.containerEl).setName(t.tidyName).setDesc(t.tidyDesc).addToggle((toggle) => toggle
+                .setValue(s.kindleScribeAutoTidy)
+                .onChange((v) => { s.kindleScribeAutoTidy = v; void this.plugin.saveSettings(); }));
+        }
+    }
+
     async display(): Promise<void> {
         const t = this.plugin.t;
 
@@ -36,6 +68,8 @@ export class KindleSettingsSection extends BaseSettingSection {
             text: descText,
             cls: 'setting-item-description'
         });
+
+        this.scribeSettings();
 
         // --- Amazon Cloud Sync Settings ---
 
