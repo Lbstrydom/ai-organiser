@@ -83,9 +83,7 @@ export class KindleSyncModal extends Modal {
     }
 
     onOpen(): void {
-        const t = this.plugin.t;
         this.modalEl.addClass('ai-organiser-kindle-sync');
-        this.titleEl.setText(t.modals.kindle.title);
         this.modalEl.setCssProps({ '--max-w': '650px' }); this.modalEl.addClass('ai-organiser-max-w-custom');
         this.renderForDevice();
     }
@@ -97,15 +95,21 @@ export class KindleSyncModal extends Modal {
     private renderForDevice(): void {
         const device = this.plugin.settings.kindleDevice;
         // Switched off in the settings: opening the window does not switch it on again.
-        if (device === 'scribe' && this.plugin.settings.kindleScribeOn) this.renderScribe();
-        else if (device === 'other') this.renderSource();
-        else this.renderQuestion();
+        const t = this.plugin.t;
+        if (device === 'scribe' && this.plugin.settings.kindleScribeOn) {
+            this.titleEl.setText(t.scribe.title);
+            this.renderScribe();
+        } else if (device === 'other') {
+            this.titleEl.setText(t.modals.kindle.title);
+            this.renderSource();
+        } else this.renderQuestion();
     }
 
     private renderQuestion(): void {
         const { contentEl } = this;
         const t = this.plugin.t.scribe;
         contentEl.empty();
+        this.titleEl.setText(t.askTitle);
         contentEl.createEl('p', { text: t.question });
         const actions = contentEl.createDiv({ cls: 'ai-organiser-kindle-actions' });
         new ButtonComponent(actions).setButtonText(t.deviceScribe).onClick(() => { void this.chooseDevice('scribe'); });

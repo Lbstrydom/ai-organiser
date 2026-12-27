@@ -306,6 +306,9 @@ The second Kindle route: PDFs that a Kindle Scribe shares to a Drive for desktop
 - AI only after a click that says how many pages go to which company; highlights are copied by code.
 - A picture the service declines is said to be declined (not unread), stays in the note and can be read again. If another AI that reads pictures is set up (`otherPictureAi` in `scribeAi.ts`; in Azure mode only the person's Azure), the window offers one button naming it. Nothing goes there before the click, and the first use asks that company's privacy consent.
 - An older copy is offered for the bin only when it is unchanged since it was read, everything in it is in the note and a newer copy is imported and present. It goes to the system bin or stays.
+- A copy that stays is listed with its reason (`sortCopies`); what is offered did not change.
+- A new block has the words first and the picture after them (a page's folded unless unread; a margin note at the width of its box). Blocks already in a note are never re-laid out: identity is the marker ids and fingerprints only, and the marker format is unchanged so an older version on a synced computer still finds its blocks. The editor draws the marker lines small (`ui/editor/scribeMarkerLines.ts`).
+- A stopped run writes no note; its saved answers go in with the next run without being sent again, and the window says both numbers (`alreadyRead`).
 
 ## Kindle Sync
 
