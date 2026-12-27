@@ -222,10 +222,12 @@ export class PdfService {
 
     /** Nothing is saved: the note links to the address. A Drive file link is asked for the file itself. */
     private async downloadPdfBytes(url: string, signal?: AbortSignal): Promise<PdfBytesResult> {
-        if (!url.toLowerCase().startsWith('https://')) return { ok: false, error: 'pdf-download-failed' };
-        const driveId = driveFileId(url);
+        // Only ever asked over https; an http link is tried there
+        const secure = url.replace(/^http:\/\//i, 'https://');
+        if (!secure.toLowerCase().startsWith('https://')) return { ok: false, error: 'pdf-download-failed' };
+        const driveId = driveFileId(secure);
         try {
-            const request = { url: driveId ? driveDownloadUrl(driveId) : url, method: 'GET', throw: false };
+            const request = { url: driveId ? driveDownloadUrl(driveId) : secure, method: 'GET', throw: false };
             const response = await (signal ? abortableRequestUrl(request, { signal }) : requestUrl(request));
             if (driveId && (response.status === 401 || response.status === 403)) {
                 return { ok: false, error: /quota/i.test(response.text ?? '') ? 'pdf-download-failed' : 'pdf-link-private' };

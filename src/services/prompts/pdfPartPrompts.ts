@@ -1,4 +1,5 @@
 /** Prompts for a PDF that is read in parts. */
+import { OWN_REMARKS_REQUIREMENT } from './summaryPrompts';
 
 /** Stands where the document would, in the summary prompt. The pages themselves come before the prompt. */
 export function buildPdfPartInstructions(from: number, to: number, total: number): string {
@@ -9,11 +10,11 @@ export function buildPdfPartInstructions(from: number, to: number, total: number
 - Give the page after each point as (p. N), with the number in the page tag.
 - Read the pictures too: handwriting, diagrams, tables and forms.
 - Keep it in proportion: a page with little on it needs little.
-- No introduction or conclusion for the whole document, and do not mention parts.
+- No introduction or conclusion for the whole document, and do not mention parts. Opening or closing sections that the style asks for (a lede, a bottom line and the like) are about the whole document: leave them out here.
 </part_instructions>`;
 }
 
-export function buildPdfOverviewPrompt(partTexts: string, language?: string): string {
+export function buildPdfOverviewPrompt(partTexts: string, language?: string, focus?: string): string {
     return `<task>
 Write a short overview of the document whose section summaries follow: what it is and its main points, from beginning to end.
 </task>
@@ -22,7 +23,8 @@ Write a short overview of the document whose section summaries follow: what it i
 - Start with the heading "## Overview" (translated if you write in another language).
 - A few sentences or bullets. Use only what the summaries say. The full summaries follow your overview, so do not repeat them.
 - ${language ? `Write in ${language}.` : 'Write in the language of the summaries.'}
-</requirements>
+- ${OWN_REMARKS_REQUIREMENT}
+</requirements>${focus ? `\n\n<reader_focus>\n${focus}\n</reader_focus>` : ''}
 
 <section_summaries>
 ${partTexts}

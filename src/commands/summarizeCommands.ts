@@ -1183,7 +1183,7 @@ async function readAndSummarizePdf(
     pdf: { path: string; isVaultFile: boolean },
     personaPrompt: string,
     userContext?: string
-): Promise<{ summary: string; pdfContent: PdfContent } | null> {
+): Promise<{ summary: string; body: string; pdfContent: PdfContent } | null> {
     // The company that reads the PDF, which need not be the one of the main AI
     const reader = (await getPdfProviderConfig(plugin))?.provider ?? mainService(plugin);
     if (!(await ensurePrivacyConsent(plugin, reader))) return null;
@@ -1195,7 +1195,7 @@ async function readAndSummarizePdf(
         say(result.error || 'Failed to summarize PDF', 20_000);
         return null;
     }
-    return { summary: `${result.notice ?? ''}${result.summary}`, pdfContent: result.pdfContent };
+    return { summary: `${result.notice ?? ''}${result.summary}`, body: result.summary, pdfContent: result.pdfContent };
 }
 
 /** The PDF that was clicked, summarised. No note is part of this, so the summary goes to a note of its own, once the person says so. */
@@ -1236,7 +1236,7 @@ async function handlePdfSummarization(
     // The words are counted in the editor: what was just inserted may not be saved yet
     if (personaId) {
         await tracked(plugin, into, () => markNoteProcessed(plugin, into.file, {
-            summary: createSummaryHook(result.summary),
+            summary: createSummaryHook(result.body),
             source_url: result.pdfContent.filePath,
         }, { contentForWordCount: into.openText() }));
     }
@@ -2504,7 +2504,7 @@ async function summarizePdf(
             pages,
             send,
             partPrompt: (from, to, total) => insertContentIntoPrompt(prompt, buildPdfPartInstructions(from, to, total)),
-            overviewPrompt: texts => buildPdfOverviewPrompt(texts, promptOptions.language),
+            overviewPrompt: texts => buildPdfOverviewPrompt(texts, promptOptions.language, promptOptions.userContext),
             onProgress: (from, to, total) => summaryProgress(plugin.t.messages.readingPdfPages
                 .replace('{from}', String(from)).replace('{to}', String(to)).replace('{total}', String(total))),
             signal: summarySignal(),

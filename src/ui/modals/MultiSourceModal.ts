@@ -433,6 +433,11 @@ export class MultiSourceModal extends Modal {
             this.renderManualItem(itemsContainer, config.type, i);
         }
 
+        this.renderAddRow(section, config);
+    }
+
+    /** The one add row, so a redrawn section keeps Browse and the quote stripping. */
+    private renderAddRow(section: HTMLElement, config: SourceSection): void {
         // Add input row
         const addRow = section.createDiv({ cls: 'ai-organiser-multi-source-add-row' });
         const addInput = addRow.createEl('input', {
@@ -748,37 +753,7 @@ export class MultiSourceModal extends Modal {
             this.renderManualItem(itemsContainer, config.type, i);
         }
 
-        // Add input row
-        const addRow = section.createDiv({ cls: 'ai-organiser-multi-source-add-row' });
-        const addInput = addRow.createEl('input', {
-            type: 'text',
-            placeholder: config.placeholder,
-            cls: 'ai-organiser-multi-source-add-input'
-        });
-
-        const addButton = addRow.createEl('button', {
-            cls: 'ai-organiser-multi-source-add-button',
-            attr: { 'aria-label': this.plugin.t.modals.multiSource.addButton }
-        });
-        setIcon(addButton, 'plus');
-
-        const addManualSource = () => {
-            const value = addInput.value.trim();
-            if (!value) return;
-
-            config.manualInputs.push(value);
-            this.selectSource(config.type, value, true);
-            this.rerenderSection(config);
-            addInput.value = '';
-        };
-
-        addButton.addEventListener('click', addManualSource);
-        addInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                addManualSource();
-            }
-        });
+        this.renderAddRow(section, config);
     }
 
     // --- Config-map based lookups (replacing switch statements) ---
