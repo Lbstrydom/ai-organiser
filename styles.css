@@ -5611,6 +5611,28 @@
     width: 100%;
 }
 
+.ai-organiser-scribe-folder {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--size-4-2);
+    margin: var(--size-4-2) 0;
+}
+
+.ai-organiser-scribe-folder input {
+    flex: 1 1 260px;
+}
+
+.ai-organiser-scribe-folder span {
+    flex: 1 1 200px;
+    overflow-wrap: anywhere;
+}
+
+.ai-organiser-scribe-always {
+    display: block;
+    margin: var(--size-4-2) 0;
+}
+
 .ai-organiser-kindle-actions {
     display: flex;
     justify-content: flex-end;

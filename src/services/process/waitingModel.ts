@@ -180,7 +180,7 @@ export interface SnapshotExtras {
 }
 
 export function buildSnapshot(revision: number, groups: ProcessGroupResult[], extras: SnapshotExtras): WaitingSnapshot {
-    const parts: Record<ProcessGroup, number> = { recordings: 0, meetings: 0, captures: 0, handbacks: 0, held: 0, filing: 0, backToday: 0 };
+    const parts: Record<ProcessGroup, number> = { recordings: 0, meetings: 0, kindle: 0, captures: 0, handbacks: 0, held: 0, filing: 0, backToday: 0 };
     for (const g of groups) parts[g.group] = g.group === 'recordings' ? (extras.signedOut ? 0 : extras.newRecordings) : g.items.filter((i) => i.uncounted !== true).length;
     return {
         revision, groups, parts,

@@ -26,6 +26,7 @@ import { buildBookSummaryPrompt } from '../../services/prompts/kindlePrompts';
 import { updateAIOMetadata, createSummaryHook } from '../../utils/frontmatterUtils';
 import { getLanguageNameForPrompt } from '../../services/languages';
 import { listen } from '../utils/domUtils';
+import { drawScribeView } from './scribeSetupView';
 
 type ModalPhase = 'source' | 'books' | 'progress' | 'results';
 
@@ -86,7 +87,48 @@ export class KindleSyncModal extends Modal {
         this.modalEl.addClass('ai-organiser-kindle-sync');
         this.titleEl.setText(t.modals.kindle.title);
         this.modalEl.setCssProps({ '--max-w': '650px' }); this.modalEl.addClass('ai-organiser-max-w-custom');
-        this.renderSource();
+        this.renderForDevice();
+    }
+
+    // =========================================================================
+    // Which Kindle
+    // =========================================================================
+
+    private renderForDevice(): void {
+        const device = this.plugin.settings.kindleDevice;
+        if (device === 'scribe') this.renderScribe();
+        else if (device === 'other') this.renderSource();
+        else this.renderQuestion();
+    }
+
+    private renderQuestion(): void {
+        const { contentEl } = this;
+        const t = this.plugin.t.scribe;
+        contentEl.empty();
+        contentEl.createEl('p', { text: t.question });
+        const actions = contentEl.createDiv({ cls: 'ai-organiser-kindle-actions' });
+        new ButtonComponent(actions).setButtonText(t.deviceScribe).onClick(() => { void this.chooseDevice('scribe'); });
+        new ButtonComponent(actions).setButtonText(t.deviceOther).onClick(() => { void this.chooseDevice('other'); });
+    }
+
+    private async chooseDevice(device: 'scribe' | 'other'): Promise<void> {
+        this.plugin.settings.kindleDevice = device;
+        if (device === 'scribe') this.plugin.settings.kindleScribeOn = true;
+        await this.plugin.saveSettings();
+        this.renderForDevice();
+    }
+
+    private renderScribe(): void {
+        // The person said Scribe on another device: the switch follows here, where they are looking.
+        if (!this.plugin.settings.kindleScribeOn) { void this.chooseDevice('scribe'); return; }
+        const host = {
+            plugin: this.plugin, el: this.contentEl.createDiv(), cleanups: this.cleanups,
+            changeKindle: () => this.renderQuestion(), close: () => this.close(),
+        };
+        this.contentEl.empty();
+        this.contentEl.appendChild(host.el);
+        drawScribeView(host);
+        void this.plugin.scribe?.look().then(() => { if (host.el.isConnected) drawScribeView(host); });
     }
 
     onClose(): void {
@@ -120,6 +162,9 @@ export class KindleSyncModal extends Modal {
             text: t.modals.kindle.description,
             cls: 'setting-item-description'
         });
+        contentEl.createEl('p', { text: t.scribe.otherSteps, cls: 'setting-item-description' });
+        const change = contentEl.createEl('a', { text: t.scribe.change, attr: { href: '#' } });
+        this.cleanups.push(listen(change, 'click', (e) => { e.preventDefault(); this.renderQuestion(); }));
 
         // Button row
         const actions = contentEl.createDiv({ cls: 'ai-organiser-kindle-actions' });

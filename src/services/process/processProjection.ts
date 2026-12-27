@@ -14,10 +14,10 @@ import type { HandbackRecord } from '../aiWorkspaces/handbackJournal';
 import type { ApprovalRecord } from '../inboxSweep/sweepLedger';
 import type { ReportItem } from '../inboxSweep/sweepReport';
 
-export type ProcessGroup = 'recordings' | 'meetings' | 'captures' | 'handbacks' | 'held' | 'filing' | 'backToday';
-export const PROCESS_GROUPS: readonly ProcessGroup[] = ['recordings', 'meetings', 'captures', 'handbacks', 'held', 'filing', 'backToday'];
+export type ProcessGroup = 'recordings' | 'meetings' | 'kindle' | 'captures' | 'handbacks' | 'held' | 'filing' | 'backToday';
+export const PROCESS_GROUPS: readonly ProcessGroup[] = ['recordings', 'meetings', 'kindle', 'captures', 'handbacks', 'held', 'filing', 'backToday'];
 
-export type ProcessAction = 'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup' | 'file' | 'later' | 'done' | 'join' | 'notMeeting' | 'late';
+export type ProcessAction = 'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup' | 'file' | 'later' | 'done' | 'join' | 'notMeeting' | 'late' | 'import';
 
 /** Where a row leads. The owner's own window opens; the view never reimplements it. */
 export type ProcessRoute =
@@ -32,7 +32,9 @@ export type ProcessRoute =
     | { type: 'join'; path: string; meetingId: string | null }
     /** A meeting note with pages or pictures that came later: the window that uses them */
     | { type: 'late'; path: string }
-    | { type: 'plaud-setup' };
+    | { type: 'plaud-setup' }
+    /** A book or notebook from the Kindle Scribe (null: the older copies that can be tidied) */
+    | { type: 'scribe'; sourceId: string | null };
 
 export interface ProcessItem {
     /** Stable across reads: the owner's own id */
