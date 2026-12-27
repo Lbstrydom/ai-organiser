@@ -8,6 +8,7 @@ import { Result, ok, err } from '../../../core/result';
 import { readFrontmatterRecord } from '../../../utils/frontmatterKeys';
 import { insertAtTop } from '../namesWaitingBlock';
 import { sha256Hex } from '../../attachmentDuplicateService';
+import { distinctSpeakers } from '../transcriptFile';
 import { parseTranscriptFile, type TranscriptLine } from '../transcriptFile';
 import type { JournalEntry } from '../processingJournal';
 
@@ -89,8 +90,8 @@ export async function checkRecording(ports: CleanupPorts, notePath: string): Pro
     const meetingId = front['aio-meeting-id'];
     if (typeof meetingId !== 'string' || meetingId === '') return keep('not-a-meeting');
     const entry = ports.entries().find((e) => e.meetingId === meetingId);
-    // A transcript import has no recording of its own; a voice note is not a meeting
-    if (!entry || entry.source || entry.kind !== 'meeting') return keep('no-recording');
+    // A transcript import has no recording of its own
+    if (!entry || entry.source) return keep('no-recording');
     const audioPath = entry.audioPath;
     const stat = ports.stat(audioPath);
     if (!stat) return keep('no-recording');
@@ -110,6 +111,8 @@ export async function checkRecording(ports: CleanupPorts, notePath: string): Pro
     const parsed = transcript === null ? null : parseTranscriptFile(transcript);
     if (!parsed || parsed.lines.length === 0) return keep('no-transcript');
     if (parsed.meetingId !== meetingId) return keep('transcript-mismatch');
+    // A voice note counts as a meeting only when more than one person speaks in it; one person's own recording stays
+    if (entry.kind !== 'meeting' && distinctSpeakers(parsed.lines).length < 2) return keep('no-recording');
     if (!(await ports.speakersSettled(meetingId, parsed.lines))) return keep('unnamed-speakers');
 
     // The size is known before a byte is read

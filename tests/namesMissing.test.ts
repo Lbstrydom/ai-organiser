@@ -60,10 +60,29 @@ describe('meetings without names', () => {
         expect(r.names.missing().map((m) => [m.meetingId, m.notePath])).toEqual([[idOf(7), null]]);
     });
 
-    it('leaves voice notes out, also their transcripts', async () => {
+    it('names a voice note with two speakers like a meeting, and Confirm settles it', async () => {
         const r = await go(filed(importer(), 'voice'));
         await rest(r);
+        expect(r.names.missing()).toMatchObject([{ notePath: NOTE, count: 2 }]);
+        expect(r.names.speakersOf(NOTE)).toBe(idOf(7));
+        expect(r.names.meetingOf(NOTE)).toBeNull();
+        const view = await r.names.open(idOf(7));
+        if (!view.ok) throw new Error(view.error);
+        await r.names.answer(idOf(7), 'named', { labels: [{ label: 'Speaker 1', person: { name: 'Anna Berg' } }], present: [] }, view.value.basis);
+        await rest(r);
         expect(r.names.missing()).toEqual([]);
+        // Like a finished meeting that was not imported here
+        expect(r.names.list().map((x) => x.state)).toEqual(['other-computer']);
+    });
+
+    it('asks nothing of a voice note with one speaker', async () => {
+        const c = filed(importer(), 'voice');
+        c.files.set(TRANSCRIPT, renderTranscriptFile(idOf(7), 'op-7', TWO_SPEAKERS.filter((l) => l.speaker === 'Speaker 1')));
+        const r = await go(c);
+        await rest(r);
+        expect(r.names.missing()).toEqual([]);
+        expect(r.names.namesWaitFor(NOTE)).toBe(false);
+        expect(r.names.speakersOf(NOTE)).toBeNull();
     });
 
     it('says nothing while "ask who was there" is off', async () => {

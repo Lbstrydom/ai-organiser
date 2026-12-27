@@ -81,7 +81,7 @@ export function nameMeetingSpeakers(plugin: AIOrganiserPlugin, file?: TFile): vo
     if (!names) { new Notice(formatGuidance(describeError(plugin.t, Platform.isMobile ? 'plaud-desktop-only' : 'plaud-needs-reload')), 9000); return; }
     const { waiting, toCheck } = names.counts();
     const target = file ?? (waiting + toCheck === 0 ? plugin.app.workspace.getActiveFile() : null);
-    openMeetingNames(plugin, target ? names.meetingOf(target.path) : null);
+    openMeetingNames(plugin, target ? names.speakersOf(target.path) : null);
 }
 
 /** Rewrite the summary and minutes blocks of the open meeting note from its transcript (reviewed; the person's Actions are kept). */
