@@ -143,7 +143,7 @@ function undoOf(ports: CleanupPorts, f: Eligible): Undo {
         const file = await ports.restore(f.audioPath, f.bytes);
         if (!file) return { file: false, line: false };
         const now = await ports.noteText(notePath);
-        const restored = now !== null && now.includes(REMOVED_LINE) && await ports.editNote(notePath, now, now.replace(REMOVED_LINE, () => f.embed));
+        const restored = now !== null && now.includes(REMOVED_LINE) && await ports.editNote(notePath, now, now.replace(REMOVED_LINE, () => f.embed)).catch(() => false);
         return { file: true, line: restored };
     };
 }
