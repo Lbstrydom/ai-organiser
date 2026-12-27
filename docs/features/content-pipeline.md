@@ -83,6 +83,16 @@ Centralized document detection and extraction supporting Office documents (docx,
 - **Inline Truncation**: Gestalt proximity - controls next to affected documents
 - **Graceful Errors**: RTF validation catches complex formatting, shows user-friendly message
 
+## Summarising a PDF
+
+`summarizePdfWithFullWorkflow` (`commands/summarizeCommands.ts`) is the one path for Summarise: window, right-click, several sources and web links.
+
+- **Where it is** (`utils/pdfSource.ts`): vault, a file on this computer (read with `fs`, never written or copied; desktop only) or an address (read in memory, nothing saved). A Google Drive file link is asked for the file itself; a reply that is not a PDF has its own guidance code.
+- **Whole or in parts** (`services/pdf/pdfSummaryReader.ts`): up to 20 MB and 30 pages goes whole, as one document request. Otherwise Obsidian's pdf.js draws each page and takes its text, and parts of at most 20 pages go to the same company. Every page is in exactly one part or is named as missing, in a callout built in code that no model sees.
+- **Limits behind the numbers** (vendor documentation, 27 Dec 2026): Claude API 128 MB and 600 pages per request (100 under a 1M context), Microsoft Foundry 32 MB, Gemini 50 MB and 1,000 pages per PDF.
+- **Cancel** ends the run at once; a request already sent cannot be recalled and may be charged.
+- Translate, chat and minutes still read a PDF whole, up to 20 MB.
+
 ## Large-Content Ingestion — Quality-Aware Chunking
 
 **Status**: ✅ Implemented (April 2026)
