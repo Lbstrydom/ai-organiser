@@ -55,26 +55,15 @@ export class HandbackReviewModal extends Modal {
             return;
         }
 
-        // Project
+        const toReview = this.prepared.items.some((i) => isOpenItem({ section: i.item.section, state: i.state }));
+        // The project is only asked for while there is something to apply
         const ranked = match.ranked;
         const why = match.exact ? t.whyId : match.preselect ? t.whyReason[ranked.find((r) => r.project.aioId === match.preselect?.aioId)?.reason ?? 'title'] : '';
-        const projectSetting = new Setting(el).then((row) => row.settingEl.addClass('ai-organiser-wrap-row')).setName(t.projectName).setDesc(match.rejected ? t.rejected[match.rejected] : why || (ranked.length > 0 ? t.chooseProject : t.noCandidate));
-        projectSetting.addDropdown((d) => {
-            d.addOption('', t.notChosen);
-            const seen = new Set<string>();
-            for (const r of ranked) { d.addOption(r.project.aioId, `${r.project.notePath} (${Math.round(r.score * 100)}%)`); seen.add(r.project.aioId); }
-            for (const project of this.prepared.projects) if (!seen.has(project.aioId)) d.addOption(project.aioId, project.notePath);
-            d.setValue(this.projectId).onChange((v) => { this.projectId = v; this.draw(); });
-            d.selectEl.setAttribute('aria-label', t.projectName);
-        });
-        if (parse.chat && this.projectId !== '') {
-            new Setting(el).setName(t.rememberName.replace('{chat}', parse.chat.name)).addToggle((tg) => tg.setValue(this.rememberChat).onChange((v) => { this.rememberChat = v; }));
-        }
+        if (toReview) this.drawProject(el, why);
 
         // Items still to review; what was applied or left out is under Done
         const isDone = (i: ReviewItem): boolean => i.item.section !== 'deliverables' && (i.state === 'applied' || i.state === 'declined');
         const done = this.prepared.items.filter(isDone);
-        const toReview = this.prepared.items.some((i) => isOpenItem({ section: i.item.section, state: i.state }));
         if (!toReview) el.createEl('p', { text: t.nothingLeft });
         for (const section of SECTION_ORDER) {
             const rows = this.prepared.items.filter((i) => i.item.section === section && !isDone(i));
@@ -109,6 +98,24 @@ export class HandbackReviewModal extends Modal {
             .addButton((b) => b.setButtonText(words.nothingToTrack).onClick(() => { void this.decide(() => dismissOpenItems(this.plugin, this.prepared.id)); }))
             .addButton((b) => b.setButtonText(t.cancel).onClick(() => this.close()))
             .addButton((b) => b.setCta().setButtonText(t.apply).onClick(() => { void this.apply(); }));
+    }
+
+    private drawProject(el: HTMLElement, why: string): void {
+        const t = this.plugin.t.handback;
+        const { parse, match } = this.prepared;
+        const ranked = match.ranked;
+        const projectSetting = new Setting(el).then((row) => row.settingEl.addClass('ai-organiser-wrap-row')).setName(t.projectName).setDesc(match.rejected ? t.rejected[match.rejected] : why || (ranked.length > 0 ? t.chooseProject : t.noCandidate));
+        projectSetting.addDropdown((d) => {
+            d.addOption('', t.notChosen);
+            const seen = new Set<string>();
+            for (const r of ranked) { d.addOption(r.project.aioId, `${r.project.notePath} (${Math.round(r.score * 100)}%)`); seen.add(r.project.aioId); }
+            for (const project of this.prepared.projects) if (!seen.has(project.aioId)) d.addOption(project.aioId, project.notePath);
+            d.setValue(this.projectId).onChange((v) => { this.projectId = v; this.draw(); });
+            d.selectEl.setAttribute('aria-label', t.projectName);
+        });
+        if (parse.chat && this.projectId !== '') {
+            new Setting(el).setName(t.rememberName.replace('{chat}', parse.chat.name)).addToggle((tg) => tg.setValue(this.rememberChat).onChange((v) => { this.rememberChat = v; }));
+        }
     }
 
     private drawDone(el: HTMLElement, done: readonly ReviewItem[]): void {
