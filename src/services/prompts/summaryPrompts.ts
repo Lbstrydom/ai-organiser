@@ -50,10 +50,10 @@ const LENGTH_INSTRUCTIONS: Record<string, string> = {
   detailed: 'Create an exhaustive summary filling out every section of the template in detail.',
 };
 
-/** Asked when a long source is read whole; without it the note comes out thin. */
 /** A note is the reader's own: what the model adds by itself must not read as theirs. */
 export const OWN_REMARKS_REQUIREMENT = 'If you add a remark of your own, label it "AI comment". Never write it as "My note" or in the reader\'s voice.';
 
+/** Asked when a long source is read whole; without it the note comes out thin. */
 export const COVERAGE_REQUIREMENT = 'Give a reader who never opens the source everything they would be sorry to have missed, from its beginning, middle and end. An article needs about ten points; a report or a book needs more.';
 
 /** Prompt injection guard for document content being summarized. */

@@ -2517,8 +2517,9 @@ async function summarizePdf(
             missingLine: plugin.t.messages.pdfMissingPages,
             cutShortLine: plugin.t.messages.pdfCutShortPages,
         }, result.value);
-        const how = `*${plugin.t.messages.pdfReadInParts.replace('{total}', String(pages.numPages))}*`;
-        return { success: true, summary: `${result.value.text}\n\n${how}`, notice, pdfContent: info };
+        // Said only when it is true: with pages missing, the notice on top names them
+        const how = result.value.missing.length ? '' : `\n\n*${plugin.t.messages.pdfReadInParts.replace('{total}', String(pages.numPages))}*`;
+        return { success: true, summary: `${result.value.text}${how}`, notice, pdfContent: info };
     } finally {
         pages?.dispose();
     }
