@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { upsertEntry } from '../src/services/captureInbox/captureJournal';
 import { captureItems, handbackItems } from '../src/services/process/processProjection';
-import { dismissOpen, freeze, isOpenItem, normaliseHandbacks, setState, supersede, type HandbackRecord, type ItemState, type JournalItem } from '../src/services/aiWorkspaces/handbackJournal';
+import { dismissOpen, freeze, isOpenItem, normaliseHandbacks, prune, MAX_HANDBACK_RECORDS, setState, supersede, type HandbackRecord, type ItemState, type JournalItem } from '../src/services/aiWorkspaces/handbackJournal';
 import { emptyJournal, type CaptureEntry, type CaptureState } from '../src/services/captureInbox/captureTypes';
 
 const HELP = { read: 'Read help', transcribe: 'Transcribe help' };
@@ -36,6 +36,14 @@ describe('hand-backs: to review or done', () => {
             rec('files', 'c.md', { x: ['pending', 'deliverables'] }),
             rec('mixed', 'd.md', { x: ['applied'], y: ['pending'] }),
         ])).toEqual(['mixed']);
+    });
+
+    it('the record cap drops finished hand-backs before one the person left alone', () => {
+        const many = Object.fromEntries(Array.from({ length: MAX_HANDBACK_RECORDS + 1 }, (_, i) => {
+            const r = { ...rec(`r${i}`, `${i}.md`, { x: [i === 0 ? 'declined' : 'applied'] }), createdAt: String(1000 + i) };
+            return [r.id, r];
+        }));
+        expect(prune(many).r0).toBeDefined();
     });
 
     it('"Nothing to track here" leaves out what waits and touches nothing applied, being applied or a file', () => {

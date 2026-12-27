@@ -122,7 +122,9 @@ export function prune(records: Record<string, HandbackRecord>): Record<string, H
     // Never dropped while unresolved: an interrupted (applying) or failed item still needs its receipt checked. A hand-back that is
     // only pending or finished can go: its items are frozen again, from the file, the next time it is opened.
     const open = (r: HandbackRecord): boolean => Object.values(r.items).some((i) => i.state === 'applying' || i.state === 'failed');
-    const sorted = [...all].sort((a, b) => Number(open(b)) - Number(open(a)) || b.createdAt.localeCompare(a.createdAt));
+    // Next to go last: a record holding "Nothing to track here", which a re-read of the note would otherwise ask about again.
+    const left = (r: HandbackRecord): boolean => Object.values(r.items).some((i) => i.state === 'declined');
+    const sorted = [...all].sort((a, b) => Number(open(b)) - Number(open(a)) || Number(left(b)) - Number(left(a)) || b.createdAt.localeCompare(a.createdAt));
     const unresolved = sorted.filter(open);
     const rest = sorted.filter((r) => !open(r)).slice(0, Math.max(0, MAX_HANDBACK_RECORDS - unresolved.length));
     return Object.fromEntries([...unresolved, ...rest].map((r) => [r.id, r]));

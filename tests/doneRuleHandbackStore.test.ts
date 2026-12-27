@@ -1,5 +1,7 @@
 /** Hand-back choices are written one at a time, and a failed save leaves what was there. */
 import { describe, it, expect, vi } from 'vitest';
+import { TFile } from 'obsidian';
+vi.mock('../src/services/projects/projectService', () => ({ getProjectService: () => ({ resolveProject: () => ({ ok: true, value: { notePath: 'p.md' } }) }) }));
 vi.mock('../src/services/aiWorkspaces/workspaceService', () => ({ aiWorkspacesActive: () => true, getWorkspace: () => ({ chats: [] }) }));
 vi.mock('../src/services/featureService', () => ({ isFeatureEnabled: () => true }));
 import { applyHandback, dismissOpenItems, undoDismiss, type PreparedHandback } from '../src/services/aiWorkspaces/handbackService';
@@ -31,14 +33,36 @@ describe('hand-back choices', () => {
         expect(plugin.settings.aiHandbacks.b.items.x.state).toBe('declined');
     });
 
-    it('an old window can neither bring back nor apply a version that was replaced', async () => {
+    it('an old window can neither bring back nor dismiss a version that was replaced', async () => {
         const plugin = pluginWith([rec('a', { x: { ...open, state: 'declined', replaced: true }, y: { ...open, replaced: true } })]);
         expect(await undoDismiss(plugin, 'a', 'x')).toEqual({ ok: false, error: 'handback-replaced' });
         expect(await dismissOpenItems(plugin, 'a')).toEqual({ ok: false, error: 'handback-replaced' });
-        const prepared = { id: 'a', notePath: 'a.md', items: [] } as unknown as PreparedHandback;
-        const withProject = { ...plugin, app: { vault: { getAbstractFileByPath: () => null } } } as unknown as AIOrganiserPlugin;
-        const res = await applyHandback(withProject, prepared, { projectId: 'p', ticked: new Set(['y']), rememberChat: false }, async () => null);
-        expect(res.ok).toBe(false);
-        expect(plugin.settings.aiHandbacks.a.items.y.state).toBe('pending');
+    });
+
+    it('a version replaced while the choice waits its turn is refused, not reported as done', async () => {
+        let release = (): void => {};
+        const held = new Promise<void>((resolve) => { release = resolve; });
+        let calls = 0;
+        const plugin = pluginWith([rec('a', { x: open }), rec('b', { x: open })], async () => { if (++calls === 1) await held; });
+        const first = dismissOpenItems(plugin, 'b');
+        const second = dismissOpenItems(plugin, 'a');
+        await new Promise((r) => setTimeout(r, 0));
+        plugin.settings.aiHandbacks = { ...plugin.settings.aiHandbacks, a: rec('a', { x: { ...open, replaced: true } }) };
+        release();
+        expect((await first).ok).toBe(true);
+        expect(await second).toEqual({ ok: false, error: 'handback-replaced' });
+    });
+
+    it('applying a replaced item writes nothing; the same set-up reaches the project without the mark', async () => {
+        const run = async (replaced: boolean) => {
+            const item: JournalItem = { ...open, ...(replaced ? { replaced: true as const } : {}) };
+            const read = vi.fn(async () => { throw new Error('reached the notes'); });
+            const plugin = { ...pluginWith([rec('a', { y: item })]), app: { vault: { read, getAbstractFileByPath: (p: string) => Object.assign(new TFile(), { path: p, basename: p }) } } } as unknown as AIOrganiserPlugin;
+            const prepared = { id: 'a', notePath: 'a.md', items: [{ id: 'y', state: 'pending', item: { section: 'decisions', text: 'T', ordinal: 0 } }] } as unknown as PreparedHandback;
+            const res = await applyHandback(plugin, prepared, { projectId: 'p', ticked: new Set(['y']), rememberChat: false }, async () => null);
+            return { res, reads: read.mock.calls.length };
+        };
+        expect(await run(true)).toEqual({ res: { ok: false, error: 'handback-replaced' }, reads: 0 });
+        expect((await run(false)).reads).toBe(1);
     });
 });
