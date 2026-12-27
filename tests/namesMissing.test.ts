@@ -67,8 +67,12 @@ describe('meetings without names', () => {
     });
 
     it('says nothing while "ask who was there" is off', async () => {
-        const r = await go(filed(importer({ meetingNamesFirst: false })));
+        const c = filed(importer({ meetingNamesFirst: false }));
+        const read = vi.spyOn(c.plugin.app.vault, 'read');
+        const cached = vi.spyOn(c.plugin.app.vault, 'cachedRead');
+        const r = await go(c);
         await rest(r);
+        expect([...read.mock.calls, ...cached.mock.calls].filter(([f]) => f.path === TRANSCRIPT)).toEqual([]);
         expect(r.names.missing()).toEqual([]);
         expect(r.names.namesWaitFor(NOTE)).toBe(false);
     });

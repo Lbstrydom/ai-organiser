@@ -16,5 +16,6 @@ export function speakersStillMissing(c: CombinedPeople, meetingId: string, lines
     // Confirm and Skip are the person's word, also for those left without a name; suggestions taken must cover everyone
     const { kind, labels } = state.answer;
     if (kind !== 'suggested') return [];
-    return unnamed.filter((u) => !labels.some((l) => l.label === u && !isGenericSpeaker(nameNow(c, l))));
+    const named = new Set(labels.filter((l) => !isGenericSpeaker(nameNow(c, l))).map((l) => l.label));
+    return unnamed.filter((u) => !named.has(u));
 }
