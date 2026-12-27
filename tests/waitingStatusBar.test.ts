@@ -10,7 +10,7 @@ import { buildSnapshot } from '../src/services/process/waitingModel';
 import { getTranslations } from '../src/i18n';
 
 const t = getTranslations('en').process;
-const row = (group: 'meetings' | 'captures', n: number) => ({ group, items: Array.from({ length: n }, (_, i) => ({ sourceId: `${group}${i}`, group, title: 'x', actions: ['review' as const], route: { type: 'command' as const, id: 'x' } })) });
+const row = (group: 'meetings' | 'captures' | 'filing', n: number) => ({ group, items: Array.from({ length: n }, (_, i) => ({ sourceId: `${group}${i}`, group, title: 'x', actions: ['review' as const], route: { type: 'command' as const, id: 'x' } })) });
 const extras = { newRecordings: 0, processing: 0, reading: 0, signedOut: false };
 
 describe('the one "N waiting" item', () => {
