@@ -129,3 +129,12 @@ describe('a refresh handed the preview read', () => {
 		expect(job.state()).toBe('cancelled');
 	});
 });
+
+describe('Cancel after the folder was read', () => {
+	it('writes nothing', async () => {
+		const { plugin, vault } = makePlugin();
+		const res = await refreshPair(plugin, pair, { list: async () => listing, stopped: () => true });
+		expect(res).toEqual({ ok: false, error: 'cancelled' });
+		expect(vault.size).toBe(0);
+	});
+});

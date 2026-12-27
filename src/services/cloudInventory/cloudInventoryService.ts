@@ -226,6 +226,8 @@ export interface RefreshDeps {
     /** Asked when the hub note exists but has no block for this pair yet */
     confirmAppend?: (path: string) => Promise<boolean>;
     now?: () => Date;
+    /** True once the person has pressed Cancel: nothing further is written */
+    stopped?: () => boolean;
 }
 
 /** Decide what the hub note should contain, without writing. */
@@ -270,6 +272,7 @@ export async function refreshPair(plugin: AIOrganiserPlugin, pair: CloudInventor
         const base: RefreshOutcome = { pairId: pair.id, path, state: 'unchanged', status: listing.status };
 
         if (current === null) {
+            if (deps.stopped?.()) return err('cancelled');
             if (!assertWritable(plugin.settings.protectedFolders, 'create', path).ok) return err('protected-path');
             const slash = path.lastIndexOf('/');
             if (slash > 0 && !plugin.app.vault.getAbstractFileByPath(path.slice(0, slash))) {
@@ -286,6 +289,7 @@ export async function refreshPair(plugin: AIOrganiserPlugin, pair: CloudInventor
             appendAgreed = deps.confirmAppend ? await deps.confirmAppend(path) : false;
             if (!appendAgreed) return ok({ ...base, state: 'declined' });
         }
+        if (deps.stopped?.()) return err('cancelled');
         const written = await applyNoteEdit(plugin, {
             kind: 'composite',
             filePath: path,

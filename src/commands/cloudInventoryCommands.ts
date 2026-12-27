@@ -195,6 +195,7 @@ async function refreshPairs(plugin: AIOrganiserPlugin, only: readonly string[] |
             seen.add(pair.driveFolderId + pair.id);
             const res = await refreshPair(plugin, pair, {
                 confirmAppend: deps.value.confirmAppend,
+                stopped: reading.stopped,
                 list: () => {
                     const url = plugin.settings.cloudInventoryScriptUrl;
                     if (handed?.reusableFor(listingKey(url, pair.driveFolderId))) {
@@ -226,10 +227,10 @@ async function refreshPairs(plugin: AIOrganiserPlugin, only: readonly string[] |
         reading.end();
     }
     await plugin.saveSettings();
-    // Stopped: the progress notice has already said so.
-    if (reading.stopped()) return false;
+    // Stopped before anything was written: the progress notice has already said so.
+    if (reading.stopped() && counts.created + counts.updated === 0) return false;
     new Notice(c.refreshDone.replace('{created}', String(counts.created)).replace('{updated}', String(counts.updated)).replace('{unchanged}', String(counts.unchanged)), 6000);
-    return settled;
+    return settled && !reading.stopped();
 }
 
 export async function runCheck(plugin: AIOrganiserPlugin): Promise<void> {
@@ -305,9 +306,16 @@ export function openCloudInventorySetup(plugin: AIOrganiserPlugin, onDone?: () =
         job: null as ListingJob | null,
         /** Counts up when a preview starts or its step is left, so a late start does nothing */
         previewRun: 0,
+        /** Stops the preview's status line following its read */
+        unwatch: null as (() => void) | null,
+    };
+    const stopFollowing = (): void => {
+        draft.unwatch?.();
+        draft.unwatch = null;
     };
     const stopPreview = (): void => {
         draft.previewRun++;
+        stopFollowing();
         draft.job?.cancel();
     };
     const draftPair = (): CloudInventoryPair => ({
@@ -350,18 +358,20 @@ export function openCloudInventorySetup(plugin: AIOrganiserPlugin, onDone?: () =
                 render: (el) => {
                     el.createEl('p', { text: c.scriptIntro });
                     el.createEl('p', { text: c.scriptExisting });
-                    el.createEl('p', { text: c.scriptStep1 });
-                    el.createEl('p', { text: c.scriptStep2 });
+                    let number = 0;
+                    const step = (text: string): void => { el.createEl('p', { text: `${++number}. ${text}` }); };
+                    step(c.scriptStep1);
+                    step(c.scriptStep2);
                     addCopyButton(el, t, c.copyScript, c.scriptCopied, async () => {
                         const { secret, created } = await ensureInventorySecret(plugin);
                         if (created) new Notice(c.secretCreated, 8000);
                         return buildInventoryScript({ secret, rootFolderIds: roots() });
                     }, true);
-                    el.createEl('p', { text: c.permissionShow });
-                    el.createEl('p', { text: c.permissionPaste });
+                    step(c.permissionShow);
+                    step(c.permissionPaste);
                     el.createEl('p', { text: c.permissionWhy });
                     addCopyButton(el, t, c.copyPermissions, c.permissionsCopied, () => buildScriptManifest({ drive: true }), true);
-                    for (const line of [c.scriptStep3, c.scriptStep4, c.scriptStep5]) el.createEl('p', { text: line });
+                    for (const line of [c.scriptStep3, c.scriptStep4, c.scriptStep5]) step(line);
                 },
             },
             {
@@ -443,7 +453,7 @@ export function openCloudInventorySetup(plugin: AIOrganiserPlugin, onDone?: () =
                                 const job = readFolder(plugin, secret, draftPair(), draft.scriptUrl);
                                 draft.job = job;
                                 reading(true);
-                                job.watch((folders, files) => { if (draft.job === job && job.state() === 'running') status.setText(countsLine(plugin, folders, files)); });
+                                draft.unwatch = job.watch((folders, files) => { if (draft.job === job && job.state() === 'running') status.setText(countsLine(plugin, folders, files)); });
                                 await show(job);
                             }, say);
                         }))
@@ -473,6 +483,7 @@ export function openCloudInventorySetup(plugin: AIOrganiserPlugin, onDone?: () =
             // The read leaves the window before anything is awaited, so closing the window does not stop it.
             const job = draft.job;
             draft.job = null;
+            stopFollowing();
             let taken = false;
             try {
                 await plugin.saveSettings();
