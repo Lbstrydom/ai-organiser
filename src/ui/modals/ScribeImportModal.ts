@@ -161,7 +161,7 @@ export class ScribeImportModal extends Modal {
         // Offered once, by name: the click is what sends anything to the second AI.
         const other = !again && result.value.declined.length > 0 ? await this.plugin.scribe?.ai.other() : null;
         if (this.closed) return;
-        const offer = other ? { source, again: { ai: other, blocks: result.value.declined, pictures: result.value.declinedPictures } } : undefined;
+        const offer = other ? { source, again: { ai: other, blocks: result.value.declined, pictures: result.value.declinedPictures, unreadElsewhere: result.value.unread > 0 } } : undefined;
         this.drawDone(note, result.value, offer);
     }
 
@@ -179,7 +179,9 @@ export class ScribeImportModal extends Modal {
         const el = this.contentEl;
         el.empty();
         if (report) {
-            el.createEl('p', { text: plural(report.created ? t.doneNew : t.donePages, report.added + (report.created ? 0 : report.updated)) });
+            // A second try that was declined again added nothing: only the declined line is said.
+            const made = report.added + (report.created ? 0 : report.updated);
+            if (made > 0 || report.declinedPictures === 0) el.createEl('p', { text: plural(report.created ? t.doneNew : t.donePages, made) });
             if (report.unread > 0) el.createEl('p', { text: plural(t.doneUnread, report.unread) });
             if (report.declinedPictures > 0) {
                 el.createEl('p', { text: plural(t.doneDeclined, report.declinedPictures) });

@@ -372,7 +372,7 @@ export class ScribeRuntime {
                 for (const pictures of open.values()) pictures.close();
             }
         });
-        if (result.ok && result.value.unread === 0 && result.value.declined.length === 0) for (const file of source.files) this.chosen.delete(file.sha);
+        if (result.ok && result.value.unread === 0 && result.value.declined.length === 0 && !again?.unreadElsewhere) for (const file of source.files) this.chosen.delete(file.sha);
         await this.look();
         return result;
     }

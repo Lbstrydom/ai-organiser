@@ -26,7 +26,8 @@ export interface OtherAi {
 }
 
 /** Blocks to read again with another AI. */
-export interface ReadAgain { ai: OtherAi; blocks: readonly string[]; pictures: number }
+/** `unreadElsewhere`: the import also left pictures unread, which this second reading does not cover. */
+export interface ReadAgain { ai: OtherAi; blocks: readonly string[]; pictures: number; unreadElsewhere?: boolean }
 
 export interface ScribeAi {
     other(): Promise<OtherAi | null>;

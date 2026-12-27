@@ -5470,7 +5470,7 @@ export const en: Translations = {
         declinedPage: "The AI service declined to read this page.",
         doneDeclined: "The AI service declined to read {count} picture[s]; [it is|they are] in the note. This sometimes happens with harmless writing.",
         readWith: "Read {count} picture[s] with {name}",
-        readLater: "Choose Read again in the Kindle window to try once more.",
+        readLater: "To try once more, choose Import for it in the Kindle window.",
         newReading: "New reading",
         noAi: "The AI settings could not be read.",
         recordReset: "Reset the import record",

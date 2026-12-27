@@ -175,3 +175,14 @@ describe('an answer that is not declined', () => {
         expect(told).toEqual([null]);
     });
 });
+
+describe('a stream that breaks after the service declined', () => {
+    it('is still declined, and is not sent again', async () => {
+        const body = new ReadableStream<Uint8Array>({
+            start(c) { c.enqueue(new TextEncoder().encode(claudeStream()[0] + '\n')); },
+            pull(c) { c.error(new Error('connection reset')); },
+        });
+        stubFetch(() => new Response(body, { status: 200 }));
+        expect(await makeService('claude').summarizeTextStream('x', () => undefined)).toMatchObject({ success: false, declined: true });
+    });
+});

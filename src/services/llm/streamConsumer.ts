@@ -61,6 +61,8 @@ export async function consumeSseResponse(opts: ConsumeSseOptions): Promise<Strea
     try {
         // A provider `error` event inside a 200 stream is a FAILED call: report it with the
         // provider's message instead of returning the text received so far as a success.
+        const declinedResult = (): StreamSummarizeResult => ({ success: false, declined: true, error: fullContent ? formatGuidance(describeError(getTranslations(), 'ai-declined-partway')) : aiErrorText(new DeclinedError()), fidelity: fidelity(), ...(fullContent ? { partial: true } : {}) });
+
         try {
             while (true) {
                 const { done, value } = await reader.read();
@@ -74,6 +76,8 @@ export async function consumeSseResponse(opts: ConsumeSseOptions): Promise<Strea
             // Process any remaining buffer
             if (buffer.trim()) handleLine(buffer);
         } catch (e) {
+            // A decline already seen stands, whatever broke the stream afterwards.
+            if (declined && !lifecycle.signal.aborted) return declinedResult();
             if (e instanceof StreamProviderError) {
                 cancelReader();
                 logger.warn('LLM', e.message);
@@ -90,9 +94,7 @@ export async function consumeSseResponse(opts: ConsumeSseOptions): Promise<Strea
         // The reader was cancelled by an abort: not a clean end of stream.
         if (lifecycle.signal.aborted) throw lifecycle.classify(new DOMException('Aborted', 'AbortError'));
 
-        if (declined) {
-            return { success: false, declined: true, error: fullContent ? formatGuidance(describeError(getTranslations(), 'ai-declined-partway')) : aiErrorText(new DeclinedError()), fidelity: fidelity(), ...(fullContent ? { partial: true } : {}) };
-        }
+        if (declined) return declinedResult();
 
         if (!fullContent) {
             return { success: false, error: 'The model returned an empty stream', code: 'STREAM_EMPTY', fidelity: fidelity() };

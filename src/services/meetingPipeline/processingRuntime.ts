@@ -174,7 +174,7 @@ export interface ProcessingDeps {
 }
 
 /** Why an agenda gave no agenda line, or a document named with the meeting could not be read; each is a guidance code. */
-export type AgendaProblem = 'meeting-agenda-unreadable' | 'meeting-agenda-empty' | 'meeting-agenda-too-long' | 'meeting-documents-unreadable' | 'meeting-documents-list-invalid' | 'meeting-docs-kept-out'
+export type AgendaProblem = 'meeting-agenda-unreadable' | 'meeting-agenda-empty' | 'meeting-agenda-too-long' | 'meeting-documents-unreadable' | 'meeting-documents-list-invalid' | 'meeting-docs-kept-out' | 'ai-declined'
     /** The note's Agenda check could not show the agenda: its part was changed by hand, its file was not saved, or the agenda changed meanwhile */
     | 'meeting-docs-block-changed' | 'meeting-docs-file-not-saved' | 'meeting-agenda-changed' | 'meeting-agenda-not-shown';
 
@@ -2123,7 +2123,7 @@ export class ProcessingRuntime {
         // A reader that throws is a file that cannot be read.
         const read: Result<string[] | AgendaRead> = await this.deps.agendaPoints(path, signal, meetingIdOf(note)).catch(() => err('meeting-agenda-unreadable'));
         const points = read.ok ? (Array.isArray(read.value) ? read.value : read.value.points) : [];
-        const problem: AgendaProblem | null = !read.ok ? (read.error === 'meeting-docs-too-much' ? 'meeting-agenda-too-long' : read.error === 'meeting-docs-kept-out' ? 'meeting-docs-kept-out' : 'meeting-agenda-unreadable')
+        const problem: AgendaProblem | null = !read.ok ? (read.error === 'meeting-docs-too-much' ? 'meeting-agenda-too-long' : read.error === 'meeting-docs-kept-out' ? 'meeting-docs-kept-out' : read.error === 'ai-declined' ? 'ai-declined' : 'meeting-agenda-unreadable')
             : points.length === 0 ? 'meeting-agenda-empty' : null;
         if (problem === null && read.ok) return { points, ...(!Array.isArray(read.value) && read.value.source.path === path ? { source: read.value.source } : {}) };
         // A cancelled run read nothing wrong: no problem is recorded and nobody is told.
@@ -2301,7 +2301,7 @@ export class ProcessingRuntime {
         if (failed.length > 0) {
             logger.warn('MeetingPipeline', 'A document named with the meeting was left out');
             // A file now in a keep-out folder, or with a keep-out word, is kept out, and the person is told that rather than "could not be read".
-            this.tellProblem(notePath, failed.includes('meeting-docs-kept-out') ? 'meeting-docs-kept-out' : 'meeting-documents-unreadable');
+            this.tellProblem(notePath, failed.includes('meeting-docs-kept-out') ? 'meeting-docs-kept-out' : failed.includes('ai-declined') ? 'ai-declined' : 'meeting-documents-unreadable');
         }
         // A Markdown file that could be read is the app's own file of a picture: the note links it in its documents block already.
         return docs.flatMap((d) => (d.doc.ok ? [{ path: d.path, doc: d.doc.value, ...(/\.md$/i.test(d.path) ? { own: true as const } : {}) }] : []));
