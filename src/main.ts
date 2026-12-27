@@ -722,8 +722,8 @@ export default class AIOrganiserPlugin extends Plugin {
     private syncScribe(): void {
         const key = this.scribeSettingsKey();
         if (key === this.scribeKey) return;
-        this.scribeKey = key;
         if (!scribeActive(this.settings)) {
+            this.scribeKey = key;
             this.scribe?.stop();
             this.scribe = null;
             this.waitingStore?.request();
@@ -731,14 +731,18 @@ export default class AIOrganiserPlugin extends Plugin {
         }
         const created = this.scribe === null;
         this.scribe ??= createScribeRuntime(this);
-        if (!this.waitingStore) this.waitingStore = startWaitingStore(this);
-        else if (created) this.waitingStore.follow((cb) => this.scribe?.subscribe(cb) ?? (() => undefined));
+        if (!this.waitingStore) {
+            this.waitingStore = startWaitingStore(this);
+            this.setUpWaitingStatus();
+        } else if (created) this.waitingStore.follow((cb) => this.scribe?.subscribe(cb) ?? (() => undefined));
         if (!this.processSurfaces) {
             this.safeRegisterView(PROCESS_VIEW_TYPE, (leaf) => new ProcessView(leaf, this));
             registerProcessCommands(this);
             this.processSurfaces = true;
         }
         this.scribe?.start();
+        // Recorded last, so that a step that failed is tried again at the next save.
+        this.scribeKey = key;
     }
 
     /**

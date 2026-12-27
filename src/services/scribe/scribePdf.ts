@@ -67,10 +67,14 @@ export function strokeOf(list: unknown): number[] {
 
 interface RawImage { width: number; height: number; kind?: number; data?: Uint8Array | Uint8ClampedArray }
 
+/** Far above a Scribe page (4.6 million); more is not an export and is not decoded. */
+const MAX_PIXELS = 40_000_000;
+const MAX_RENDER_HEIGHT = 4000;
+
 /** Grey level (0-255) of every pixel, for the three kinds pdf.js gives: 1 bit, RGB, RGBA. */
 export function greyOf(img: RawImage): Uint8Array | null {
     const { width, height, data } = img;
-    if (!data || width <= 0 || height <= 0) return null;
+    if (!data || width <= 0 || height <= 0 || width * height > MAX_PIXELS) return null;
     const out = new Uint8Array(width * height);
     if (img.kind === 1) {
         const row = (width + 7) >> 3;
@@ -153,7 +157,7 @@ function pictures(pdf: PdfDoc, deps: ScribePdfDeps): ScribePictures {
                 const region = box ?? [0, 0, full.width, full.height];
                 const width = Math.max(1, region[2] - region[0]);
                 const height = Math.max(1, region[3] - region[1]);
-                const scale = Math.min(maxWidth / width, 2.5);
+                const scale = Math.min(maxWidth / width, MAX_RENDER_HEIGHT / height, 2.5);
                 // PDF y runs upwards, the canvas downwards: shift the page so that the box lands on the canvas.
                 const viewport = page.getViewport({ scale, offsetX: -region[0] * scale, offsetY: -(full.height - region[3]) * scale });
                 const canvas = deps.createCanvas(Math.ceil(width * scale), Math.ceil(height * scale));
@@ -186,7 +190,7 @@ export async function openScribePdf(bytes: Uint8Array, deps: ScribePdfDeps = def
     try {
         const lib = (await deps.loadPdfJs()) as ScribePdfLib | undefined;
         if (!lib || typeof lib.getDocument !== 'function') return err('scribe-pdf-unreadable');
-        pdf = await lib.getDocument({ data: bytes.slice(), isImageDecoderSupported: false, isOffscreenCanvasSupported: false }).promise;
+        pdf = await lib.getDocument({ data: bytes.slice(), isImageDecoderSupported: false, isOffscreenCanvasSupported: false, maxImageSize: MAX_PIXELS }).promise;
         if (pdf.numPages > MAX_SCRIBE_PAGES) {
             void pdf.destroy();
             return err('scribe-file-too-large');

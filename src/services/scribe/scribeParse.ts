@@ -126,9 +126,9 @@ function parseBook(doc: ScribeDocument, asin: string): ParsedBook {
                 continue;
             }
             const { line } = event;
-            const count = /^Annotations \((\d+)\)$/.exec(line.text);
+            const count = open ? null : /^Annotations \((\d+)\)$/.exec(line.text);
             if (count) { declared = Number(count[1]); afterSummary = true; continue; }
-            if (!afterSummary || /^•/.test(line.text)) continue;
+            if (!afterSummary || (!open && /^•/.test(line.text))) continue;
             const head = ITEM.exec(line.text);
             if (head) {
                 // An item with no date line is not closed: it is dropped, and the count shows that something was missed.
@@ -180,7 +180,11 @@ function parseNotebook(doc: ScribeDocument): ParsedNotebook {
             blank: other === '|' && page.images.every((i) => i.inkShare < BLANK_INK_SHARE),
         };
     });
-    return { kind: 'notebook', pages, complete: true };
+    const complete = doc.pages.every((page, index) => {
+        const foot = FOOTER.exec(footerOf(page)?.text.trim() ?? '');
+        return !!foot && Number(foot[1]) === index + 1 && Number(foot[2]) === doc.pages.length;
+    });
+    return { kind: 'notebook', pages, complete };
 }
 
 export function parseScribeDocument(doc: ScribeDocument): Parsed {

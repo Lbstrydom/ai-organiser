@@ -58,7 +58,7 @@ async function candidatesOf(parsed: ParsedBook | ParsedNotebook, hash: Hash): Pr
     return Promise.all(parsed.items.map(async (item, index): Promise<Candidate> => {
         const shape = itemShape(item);
         const content = item.kind === 'bookmark' ? '' : `${normal(item.text)}|${JSON.stringify(shape)}`;
-        const meta = { kind: item.kind, place: item.place, ...(item.color ? { color: item.color } : {}), date: item.date };
+        const meta = { kind: item.kind, place: item.isLocation ? `L${item.place}` : item.place, ...(item.color ? { color: item.color } : {}), date: item.date };
         return { ...meta, fp: (await hash(`${slot(meta)}|${content}`)).slice(0, 16), index, ...(shape.length ? { shape } : {}) };
     }));
 }

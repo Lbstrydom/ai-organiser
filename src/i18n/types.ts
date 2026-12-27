@@ -4623,6 +4623,9 @@ export interface Translations {
         rowTidy: string;
         importButton: string;
         readAgain: string;
+        haveNote: string;
+        addToIt: string;
+        newNote: string;
         askSame: string;
         sameOne: string;
         newOne: string;

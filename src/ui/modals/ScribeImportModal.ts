@@ -46,6 +46,9 @@ async function tidyNow(plugin: AIOrganiserPlugin): Promise<string> {
 export class ScribeImportModal extends Modal {
     private abort: AbortController | null = null;
     private closed = false;
+    /** The note the person chose to add to; absent for a new one or their own. */
+    private into: string | undefined;
+    private chosen = false;
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly sourceId: string | null) {
         super(app);
@@ -70,6 +73,11 @@ export class ScribeImportModal extends Modal {
         const source = this.source();
         if (!source) { this.drawDone(this.sourceId === null ? '' : this.plugin.t.scribe.nothingNew); return; }
         if (source.ask) { this.drawAsk(source); return; }
+        if (!this.chosen) {
+            const others = await this.plugin.scribe?.others(source) ?? [];
+            if (this.closed) return;
+            if (others.length > 0) { this.drawExisting(source, others); return; }
+        }
         // Text only: the click that opened this window was the yes, so it imports at once.
         if (source.pictures === 0) { await this.run(source); return; }
         await this.drawConfirm(source);
@@ -87,6 +95,21 @@ export class ScribeImportModal extends Modal {
                 void this.plugin.scribe?.answerSame(source, same).then(() => this.start());
             });
         }
+    }
+
+    private drawExisting(source: WaitingSource, paths: readonly string[]): void {
+        const t = this.plugin.t.scribe;
+        const el = this.contentEl;
+        el.empty();
+        el.createEl('h4', { text: source.title });
+        el.createEl('p', { text: t.haveNote });
+        const choose = (into?: string): void => { this.into = into; this.chosen = true; void this.start(); };
+        for (const path of paths) {
+            const row = el.createDiv({ cls: 'ai-organiser-scribe-folder' });
+            row.createSpan({ text: path });
+            new ButtonComponent(row).setButtonText(t.addToIt).onClick(() => choose(path));
+        }
+        new ButtonComponent(el.createDiv({ cls: 'ai-organiser-kindle-actions' })).setButtonText(t.newNote).onClick(() => choose());
     }
 
     private async drawConfirm(source: WaitingSource): Promise<void> {
@@ -126,7 +149,7 @@ export class ScribeImportModal extends Modal {
         new ButtonComponent(el.createDiv({ cls: 'ai-organiser-kindle-actions' })).setButtonText(t.cancel).onClick(() => this.abort?.abort());
         const result = await this.plugin.scribe?.run(source, this.abort.signal, (done, total) => {
             status.setText(t.reading.replace('{done}', String(done)).replace('{total}', String(total)));
-        });
+        }, this.into);
         this.abort = null;
         if (this.closed || !result) return;
         if (!result.ok) { this.drawProblem(source, result.error); return; }

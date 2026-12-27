@@ -41,6 +41,8 @@ export interface Source {
     /** File name without `.pdf` and a trailing ` (n)`. */
     base: string;
     notePath: string;
+    /** The note was there before the import and the person chose to add to it: its properties are theirs. */
+    adopted?: boolean;
     newestMtime: number;
     blocks: Block[];
 }
@@ -120,13 +122,13 @@ export class ScribeRecordStore implements RecordPort {
     /** Start again after keeping a copy of the unreadable record. Notes keep their markers, so nothing is added twice. */
     async reset(): Promise<Result<void>> {
         try {
-            await updatePluginData(this.plugin, (data) => {
-                if (!isRecord(data)) return { changed: false };
+            const written = await updatePluginData<boolean>(this.plugin, (data) => {
+                if (!isRecord(data)) return { changed: false, value: false };
                 data[SCRIBE_RECORD_BACKUP_KEY] = data[SCRIBE_RECORD_KEY] ?? null;
                 data[SCRIBE_RECORD_KEY] = emptyRecord();
-                return { changed: true };
+                return { changed: true, value: true };
             });
-            return ok(undefined);
+            return written ? ok(undefined) : err('scribe-record-unsaved');
         } catch (e) {
             logger.error('Scribe', 'Could not reset the import record', e);
             return err('scribe-record-unsaved');

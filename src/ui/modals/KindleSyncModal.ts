@@ -96,7 +96,8 @@ export class KindleSyncModal extends Modal {
 
     private renderForDevice(): void {
         const device = this.plugin.settings.kindleDevice;
-        if (device === 'scribe') this.renderScribe();
+        // Switched off in the settings: opening the window does not switch it on again.
+        if (device === 'scribe' && this.plugin.settings.kindleScribeOn) this.renderScribe();
         else if (device === 'other') this.renderSource();
         else this.renderQuestion();
     }
@@ -119,8 +120,6 @@ export class KindleSyncModal extends Modal {
     }
 
     private renderScribe(): void {
-        // The person said Scribe on another device: the switch follows here, where they are looking.
-        if (!this.plugin.settings.kindleScribeOn) { void this.chooseDevice('scribe'); return; }
         const host = {
             plugin: this.plugin, el: this.contentEl.createDiv(), cleanups: this.cleanups,
             changeKindle: () => this.renderQuestion(), close: () => this.close(),

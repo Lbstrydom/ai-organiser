@@ -1,13 +1,19 @@
 /** The Scribe import on synthetic files with the layout of real exports: what is read, what is new, what may be removed. */
+import * as crypto from 'node:crypto';
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
 import { ok, err, type Result } from '../src/core/result';
 import { THUMB_H, THUMB_W, type DocInk, type DocPage, type ScribeDocument, type ScribePictures } from '../src/services/scribe/scribeDocument';
 import { parseScribeDocument, type ParsedBook, type ParsedNotebook } from '../src/services/scribe/scribeParse';
 import { baseName, identify } from '../src/services/scribe/scribePlan';
 import { planSource, runSource, type ImportEnv, type ImportFile, type NotePort } from '../src/services/scribe/scribeImport';
 import { decodeRecord, emptyRecord, type RecordPort, type ScribeRecord } from '../src/services/scribe/scribeRecord';
-import { removable, type FolderFile } from '../src/services/scribe/scribeCleanup';
+import { moveToBin, removable, type FolderFile } from '../src/services/scribe/scribeCleanup';
+import type { NodeDeps } from '../src/services/offload/fingerprint';
+import { identityOf } from '../src/services/localFolder/sourceFolder';
 import { findBlocks } from '../src/services/scribe/scribeNote';
 
 const hash = (text: string): Promise<string> => Promise.resolve(createHash('sha256').update(text).digest('hex'));
@@ -80,6 +86,7 @@ function world() {
         exists: (p) => notes.has(p),
         read: (p) => Promise.resolve(notes.get(p) ?? ''),
         find: (id) => Promise.resolve([...notes].find(([, c]) => c.includes(id.replace(/^book-/, '')))?.[0] ?? null),
+        others: (asin) => Promise.resolve([...notes].filter(([, c]) => c.includes(asin) && !c.includes('<!-- aio:scribe ')).map(([p]) => p)),
         freePath: (name) => Promise.resolve(`Kindle/${name}.md`),
         create: (p, c) => { notes.set(p, c); return Promise.resolve(ok(undefined)); },
         edit: (p, _baseline, recompute) => { notes.set(p, recompute(notes.get(p) ?? '')); return Promise.resolve(ok(undefined)); },
@@ -137,6 +144,15 @@ describe('reading a book export', () => {
         expect((parseScribeDocument(bookDoc(first, 4)) as ParsedBook).complete).toBe(false);
     });
 
+    it('keeps a bullet line inside a highlight, and tells a page from a location', async () => {
+        const items: Item[] = [{ head: 'Page 7 | Highlight (Yellow)', body: ['Two things:', '• first principle'] }];
+        expect((parseScribeDocument(bookDoc(items)) as ParsedBook).items[0].text).toContain('• first principle');
+        const w = world();
+        await w.run(BOOK, file(bookDoc([{ head: 'Page 7 | Highlight (Yellow)', body: ['Same.'] }]), 'b.pdf', 1));
+        const second = await w.run(BOOK, file(bookDoc([{ head: 'Location 7 | Highlight (Yellow)', body: ['Same.'] }]), 'b (1).pdf', 2));
+        expect(second.report.added).toBe(1);
+    });
+
     it('refuses a layout it does not know', () => {
         expect(parseScribeDocument({ pages: [{ width: 500, height: 700, texts: [{ text: 'A letter', x: 10, y: 600, h: 12 }], inks: [], images: [] }] })).toEqual({ kind: 'unknown' });
     });
@@ -184,6 +200,38 @@ describe('sharing a book again', () => {
         const again = await w.run(BOOK, file(bookDoc(first), 'b.pdf', 1));
         expect(again.report.added).toBe(0);
         expect(again.content).toBe(made.content);
+    });
+});
+
+describe('a book that already has a note from another importer', () => {
+    const theirs = '---\nkindle-sync:\n  asin: B000000001\n---\n# Their note\n\n> The first\n> passage.\n\nMy remark.\n';
+
+    it('adds to it only what it lacks, keeps their text and properties, and follows it when it is moved', async () => {
+        const w = world();
+        w.notes.set('Filed/Their note.md', theirs);
+        const plan = await planSource(w.env, BOOK, [file(bookDoc(first), 'b.pdf', 1)], 'Filed/Their note.md');
+        if (!plan.ok) throw new Error(plan.error);
+        expect(plan.value.present).toHaveLength(1);
+        const report = await runSource(w.env, plan.value);
+        expect(report.ok && report.value).toMatchObject({ created: false, added: 2 });
+        const content = w.notes.get('Filed/Their note.md')!;
+        expect(content).toContain('My remark.');
+        expect(content).not.toContain('The first passage.');
+        expect(content).not.toContain('highlights_count');
+        expect(w.notes.size).toBe(1);
+        const again = await w.run(BOOK, file(bookDoc(later), 'b (1).pdf', 2));
+        expect(again.report).toMatchObject({ created: false, added: 2, notePath: 'Filed/Their note.md' });
+        expect(again.content).not.toContain('highlights_count');
+    });
+
+    it('its own note is found after a move, so no second one is made', async () => {
+        const w = world();
+        const made = await w.run(BOOK, file(bookDoc(first), 'b.pdf', 1));
+        w.notes.delete(made.report.notePath);
+        w.notes.set('Archive/moved.md', made.content);
+        const again = await w.run(BOOK, file(bookDoc(later), 'b (1).pdf', 2));
+        expect(again.report).toMatchObject({ created: false, notePath: 'Archive/moved.md', added: 2 });
+        expect(w.notes.size).toBe(1);
     });
 });
 
@@ -235,6 +283,18 @@ describe('a notebook', () => {
         expect(third.content).toContain('reading 4');
     });
 
+    it('renumbers pages that were only moved, and offers the old copy of an added-to page', async () => {
+        const w = world();
+        const old = file(notebookDoc([p1, p2]), 'Plans.pdf', 1);
+        const moved = file(notebookDoc([p2more, p1]), 'Plans (1).pdf', 2);
+        await w.run('notebook-aa', old);
+        await w.run('notebook-aa', moved);
+        const read = (p: string): Promise<string | null> => Promise.resolve(w.notes.get(p) ?? null);
+        expect((await removable(w.record(), [inFolder(old), inFolder(moved)], read, hash)).map((f) => f.name)).toEqual(['Plans.pdf']);
+        const back = await w.run('notebook-aa', file(notebookDoc([p1, p2more]), 'Plans (2).pdf', 3));
+        expect(back.content.indexOf('## Page 1')).toBeLessThan(back.content.indexOf('## Page 2'));
+    });
+
     it('a page the AI could not read is kept as a picture and can be read later', async () => {
         const w = world();
         w.setFailing(true);
@@ -267,20 +327,21 @@ describe('what may go to the bin', () => {
 
     it('offers the older copy and never the newest', async () => {
         const s = await setUp();
-        expect(names(await removable(s.w.record(), s.folder, s.read))).toEqual(['b.pdf']);
+        expect(names(await removable(s.w.record(), s.folder, s.read, hash))).toEqual(['b.pdf']);
     });
 
     it('offers nothing without the newer copy, the note, a block of the note, or a full read', async () => {
         const s = await setUp();
-        expect(await removable(s.w.record(), [inFolder(s.old)], s.read)).toEqual([]);
-        expect(await removable(s.w.record(), s.folder, () => Promise.resolve(null))).toEqual([]);
-        expect(await removable(s.w.record(), s.folder, () => Promise.resolve(s.made.content.replace(/<!-- aio:scribe [^>]*-->[\s\S]*?<!-- \/aio:scribe -->/, '')))).toEqual([]);
+        expect(await removable(s.w.record(), [inFolder(s.old)], s.read, hash)).toEqual([]);
+        expect(await removable(s.w.record(), s.folder, () => Promise.resolve(null), hash)).toEqual([]);
+        expect(await removable(s.w.record(), s.folder, () => Promise.resolve(s.made.content.replace(/<!-- aio:scribe [^>]*-->[\s\S]*?<!-- \/aio:scribe -->/, '')), hash)).toEqual([]);
+        expect(await removable(s.w.record(), s.folder, () => Promise.resolve(s.made.content.replace('The first passage.', '')), hash)).toEqual([]);
         const partial = s.w.record();
         partial.files[s.old.sha].complete = false;
-        expect(await removable(partial, s.folder, s.read)).toEqual([]);
+        expect(await removable(partial, s.folder, s.read, hash)).toEqual([]);
         const unread = s.w.record();
         unread.sources[BOOK].blocks[0].unread = true;
-        expect(await removable(unread, s.folder, s.read)).toEqual([]);
+        expect(await removable(unread, s.folder, s.read, hash)).toEqual([]);
     });
 });
 
@@ -289,5 +350,31 @@ describe('the stored record', () => {
         expect(decodeRecord(undefined)).toEqual(ok(emptyRecord()));
         expect(decodeRecord({ v: 2 }).ok).toBe(false);
         expect(decodeRecord({ v: 1, sources: { x: {} }, files: {}, readings: {} }).ok).toBe(false);
+    });
+});
+
+describe('the last check before the bin', () => {
+    it('moves only the very file that was offered', async () => {
+        const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aio-scribe-')));
+        try {
+            const at = path.join(dir, 'b.pdf');
+            fs.writeFileSync(at, 'first');
+            vi.stubGlobal('window', globalThis);
+            const deps = { fs, path, crypto } as unknown as NodeDeps;
+            const stat = fs.lstatSync(at, { bigint: true });
+            const offered: FolderFile = { name: 'b.pdf', path: at, fid: identityOf(stat), size: 5, mtimeMs: Number(stat.mtimeMs), sha: createHash('sha256').update('first').digest('hex') };
+            const trashed: string[] = [];
+            const trash = (p: string): Promise<void> => { trashed.push(p); return Promise.resolve(); };
+            expect((await moveToBin(deps, dir, { ...offered, sha: 'other' }, trash)).ok).toBe(false);
+            fs.writeFileSync(at, 'other');
+            expect((await moveToBin(deps, dir, offered, trash)).ok).toBe(false);
+            expect(trashed).toEqual([]);
+            fs.writeFileSync(at, 'first');
+            const again = fs.lstatSync(at, { bigint: true });
+            expect((await moveToBin(deps, dir, { ...offered, fid: identityOf(again), mtimeMs: Number(again.mtimeMs) }, trash)).ok).toBe(true);
+            expect(trashed).toEqual([at]);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
     });
 });

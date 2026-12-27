@@ -143,6 +143,8 @@ export class ScribeRuntime {
         }
     }
 
+    private problem: string | null = null;
+
     private exclusive<T>(fn: () => Promise<T>): Promise<T> {
         const next = this.queue.then(fn, fn);
         this.queue = next.then(() => undefined, () => undefined);
@@ -176,6 +178,7 @@ export class ScribeRuntime {
         let parses = 0;
         const stable = FIXED.importStabilitySeconds * 1000;
         const newest = [...listing.value.candidates].sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, FILES_PER_LOOK);
+        if (listing.value.candidates.length > FILES_PER_LOOK) state.more = true;
         for (const file of newest) {
             const key = `${file.name}|${file.size}|${file.mtimeMs}`;
             let known = this.cache.get(key);
@@ -188,10 +191,10 @@ export class ScribeRuntime {
                 const read = await readBounded(deps, root.value, file, MAX_SCRIBE_BYTES);
                 if (read.kind === 'changed' || read.kind === 'timeout') { this.lookAgain(stable); continue; }
                 parses++;
-                if (read.kind !== 'read') { state.skipped++; continue; }
+                if (read.kind !== 'read') { this.cache.set(key, { sha: '', parsed: null }); state.skipped++; continue; }
                 const parsed = await this.parse(read.bytes);
                 known = { sha: read.sha256, parsed };
-                if (parsed) this.cache.set(key, known);
+                this.cache.set(key, known);
             }
             if (!known.parsed || !isImportable(known.parsed)) { state.skipped++; continue; }
             this.listed.set(known.sha, file);
@@ -218,9 +221,11 @@ export class ScribeRuntime {
         const folder = await this.readFolder(state);
         const loaded = await this.record.load();
         if (!loaded.ok) { this.publish({ ...state, problem: loaded.error }); return; }
+        this.problem = null;
         state.sources = await this.group(folder, loaded.value);
+        state.problem ??= this.problem;
         const after = await this.record.load();
-        if (after.ok) state.tidy = await removable(after.value, this.folder, (path) => (this.notes.exists(path) ? this.notes.read(path) : Promise.resolve(null)));
+        if (after.ok) state.tidy = await removable(after.value, this.folder, this.noteContent, hashText);
         this.publish(state);
     }
 
@@ -263,7 +268,8 @@ export class ScribeRuntime {
             if (!plan.ok) continue;
             if (plan.value.fresh === 0 && plan.value.unread === 0 && plan.value.notePath !== null && !group.ask) {
                 // Nothing new in it (the same export shared again): noted, nothing written to the note.
-                await runSource(this.env(() => Promise.resolve(err<string>('scribe-unread'))), plan.value);
+                const noted = await runSource(this.env(() => Promise.resolve(err<string>('scribe-unread'))), plan.value);
+                if (!noted.ok) { this.problem = noted.error; continue; }
                 for (const f of files) this.chosen.delete(f.sha);
                 continue;
             }
@@ -324,17 +330,28 @@ export class ScribeRuntime {
         };
     }
 
-    plan(source: WaitingSource): Promise<Result<SourcePlan>> {
-        return planSource({ record: this.record, notes: this.notes, hash: hashText }, source.sourceId, source.files);
+    /** The note's text, also after the person has moved it. */
+    private readonly noteContent = async (path: string, sourceId: string, kind: 'book' | 'notebook'): Promise<string | null> => {
+        const at = this.notes.exists(path) ? path : await this.notes.find(sourceId, kind);
+        return at === null ? null : this.notes.read(at);
+    };
+
+    plan(source: WaitingSource, into?: string): Promise<Result<SourcePlan>> {
+        return planSource({ record: this.record, notes: this.notes, hash: hashText }, source.sourceId, source.files, into);
+    }
+
+    /** Notes of this book from another importer, asked about before a first note is made. */
+    others(source: WaitingSource): Promise<string[]> {
+        return source.kind === 'book' && !source.hasNote ? this.notes.others(source.sourceId.slice('book-'.length)) : Promise.resolve([]);
     }
 
     /** Import one book or notebook. The person started this. */
-    async run(source: WaitingSource, signal?: AbortSignal, onProgress?: (done: number, total: number) => void): Promise<Result<ImportReport>> {
+    async run(source: WaitingSource, signal?: AbortSignal, onProgress?: (done: number, total: number) => void, into?: string): Promise<Result<ImportReport>> {
         if (this.ownership() === 'none' && this.watches()) await this.claim();
         const result = await this.exclusive(async (): Promise<Result<ImportReport>> => {
             const open = new Map<string, ScribePictures>();
             try {
-                const plan = await this.plan(source);
+                const plan = await this.plan(source, into);
                 if (!plan.ok) return err(plan.error);
                 return await runSource(this.env((picture, kind, s) => this.ai.read(picture, kind, s), open), plan.value, signal, onProgress);
             } catch (e) {
@@ -355,9 +372,11 @@ export class ScribeRuntime {
         const deps = this.deps;
         if (!trash || !deps) return err('scribe-trash-failed');
         const result = await this.exclusive(async () => {
+            // Another computer may own the folder by now, or another folder be set.
+            await this.readFolder(emptyState());
             const loaded = await this.record.load();
             if (!loaded.ok) return err<{ moved: number; left: string[] }>(loaded.error);
-            const offered = await removable(loaded.value, this.folder, (path) => (this.notes.exists(path) ? this.notes.read(path) : Promise.resolve(null)));
+            const offered = await removable(loaded.value, this.folder, this.noteContent, hashText);
             let moved = 0;
             const left: string[] = [];
             for (const file of offered) {

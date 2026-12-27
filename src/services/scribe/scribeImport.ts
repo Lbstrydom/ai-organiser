@@ -6,6 +6,7 @@
  * soon as it arrives; then the pictures are created; then the note is created or edited; only then is the record updated.
  */
 import { Result, ok, err } from '../../core/result';
+import { logger } from '../../utils/logger';
 import { buildFrontmatter, updateFrontmatterInContent, type KindleHighlightStyle } from '../kindle/kindleNoteBuilder';
 import type { ScribePictures } from './scribeDocument';
 import type { BookItem, ParsedBook, ParsedNotebook } from './scribeParse';
@@ -28,6 +29,8 @@ export interface NotePort {
     read(path: string): Promise<string>;
     /** The path of the note that names this book or notebook in its properties, if one is in the Kindle folder. */
     find(sourceId: string, kind: 'book' | 'notebook'): Promise<string | null>;
+    /** Notes of this book made by another importer. */
+    others(asin: string): Promise<string[]>;
     /** A free path for a new note of this name. */
     freePath(name: string): Promise<string>;
     create(path: string, content: string): Promise<Result<void>>;
@@ -81,6 +84,10 @@ export interface SourcePlan {
     fresh: number;
     /** Blocks that are in the note without a reading. */
     unread: number;
+    /** The note is one the person had already; only what it lacks is added. */
+    adopted: boolean;
+    /** Highlights whose words that note already has: recorded, never written. */
+    present: Task[];
     /** Pictures that would be sent to the AI. */
     pictures: number;
     incomplete: boolean;
@@ -95,17 +102,17 @@ const needsReading = (task: Task): boolean => {
 
 export const titleOf = (file: ImportFile): string => (file.parsed.kind === 'book' ? file.parsed.title : baseName(file.name));
 
-/** What an import of these files (newest first, all of one source) would do. Reads nothing from the AI, writes nothing. */
-export async function planSource(env: Pick<ImportEnv, 'record' | 'notes' | 'hash'>, sourceId: string, files: readonly ImportFile[]): Promise<Result<SourcePlan>> {
+async function planSourceNow(env: Pick<ImportEnv, 'record' | 'notes' | 'hash'>, sourceId: string, files: readonly ImportFile[], into?: string): Promise<Result<SourcePlan>> {
     const loaded = await env.record.load();
     if (!loaded.ok) return err(loaded.error);
     const record: ScribeRecord = loaded.value;
     const kind = files[0].parsed.kind;
     const source = record.sources[sourceId];
-    let notePath: string | null = source && env.notes.exists(source.notePath) ? source.notePath : await env.notes.find(sourceId, kind);
+    let notePath: string | null = into ?? (source && env.notes.exists(source.notePath) ? source.notePath : await env.notes.find(sourceId, kind));
+    const adopted = into !== undefined || (source?.adopted === true && notePath !== null);
     const content = notePath ? await env.notes.read(notePath) : '';
     // A record whose note is gone starts a new note with everything.
-    const known: Block[] = notePath ? [...(source?.blocks ?? [])] : [];
+    const known: Block[] = notePath && (into === undefined || into === source?.notePath) ? [...(source?.blocks ?? [])] : [];
     for (const found of findBlocks(content)) {
         for (const mark of found.marks) {
             if (known.some((b) => b.id === mark.id)) continue;
@@ -133,8 +140,21 @@ export async function planSource(env: Pick<ImportEnv, 'record' | 'notes' | 'hash
             if (!tasks.some((t) => t.id === unread.id)) tasks.push({ ...unread, file, fileIds: plan.ids, retry: true });
         }
     }
+    const present: Task[] = [];
+    if (into !== undefined && kind === 'book') {
+        const flat = (text: string): string => text.normalize('NFC').replace(/^\s*>\s?/gm, '').replace(/\s+/g, ' ').toLowerCase();
+        const have = flat(content);
+        for (const task of [...tasks]) {
+            const { parsed } = task.file;
+            if (parsed.kind !== 'book') continue;
+            const item = parsed.items[task.candidate.index];
+            if ((item.kind !== 'highlight' && item.kind !== 'underline') || !item.text || !have.includes(flat(item.text))) continue;
+            tasks.splice(tasks.indexOf(task), 1);
+            present.push(task);
+        }
+    }
     return ok({
-        sourceId, kind, title: titleOf(files[0]), notePath, content, source: notePath ? source : undefined, known, tasks, files: planned,
+        sourceId, kind, title: titleOf(files[0]), notePath, content, source: known.length > 0 ? source : undefined, known, tasks, files: planned, adopted, present,
         fresh: tasks.filter((t) => !t.retry).length,
         unread: tasks.filter((t) => t.retry).length,
         pictures: tasks.filter((t) => needsReading(t) && record.readings[t.id] === undefined).length,
@@ -269,6 +289,8 @@ async function newNote(env: ImportEnv, plan: SourcePlan, notePath: string, built
 
 async function updateNote(env: ImportEnv, plan: SourcePlan, path: string, built: readonly Built[]): Promise<Result<void>> {
     const main = plan.files[0].file;
+    // An older copy that arrives late says nothing about the order of pages today.
+    const current = main.mtime >= (plan.source?.newestMtime ?? 0);
     const recorded = new Map((plan.source?.blocks ?? []).map((b) => [b.id, b]));
     const found = findBlocks(plan.content);
     const expectedOf = async (id: string): Promise<string | undefined> => {
@@ -279,7 +301,7 @@ async function updateNote(env: ImportEnv, plan: SourcePlan, path: string, built:
     };
 
     const updates: NoteUpdate[] = [];
-    const numbers = main.parsed.kind === 'notebook' ? new Map(plan.files[0].ids.map((id, i) => [id, i + 1])) : undefined;
+    const numbers = current && main.parsed.kind === 'notebook' ? new Map(plan.files[0].ids.map((id, i) => [id, i + 1])) : undefined;
     for (const { file, ids } of plan.files) {
         const mine = built.filter((b) => b.task.file === file);
         if (mine.length === 0) continue;
@@ -301,8 +323,10 @@ async function updateNote(env: ImportEnv, plan: SourcePlan, path: string, built:
         if (numbers) out = applyUpdate(out, { insert: [], replace: [], fileIds: [], pageNumbers: numbers, newReadingLabel: env.text.newReading });
         if (out === current) return current;
         try {
+            // A note the person had already gets one property at most: what it is, so that it is found when it moves.
+            if (plan.adopted) return main.parsed.kind === 'book' ? updateFrontmatterInContent(out, { kindle_asin: main.parsed.asin }) : out;
             return updateFrontmatterInContent(out, {
-                ...(main.parsed.kind === 'book' ? { highlights_count: count } : { pages: main.parsed.pages.length }),
+                ...(main.parsed.kind === 'book' ? { highlights_count: count } : current ? { pages: main.parsed.pages.length } : {}),
                 last_synced: new Date(env.now()).toISOString(),
             });
         } catch {
@@ -340,15 +364,23 @@ async function commit(env: ImportEnv, plan: SourcePlan, path: string, built: rea
                 }
             }
         }
+        for (const task of plan.present) {
+            const { fp, kind, place, color, date } = task.candidate;
+            blocks.set(task.id, { id: task.id, fp, kind, ...(place !== undefined ? { place } : {}), ...(color ? { color } : {}), ...(date ? { date } : {}) });
+        }
         record.sources[plan.sourceId] = {
             kind: plan.kind, title: plan.title, base: baseName(plan.files[0].file.name), notePath: path,
+            ...(plan.adopted ? { adopted: true } : {}),
             newestMtime: Math.max(old?.newestMtime ?? 0, ...plan.files.map((f) => f.file.mtime)),
             blocks: [...blocks.values()],
         };
         for (const { file, ids } of plan.files) {
             record.files[file.sha] = { sourceId: plan.sourceId, name: file.name, mtime: file.mtime, ids, complete: file.parsed.complete };
         }
+        const unread = new Set(built.filter((b) => b.unread).map((b) => b.task.id));
         for (const task of plan.tasks) {
+            // A block with a part still unread keeps the parts already read, so they are not paid for again.
+            if (unread.has(task.id)) continue;
             delete record.readings[task.id];
             for (let n = 1; n < 20; n++) delete record.readings[`${task.id}-${n}`];
         }
@@ -356,7 +388,7 @@ async function commit(env: ImportEnv, plan: SourcePlan, path: string, built: rea
     return saved.ok ? ok(undefined) : err(saved.error);
 }
 
-export async function runSource(env: ImportEnv, plan: SourcePlan, signal?: AbortSignal, onProgress: (done: number, total: number) => void = () => undefined): Promise<Result<ImportReport>> {
+async function runSourceNow(env: ImportEnv, plan: SourcePlan, signal?: AbortSignal, onProgress: (done: number, total: number) => void = () => undefined): Promise<Result<ImportReport>> {
     const created = plan.notePath === null;
     const path = plan.notePath ?? (await env.notes.freePath(plan.title));
     const built = await build(env, plan, path, signal, onProgress);
@@ -367,7 +399,7 @@ export async function runSource(env: ImportEnv, plan: SourcePlan, signal?: Abort
         if (!content.ok) return err(content.error);
         const written = await env.notes.create(path, content.value);
         if (!written.ok) return err(written.error);
-    } else if (built.value.length > 0) {
+    } else if (built.value.length > 0 || plan.kind === 'notebook') {
         const written = await updateNote(env, plan, path, built.value);
         if (!written.ok) return err(written.error);
     }
@@ -382,3 +414,18 @@ export async function runSource(env: ImportEnv, plan: SourcePlan, signal?: Abort
     });
 }
 
+const guarded = async <T>(what: string, work: () => Promise<Result<T>>): Promise<Result<T>> => {
+    try {
+        return await work();
+    } catch (e) {
+        logger.error('Scribe', what, e);
+        return err('scribe-write-failed');
+    }
+};
+
+/** What an import of these files (newest first, all of one source) would do. Reads nothing from the AI, writes nothing. */
+export const planSource = (env: Pick<ImportEnv, 'record' | 'notes' | 'hash'>, sourceId: string, files: readonly ImportFile[], into?: string): Promise<Result<SourcePlan>> =>
+    guarded('The import could not be planned', () => planSourceNow(env, sourceId, files, into));
+
+export const runSource = (env: ImportEnv, plan: SourcePlan, signal?: AbortSignal, onProgress?: (done: number, total: number) => void): Promise<Result<ImportReport>> =>
+    guarded('The import failed', () => runSourceNow(env, plan, signal, onProgress));

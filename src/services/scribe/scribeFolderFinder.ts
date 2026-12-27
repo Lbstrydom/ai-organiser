@@ -9,14 +9,16 @@ export interface FinderHost {
     platform: string;
 }
 
-async function folderThere(deps: NodeDeps, path: string): Promise<boolean> {
+/** The answer, or `fallback` when a sleeping or lost drive does not give one in time. */
+async function within<T>(look: Promise<T>, fallback: T): Promise<T> {
     let timer: number | undefined;
-    const late = new Promise<boolean>((resolve) => { timer = window.setTimeout(() => resolve(false), WAIT_MS); });
-    const look = deps.fs.promises.stat(path).then((s) => s.isDirectory(), () => false);
+    const late = new Promise<T>((resolve) => { timer = window.setTimeout(() => resolve(fallback), WAIT_MS); });
     try { return await Promise.race([look, late]); } finally { if (timer !== undefined) window.clearTimeout(timer); }
 }
 
-const names = async (deps: NodeDeps, dir: string): Promise<string[]> => deps.fs.promises.readdir(dir).catch(() => [] as string[]);
+const folderThere = (deps: NodeDeps, path: string): Promise<boolean> => within(deps.fs.promises.stat(path).then((s) => s.isDirectory(), () => false), false);
+
+const names = (deps: NodeDeps, dir: string): Promise<string[]> => within(deps.fs.promises.readdir(dir).catch(() => [] as string[]), []);
 
 export async function findScribeFolders(deps: NodeDeps, host: FinderHost): Promise<string[]> {
     const { join } = deps.path;

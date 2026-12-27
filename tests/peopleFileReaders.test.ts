@@ -56,7 +56,7 @@ const READERS: Record<string, Reader> = {
     'src/services/inboxSweep/sweepCommit.ts': { count: 1, why: BY_PROPERTY },
     'src/services/meetingPipeline/join/meetingHold.ts': { count: 1, why: 'leaves people files out by name before it looks at a note' },
     'src/services/meetingPipeline/join/latePages.ts': { count: 2, why: 'takes pictures by their extension, and reads the links of meeting notes from the metadata cache' },
-    'src/services/scribe/scribeVault.ts': { count: 1, why: 'picks notes by a Kindle property and takes only those with a Scribe marker; a people file has neither' },
+    'src/services/scribe/scribeVault.ts': { count: 2, why: 'picks notes by a Kindle property, a Scribe marker or a link with the ASIN of a book; a people file has none of these' },
     'src/services/sketch/pageWatch.ts': { count: 1, why: 'looks for conflict copies of pictures by name' },
     'src/services/meetingPipeline/join/matchNotes.ts': { count: 1, why: BY_PROPERTY },
     'src/services/meetingPipeline/callPorts.ts': { count: 2, why: 'takes transcript files by their extension and notes by a property; a people file has neither' },
