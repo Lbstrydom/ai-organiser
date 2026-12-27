@@ -53,7 +53,7 @@ describe('the waiting page', () => {
         const { el } = await open({ groups: [{ group: 'meetings', items: [meeting(1), meeting(2)] }], ...base });
         const list = listNamed(el, 'Meetings');
         expect(list.querySelectorAll('li')).toHaveLength(2);
-        expect(list.querySelector('li button')!.textContent).toBe('Review actions');
+        expect(list.querySelector('li button')!.textContent).toBe('Review');
     });
 
     it('120 meetings: 50 drawn, then "Show 50 more", then the rest; focus lands on the first new row', async () => {

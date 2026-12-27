@@ -392,13 +392,13 @@ person. It exists, with its command and its status item, only while `plaud-impor
   (`tests/waitingSources.test.ts` hands it a runtime that throws on anything but a read). Rows beyond 50 per group: "Show 50 more", with the
   focus on the first new row, a limit per group. Signed out, "processing N recordings" and the "note is ready" notices stay in
   `PlaudStatusBar`; the page shows processing as a muted line, never counted.
-- **One status item** (`src/ui/components/WaitingStatusBar.ts`, desktop only): "N waiting for you: …" with the two largest parts, tooltip with all of them. It replaces the
+- **One status item** (`src/ui/components/WaitingStatusBar.ts`, desktop only): "3 meetings · 20 notes": meetings first, then the largest other kind and "+N" for the rest; the tooltip has all of them and how many meetings are to name or to review. It replaces the
   separate names, unreviewed-actions, new-recordings and captures counts (`CaptureInboxStatusBar` is gone). Count zero with an unreadable
   part: "Waiting list incomplete"; count zero while captures are read: "Reading N captures"; hidden only when nothing waits, nothing failed
   and nothing runs.
 - **Filing on the page** (`noteFilingOn`, default off; see [inbox-sweep](inbox-sweep.md#filing-a-note-from-the-waiting-page-help-me-file-notes)): a sixth group
   `filing` ("Notes to file", `inboxScan.ts`, from the same metadata-cache pass), a `file` action as the main step of a meeting row in an
-  inbox folder (second button while actions wait), notes set aside with `aio-later` left out of every group and count and shown as one muted
+  inbox folder (a meeting row shows its next step only: Name, then Review; one that only needs filing is listed under Notes to file; a meeting whose note is gone can be taken off the list), notes set aside with `aio-later` left out of every group and count and shown as one muted
   line with **Bring back now**, and the store's **day timer**: one timer for the next due local day, set again after every snapshot,
   released on dispose, with window focus and visibility reading again. With the setting off none of this exists: no group, no button, `aio-later`
   means nothing.

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { en } from '../src/i18n/en';
 import type { NamesRow } from '../src/services/meetingPipeline/people/meetingNamesService';
-import { buildSnapshot, collectMeetingNotes, meetingItems, recordingItems, sliceRows, WAITING_PAGE_SIZE, type MeetingNote } from '../src/services/process/waitingModel';
+import { buildSnapshot, collectMeetingNotes, meetingItems, moveToFiling, recordingItems, sliceRows, WAITING_PAGE_SIZE, type MeetingNote } from '../src/services/process/waitingModel';
 import type { ProcessGroupResult, ProcessItem } from '../src/services/process/processProjection';
 import { uuidEndingIn as ID } from './helpers/testUtils';
 
@@ -17,7 +17,8 @@ describe('meetings: one row each, one main next step', () => {
         expect(rows).toHaveLength(1);
         expect(rows[0].actions[0]).toBe('name');
         expect(rows[0].route).toEqual({ type: 'names', meetingId: ID(1) });
-        expect(rows[0].detail).toContain(t.meetingActionsWaiting);
+        // The next step only: the review is said once the names are in
+        expect(rows[0].detail).not.toContain(t.meetingActionsWaiting);
     });
 
     it('with no names to give, the main step is Review actions and opens the note\'s review', () => {
@@ -147,7 +148,7 @@ describe('audit follow-ups', () => {
         const plugin = {
             t: getTranslations('en'),
             settings: { ...DEFAULT_SETTINGS, featureFlags: { 'plaud-import': true }, plaudAutoCheck: true, meetingNamesFirst: true, protectedFolders: ['Private'] },
-            plaudImport: { checkStatus: () => ({ newCount: 0, code: null }), names: { isStarted: () => true, list: () => [names(1), { ...names(2), notePath: 'Private/m2.md' }] }, processing: { entries: () => [] } },
+            plaudImport: { checkStatus: () => ({ newCount: 0, code: null }), names: { isStarted: () => true, missing: () => [], list: () => [names(1), { ...names(2), notePath: 'Private/m2.md' }] }, processing: { entries: () => [] } },
             app: { vault: { getMarkdownFiles: () => [], getAbstractFileByPath: () => null }, metadataCache: { getFileCache: () => null } },
         };
         const r = await readWaiting(plugin as never);
@@ -159,5 +160,28 @@ describe('audit follow-ups', () => {
         const t0 = Date.now();
         expect(meetingItems({ notes, names: [], text })).toHaveLength(6000);
         expect(Date.now() - t0).toBeLessThan(2000);
+    });
+});
+
+describe('meetings without names, and filing', () => {
+    const missing = (n: number, over: Record<string, unknown> = {}) => ({ meetingId: ID(n), title: `2026-12-14 2026-12-14 09 -30 -4${n} (transcript)`, recorded: '2026-12-14', notePath: `P/m${n}.md`, count: 2, ...over });
+    const text = { states: en.meetingNames.states, actionsWaiting: en.process.meetingActionsWaiting, sharedId: en.process.meetingSharedId, unnamed: en.meetingNames.missingLine, noNote: en.process.meetingNoNote };
+
+    it('lists a filed meeting with unnamed speakers, with its title said once', () => {
+        const [row] = meetingItems({ notes: [], names: [], missing: [missing(1)], text });
+        expect(row).toMatchObject({ title: '2026-12-14 09 -30 -41', actions: ['name', 'open'], route: { type: 'names', meetingId: ID(1) } });
+        expect(row.detail).toContain('2 speakers without a name');
+    });
+
+    it('offers no naming when the note is gone, only the transcript and taking it off, and does not count it', () => {
+        const [row] = meetingItems({ notes: [], names: [], missing: [missing(2, { notePath: null, transcriptPath: 'T/t.md' })], text });
+        expect(row).toMatchObject({ actions: ['openTranscript', 'remove'], path: 'T/t.md', uncounted: true });
+        expect(row.detail).toContain(en.process.meetingNoNote);
+    });
+
+    it('a meeting that only needs filing is a note to file, listed once', () => {
+        const file = { sourceId: 'a', group: 'meetings' as const, title: 'A', actions: ['file' as const], route: { type: 'file-note' as const, path: 'I/a.md' }, path: 'I/a.md' };
+        const moved = moveToFiling([{ group: 'meetings', items: [file] }, { group: 'filing', items: [{ ...file, sourceId: 'file:I/a.md', group: 'filing' }] }]);
+        expect(moved.map((g) => g.items.map((i) => i.sourceId))).toEqual([[], ['a']]);
     });
 });

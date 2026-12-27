@@ -10,14 +10,14 @@ import { buildSnapshot } from '../src/services/process/waitingModel';
 import { getTranslations } from '../src/i18n';
 
 const t = getTranslations('en').process;
-const row = (group: 'meetings' | 'captures', n: number) => ({ group, items: Array.from({ length: n }, (_, i) => ({ sourceId: `${group}${i}`, group, title: 'x', actions: ['review' as const], route: { type: 'command' as const, id: 'x' } })) });
+const row = (group: 'meetings' | 'captures' | 'filing', n: number) => ({ group, items: Array.from({ length: n }, (_, i) => ({ sourceId: `${group}${i}`, group, title: 'x', actions: ['review' as const], route: { type: 'command' as const, id: 'x' } })) });
 const extras = { newRecordings: 0, processing: 0, reading: 0, signedOut: false };
 
 describe('the one "N waiting" item', () => {
     it('says the number, and the tooltip lists the parts', () => {
         const s = buildSnapshot(1, [row('meetings', 14), row('captures', 2), { group: 'recordings', items: [] }], { ...extras, newRecordings: 12 });
         const out = waitingStatus(s, t)!;
-        expect(out.text).toBe('28 waiting for you: 14 meetings, 12 recordings and more');
+        expect(out.text).toBe('14 meetings · 12 recordings · +2');
         expect(out.tip).toContain('12 recordings');
         expect(out.tip).toContain('14 meetings');
         expect(out.tip).toContain('2 captures');
@@ -40,7 +40,7 @@ describe('the one "N waiting" item', () => {
     it('a count above zero still names a part that failed, in the tooltip', () => {
         const s = buildSnapshot(1, [row('meetings', 1), { group: 'captures', items: [], error: 'unknown' }], extras);
         const out = waitingStatus(s, t)!;
-        expect(out.text).toBe('1 waiting for you: 1 meeting');
+        expect(out.text).toBe('1 meeting');
         expect(out.tip).toContain(t.statusIncomplete);
     });
 });
@@ -62,7 +62,7 @@ describe('the status item follows the store', () => {
         const b = mountBar({ groups: [row('meetings', 3)], ...extras });
         b.store.request({ immediate: true });
         await flush();
-        expect([b.el.hidden, b.el.text]).toEqual([false, '3 waiting for you: 3 meetings']);
+        expect([b.el.hidden, b.el.text]).toEqual([false, '3 meetings']);
         b.set({ groups: [row('meetings', 0)], ...extras });
         b.store.request({ immediate: true });
         await flush();
@@ -79,5 +79,12 @@ describe('the status item follows the store', () => {
         new WaitingStatusBar({ t: getTranslations('en'), addStatusBarItem: add } as never, new WaitingStore({ read: () => Promise.resolve({ groups: [], ...extras }), timers: { set: () => 1, clear: () => undefined } }), () => undefined).mount();
         expect(add).not.toHaveBeenCalled();
         platform.isMobile = false;
+    });
+});
+
+describe('what the counter names', () => {
+    it('keeps the notes to file beside the meetings, however many other things wait', () => {
+        const s = buildSnapshot(1, [row('meetings', 2), row('captures', 10), row('filing', 3)], { newRecordings: 0, processing: 0, reading: 0, signedOut: false });
+        expect(waitingStatus(s, t)!.text).toBe('2 meetings · 3 notes · +10');
     });
 });

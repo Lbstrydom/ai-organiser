@@ -18,7 +18,7 @@ import type { ReportItem } from '../inboxSweep/sweepReport';
 export type ProcessGroup = 'recordings' | 'meetings' | 'kindle' | 'captures' | 'handbacks' | 'held' | 'filing' | 'backToday';
 export const PROCESS_GROUPS: readonly ProcessGroup[] = ['recordings', 'meetings', 'kindle', 'captures', 'handbacks', 'held', 'filing', 'backToday'];
 
-export type ProcessAction = 'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup' | 'file' | 'later' | 'done' | 'join' | 'notMeeting' | 'late' | 'import';
+export type ProcessAction = 'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup' | 'file' | 'later' | 'done' | 'join' | 'notMeeting' | 'late' | 'import' | 'remove' | 'openTranscript';
 
 /** Where a row leads. The owner's own window opens; the view never reimplements it. */
 export type ProcessRoute =
@@ -26,6 +26,8 @@ export type ProcessRoute =
     | { type: 'handback'; path: string }
     | { type: 'open-note'; path: string }
     | { type: 'names'; meetingId: string }
+    /** A meeting whose note is gone */
+    | { type: 'no-note'; meetingId: string }
     | { type: 'meeting-review'; path: string }
     | { type: 'file-note'; path: string }
     | { type: 'recordings' }

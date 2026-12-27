@@ -66,9 +66,9 @@ describe('meeting rows with filing', () => {
         expect(rows[0]).toMatchObject({ actions: ['file', 'open'], route: { type: 'file-note', path: '0 Inbox/m.md' } });
     });
 
-    it('a meeting with actions to decide keeps Review actions first and gets File as a second button', () => {
+    it('a meeting with actions to decide keeps Review actions first and shows that step only', () => {
         const rows = meetingItems({ notes: [note({ actionsPending: true })], names: [], text, filing: { on: true, inInbox: () => true } });
-        expect(rows[0].actions).toEqual(['reviewActions', 'file', 'open']);
+        expect(rows[0].actions).toEqual(['reviewActions', 'open']);
         expect(rows[0].route).toEqual({ type: 'meeting-review', path: '0 Inbox/m.md' });
     });
 

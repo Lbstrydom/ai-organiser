@@ -7,6 +7,8 @@ import { listen } from '../utils/domUtils';
 
 export interface ActionRowButton {
     label: string;
+    /** The whole of a short label, for a screen reader and on hover */
+    tip?: string;
     /** The first action is the primary one */
     onClick: () => void;
 }
@@ -34,6 +36,7 @@ export function renderActionRow(list: HTMLElement, options: ActionRowOptions): (
     const cleanups: Array<() => void> = [];
     options.actions.forEach((a, i) => {
         const b = buttons.createEl('button', { text: a.label, cls: i === 0 ? 'mod-cta' : '' });
+        if (a.tip) b.setAttribute('aria-label', a.tip);
         cleanups.push(listen(b, 'click', a.onClick));
     });
     if (extra) cleanups.push(extra);

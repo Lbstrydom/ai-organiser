@@ -358,7 +358,7 @@ export class ProcessView extends ItemView {
 
     private row(list: HTMLElement, item: ProcessItem): () => void {
         const t = this.plugin.t.process;
-        const label: Record<ProcessAction, string> = { review: t.actions.review, retry: t.actions.retry, open: t.actions.open, name: t.actions.name, reviewActions: t.actions.reviewActions, choose: t.actions.choose, setup: t.actions.setup, file: t.actions.file, later: t.actions.later, done: t.actions.done, join: t.actions.join, notMeeting: t.actions.notMeeting, late: t.actions.late, import: t.actions.import };
+        const label: Record<ProcessAction, string> = { review: t.actions.review, retry: t.actions.retry, open: t.actions.open, name: t.actions.name, reviewActions: t.actions.reviewActions, choose: t.actions.choose, setup: t.actions.setup, file: t.actions.file, later: t.actions.later, done: t.actions.done, join: t.actions.join, notMeeting: t.actions.notMeeting, late: t.actions.late, import: t.actions.import, remove: t.actions.remove, openTranscript: t.actions.openTranscript };
         const detail = item.group === 'handbacks' && item.detail ? (item.detail === 'new' ? t.handbackNew : plural(t.handbackWaiting, Number(item.detail))) : item.group === 'backToday' && item.detail ? t.backSince.replace('{date}', describeShortDay(item.detail, Date.now())) : item.detail;
         const job = rowJob(item);
         const release = renderActionRow(list, {
@@ -366,7 +366,7 @@ export class ProcessView extends ItemView {
             ...(detail || item.agenda ? { detail: [detail, item.agenda?.text, item.agenda?.lastMet ? `${this.plugin.t.rhythm.lastMetLine.replace('{date}', describeShortDay(item.agenda.lastMet.day, Date.now()))} ${titleWithoutDay(item.agenda.lastMet.title, item.agenda.lastMet.day)}` : ''].filter(Boolean).join('\n') } : {}),
             ...((item.agenda && item.agenda.waiting.length > 0) || item.lastTime !== undefined ? { extra: (el: HTMLElement) => this.rowFolds(el, item) } : {}),
             ...(item.heldReason ? { held: this.heldText(item.heldReason) } : {}),
-            actions: item.actions.map((a) => ({ label: label[a], onClick: () => { void this.go(item, a); } })),
+            actions: item.actions.map((a) => ({ label: label[a], ...(a === 'name' ? { tip: t.actions.nameTip } : a === 'reviewActions' ? { tip: t.actions.reviewActionsTip } : {}), onClick: () => { void this.go(item, a); } })),
         });
         if (job) markJob(list.lastElementChild?.querySelector<HTMLElement>('.ai-organiser-action-row-title') ?? undefined, job);
         return release;
@@ -409,6 +409,12 @@ export class ProcessView extends ItemView {
             if (action === 'notMeeting' && item.path) { await sayBelongs(this.plugin, item.path, false); return; }
             if (route.type === 'join' && action === 'join') { joinNote(this.plugin, route.path, route.meetingId); return; }
             if (route.type === 'scribe') { openScribeWindow(this.plugin, route.sourceId); return; }
+            if (action === 'remove' && route.type === 'no-note') {
+                this.plugin.settings.dismissedNoNoteMeetings = [...this.plugin.settings.dismissedNoNoteMeetings, route.meetingId];
+                await this.plugin.saveSettings();
+                return;
+            }
+            if (route.type === 'no-note') { if (item.path) await this.openNote(item.path); return; }
             if (route.type === 'names') { openMeetingNames(this.plugin, route.meetingId); return; }
             if (route.type === 'command') { (this.app as App & { commands: { executeCommandById: (id: string) => void } }).commands.executeCommandById(`ai-organiser:${route.id}`); return; }
             if (route.type === 'recordings') { const m = await import('../../commands/plaudImportCommands'); await m.importPlaudMeetings(this.plugin); return; }

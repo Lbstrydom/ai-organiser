@@ -23,7 +23,7 @@ import { meetingGuardPolicy } from '../meetingPipeline/meetingPolicy';
 import { queueCounts } from '../captureInbox/captureQueueModel';
 import { captureItems, handbackItems, heldItems, newHandbackItems, projectProcess, type ProcessAdapter, type ProcessItem } from './processProjection';
 import { scribeItems } from './scribeRows';
-import { collectMeetingNotes, meetingItems, recordingItems, withLatePages, withPlaceholders } from './waitingModel';
+import { collectMeetingNotes, meetingItems, moveToFiling, recordingItems, withLatePages, withPlaceholders } from './waitingModel';
 import type { WaitingRead } from './waitingStore';
 import { noteFilingOn } from '../filing/filingGate';
 import { weeklyRhythmOn } from '../rhythm/rhythmGate';
@@ -150,8 +150,13 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
                     (f) => metadataCache.getFileCache(f.file)?.frontmatter as Record<string, unknown> | undefined,
                     (p) => excluded(p) || (scan?.setAsidePaths.has(p) ?? false),
                 );
+                const dismissed = new Set(s.dismissedNoNoteMeetings);
+                const missing = (names?.missing() ?? [])
+                    .filter((r) => (r.notePath === null ? !dismissed.has(r.meetingId) : !excluded(r.notePath) && !(scan?.setAsidePaths.has(r.notePath) ?? false)))
+                    .map((r) => (r.notePath === null ? { ...r, transcriptPath: names?.transcriptPathOf(r.meetingId) ?? null } : r));
                 const rows = meetingItems({
-                    notes, names: namesRows, text: { states: t.meetingNames.states, actionsWaiting: t.process.meetingActionsWaiting, sharedId: t.process.meetingSharedId },
+                    notes, names: namesRows, missing,
+                    text: { states: t.meetingNames.states, actionsWaiting: t.process.meetingActionsWaiting, sharedId: t.process.meetingSharedId, unnamed: t.meetingNames.missingLine, noNote: t.process.meetingNoNote },
                     ...(filingOn ? { filing: { on: true, inInbox: (path: string) => inboxFolders.some((f) => inside(normalisePath(path), f)) } } : {}),
                 });
                 if (!meetingDocumentsOn(s)) return ok(rows);
@@ -174,7 +179,7 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
     const scribe = plugin.scribe;
     if (scribe) adapters.push({ group: 'kindle', read: () => ok(scribeItems(scribe.current(), t.scribe)) });
 
-    const groups = await projectProcess(adapters);
+    const groups = moveToFiling(await projectProcess(adapters));
     // Back today: notes whose return date has come, each once: a note another group already lists stays there. Exists only while the rhythm is on.
     if (scan && rhythmOn) {
         const taken = new Set<string>();

@@ -14,7 +14,7 @@ function plugin(over: { settings?: Record<string, unknown>; frontmatters?: Array
     const readOnly = {
         checkStatus: () => ({ at: 1, newCount: over.newCount ?? 0, code: over.code ?? null, state: 'idle' }),
         subscribe: () => () => undefined,
-        names: { isStarted: () => true, list: () => over.namesRows ?? [] },
+        names: { isStarted: () => true, missing: () => [], list: () => over.namesRows ?? [] },
         processing: { entries: () => Array.from({ length: over.underWay ?? 0 }, (_, i) => ({ plaudId: `p${i}`, stage: 'transcribing', attempts: 0, notePath: `Inbox/p${i}.md` })) },
         checkNow: forbidden('checkNow'), prepare: forbidden('prepare'), claim: forbidden('claim'), import: forbidden('import'),
     };
@@ -33,6 +33,7 @@ describe('readWaiting', () => {
     it('lists meetings from the cache, counts recordings, and calls no provider, no Google and no claim', async () => {
         const p = plugin({ frontmatters: [fm(1, { 'aio-actions': 'pending' }), fm(2, { 'aio-actions': 'pending' }), { title: 'plain' }], newCount: 3 });
         const r = await readWaiting(p as never);
+        expect(r.groups.find((g) => g.group === 'meetings')?.error).toBeUndefined();
         expect(r.groups.find((g) => g.group === 'meetings')?.items).toHaveLength(2);
         expect(r.groups.find((g) => g.group === 'recordings')?.items[0].title).toBe('Choose which to bring in');
         expect(r.newRecordings).toBe(3);

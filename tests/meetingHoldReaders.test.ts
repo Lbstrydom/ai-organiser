@@ -32,7 +32,7 @@ function plugin(notes: Record<string, N> = NOTES, over: Record<string, unknown> 
         settings: { ...structuredClone(DEFAULT_SETTINGS), featureFlags: { 'plaud-import': true, 'inbox-sweep': true }, sweepInboxFolders: ['Inbox'], meetingDocuments: true, ...over },
         plaudImport: {
             checkStatus: () => ({ at: 1, newCount: 0, code: null, state: 'idle' }), subscribe: () => () => undefined, store: { get: () => ({ entries: {} }) },
-            names: { isStarted: () => true, list: () => [] }, processing: { entries: () => [] },
+            names: { isStarted: () => true, missing: () => [], list: () => [] }, processing: { entries: () => [] },
         },
         app: {
             vault: { getMarkdownFiles: () => files, getFileByPath: byPath, getAbstractFileByPath: byPath, cachedRead: async (f: { path: string }) => notes[f.path].text ?? '', read: async (f: { path: string }) => notes[f.path].text ?? '' },
