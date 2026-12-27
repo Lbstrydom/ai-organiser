@@ -10,7 +10,7 @@ Transcribe ${what}. The picture was made on an e-ink tablet.
 <requirements>
 - Write exactly what is on the page, in the language it is written in. Do not summarise, correct, complete or explain.
 - Keep the order, headings and lists as written.
-- Write formulas as Obsidian maths: $...$ in a line, $$...$$ on their own.
+${kind === 'page' ? '- Leave out the printed page counter at the foot of the page, such as "3 of 22". A page number the person wrote stays.\n' : ''}- Write formulas as Obsidian maths: $...$ in a line, $$...$$ on their own.
 - Write a table as a Markdown table.
 - Do not describe a drawing or graph; write [drawing] where it stands, and transcribe the words and numbers written on it.
 - Where a word cannot be read, write [?]. Never guess.

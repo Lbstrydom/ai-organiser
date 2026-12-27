@@ -4,7 +4,7 @@ import { ContentPart } from './adapters/types';
 import { logger } from '../utils/logger';
 import { aiErrorText, failureIn } from './aiFailure';
 
-export type LLMCallResult = { success: boolean; content?: string; error?: string; failure?: AiFailure; fidelity?: Fidelity; partial?: boolean; truncated?: boolean };
+export type LLMCallResult = { success: boolean; content?: string; error?: string; failure?: AiFailure; fidelity?: Fidelity; partial?: boolean; truncated?: boolean; declined?: boolean };
 
 export type ServiceTypeInfo = {
     mode: 'cloud' | 'local';

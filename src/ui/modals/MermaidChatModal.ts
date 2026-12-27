@@ -506,7 +506,7 @@ export class MermaidChatModal extends Modal {
 
     private applyStreamResult(
         signal: AbortSignal,
-        response: { success: boolean; content?: string; error?: string } | null,
+        response: { success: boolean; content?: string; error?: string; declined?: boolean } | null,
         accumulated: string,
         thinkingMsg: HTMLElement,
         t: typeof this.plugin.t.modals.mermaidChat,
@@ -548,6 +548,11 @@ export class MermaidChatModal extends Modal {
         } else {
             thinkingMsg.textContent = '✗ ' + (response?.error ?? t.generating);
             this.conversationHistory.pop();
+            // Half a streamed diagram does not stay on screen as if it were the answer.
+            if (response?.declined) {
+                if (this.currentDiagram) this.renderPreview(this.currentDiagram);
+                else this.previewEl?.empty();
+            }
         }
     }
 

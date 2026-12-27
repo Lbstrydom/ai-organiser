@@ -9,12 +9,15 @@ import { ALL_ADAPTERS } from './adapters/providerRegistry';
 import type { Translations } from '../i18n/types';
 
 let privacyNoticeShownThisSession = false;
+/** Companies the person agreed to by name since the plugin loaded. */
+const agreed = new Set<string>();
 
 /**
  * Reset the privacy notice state (called on plugin load)
  */
 export function resetPrivacyNotice(): void {
     privacyNoticeShownThisSession = false;
+    agreed.clear();
 }
 
 /**
@@ -53,13 +56,21 @@ export async function ensurePrivacyConsent(
     if (!isCloudProvider(provider)) return true;
     if (!shouldShowPrivacyNotice(true)) return true;
 
+    const yes = await ask(plugin, provider);
+    if (yes) markPrivacyNoticeShown();
+    return yes;
+}
+
+/** For a second company: the yes given for the main one is not a yes for this one. */
+export async function ensureCompanyConsent(plugin: { app: App; t: Translations }, provider: string): Promise<boolean> {
+    if (!isCloudProvider(provider) || agreed.has(provider)) return true;
+    const yes = await ask(plugin, provider);
+    if (yes) agreed.add(provider);
+    return yes;
+}
+
+function ask(plugin: { app: App; t: Translations }, provider: string): Promise<boolean> {
     return new Promise((resolve) => {
-        const modal = new PrivacyNoticeModal(plugin.app, plugin.t, provider, (proceed) => {
-            if (proceed) {
-                markPrivacyNoticeShown();
-            }
-            resolve(proceed);
-        });
-        modal.open();
+        new PrivacyNoticeModal(plugin.app, plugin.t, provider, resolve).open();
     });
 }

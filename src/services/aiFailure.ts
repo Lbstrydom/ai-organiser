@@ -9,6 +9,7 @@ import { logger } from '../utils/logger';
 import { isModelNotFound } from './modelNames/modelNotFound';
 import { isPdfPageLimitError } from './pdfService';
 import { TruncatedOutputError } from './adapters/truncation';
+import { DeclinedError, isDeclinedHttp } from './adapters/declined';
 import { isAzureRateLimitError } from './azure/azureRateLimitError';
 import { ConnectionTestResult, type ConnectionTestError } from './types';
 
@@ -52,6 +53,7 @@ export function aiErrorText(error: unknown, failure = failureIn(error), t: Trans
     const say = (code: GuidanceCode): string => formatGuidance(describeError(t, code));
     if (/api key (is )?(required|missing|not (set|configured))|api key is required/i.test(message)) return say('ai-key-missing');
     if (error instanceof TruncatedOutputError) return say('ai-cut-off');
+    if (error instanceof DeclinedError) return say('ai-declined');
     if (/timed out|request timeout/i.test(message)) return say('ai-timed-out');
     // The names of a missing model are already explained, with the name, where the reply was read.
     if (failure === 'model-unknown' && message) return message;
@@ -68,7 +70,7 @@ export function aiErrorText(error: unknown, failure = failureIn(error), t: Trans
 }
 
 /** Why a test says nothing about the job: the reasons for a "?". */
-export const UNCLEAR = ['busy', 'no-connection', 'no-video', 'test-refused', 'loading', 'stopped'] as const;
+export const UNCLEAR = ['busy', 'no-connection', 'no-video', 'test-refused', 'loading', 'stopped', 'declined'] as const;
 export type Unclear = (typeof UNCLEAR)[number];
 export const isUnclear = (told: AiFailure | Unclear | null | undefined): told is Unclear => (UNCLEAR as readonly unknown[]).includes(told);
 
@@ -79,6 +81,7 @@ const UNCLEAR_GUIDANCE: Record<Unclear, GuidanceCode> = {
     'test-refused': 'ai-test-refused',
     loading: 'ai-test-loading',
     stopped: 'ai-test-stopped',
+    declined: 'ai-declined',
 };
 function unclearText(t: Translations, why: Unclear): string {
     return formatGuidance(describeError(t, UNCLEAR_GUIDANCE[why]));
@@ -146,6 +149,8 @@ export async function connectionAnswer(
     try {
         const { status, text } = await request();
         if (signal?.aborted) return stopped;
+        // A filter that refused the test's own words shows that the connection works.
+        if (isDeclinedHttp(status, text)) return { result: ConnectionTestResult.Success };
         if (status < 200 || status >= 300) return failed(aiFailureOf(status, text));
         return isAiReply(text) ? { result: ConnectionTestResult.Success } : failed('not-there');
     } catch (error) {

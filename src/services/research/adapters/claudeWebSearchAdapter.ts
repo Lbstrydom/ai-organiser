@@ -12,6 +12,7 @@
 import { ownAddress } from '../../adapters/ownAddress';
 import { requestUrl } from 'obsidian';
 import { AiRequestError, aiFailureOf, failureIn, type AiFailure } from '../../aiFailure';
+import { DeclinedError, isDeclinedResponse } from '../../adapters/declined';
 import { heard, type AiUse } from '../../aiHeard';
 import type { SearchProvider, SearchResult, SearchOptions, ClaudeWebSearchResponse, ParsedCitation, SearchConstraintReport } from '../researchTypes';
 import { applyDateRange, mergeConstraintReports } from '../dateRangeFilter';
@@ -291,6 +292,7 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
      * Assigns implicit scores based on citation frequency (AD-2).
      */
     parseResponse(response: Record<string, unknown>): ClaudeWebSearchResponse {
+        if (isDeclinedResponse(response)) throw new DeclinedError();
         const content = (response.content as unknown[]) || [];
         const searchResults: SearchResult[] = [];
         const citations: ParsedCitation[] = [];

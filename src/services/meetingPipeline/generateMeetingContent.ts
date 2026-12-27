@@ -257,7 +257,7 @@ async function levelsBrief(x: LevelsInput, p: GenerateMeetingPorts, signal: Abor
     const reply = await p.topics(prompt.system, prompt.user, transcript.length, signal);
     if (signal.aborted) return err('plaud-cancelled');
     if (!reply.ok) {
-        if (NO_TOPICS.has(reply.error) || (p.briefLastTry && reply.error === 'plaud-process-generate-failed')) return alone(reply.error);
+        if (reply.error === 'ai-declined' || NO_TOPICS.has(reply.error) || (p.briefLastTry && reply.error === 'plaud-process-generate-failed')) return alone(reply.error);
         return err(reply.error);
     }
     const made = buildLevels(x, reply.value);
@@ -288,6 +288,7 @@ export async function generateBrief(input: BriefInput, lines: readonly Transcrip
     const reply = await p.callLlm(joinPromptParts(request.stablePrefix, request.prompt), request.maxTokens, signal);
     if (signal.aborted) return err('plaud-cancelled');
     // Only a plain failure of the call: a code that asks something of the person is always theirs to see
+    if (!reply.ok && reply.error === 'ai-declined') return fallback('the service declined');
     if (!reply.ok) return p.briefLastTry && reply.error === 'plaud-process-generate-failed' ? fallback('the call failed') : err(reply.error);
     if (reply.value.truncated) return fallback('the reply was cut off');
     const parsed = parseBriefReply(reply.value.text, lines, input.rows, request.caps);

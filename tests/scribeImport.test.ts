@@ -9,7 +9,7 @@ import { ok, err, type Result } from '../src/core/result';
 import { THUMB_H, THUMB_W, type DocInk, type DocPage, type ScribeDocument, type ScribePictures } from '../src/services/scribe/scribeDocument';
 import { parseScribeDocument, type ParsedBook, type ParsedNotebook } from '../src/services/scribe/scribeParse';
 import { baseName, identify } from '../src/services/scribe/scribePlan';
-import { planSource, runSource, type ImportEnv, type ImportFile, type NotePort } from '../src/services/scribe/scribeImport';
+import { onlyBlocks, planSource, runSource, type ImportEnv, type ImportFile, type NotePort } from '../src/services/scribe/scribeImport';
 import { decodeRecord, emptyRecord, type RecordPort, type ScribeRecord } from '../src/services/scribe/scribeRecord';
 import { moveToBin, removable, type FolderFile } from '../src/services/scribe/scribeCleanup';
 import type { NodeDeps } from '../src/services/offload/fingerprint';
@@ -82,6 +82,7 @@ function world() {
     const sent: string[] = [];
     let answers = 0;
     let failing = false;
+    let declining = false;
     const port: NotePort = {
         exists: (p) => notes.has(p),
         read: (p) => Promise.resolve(notes.get(p) ?? ''),
@@ -101,12 +102,13 @@ function world() {
         record: store, notes: port, hash,
         pictures: () => Promise.resolve(ok(pictures)),
         read: (_p, kind): Promise<Result<string>> => {
+            if (declining) return Promise.resolve(err('scribe-declined'));
             if (failing) return Promise.resolve(err('scribe-unread'));
             sent.push(kind);
             return Promise.resolve(ok(`reading ${++answers}`));
         },
         style: 'blockquote', cover: false, now: () => 0,
-        text: { unread: 'Could not be read', newReading: 'New reading' },
+        text: { unread: 'Could not be read', declined: 'The service declined', newReading: 'New reading' },
     };
     const run = async (sourceId: string, ...files: ImportFile[]) => {
         const plan = await planSource(env, sourceId, files);
@@ -115,7 +117,7 @@ function world() {
         if (!report.ok) throw new Error(report.error);
         return { plan: plan.value, report: report.value, content: notes.get(report.value.notePath) ?? '' };
     };
-    return { notes, env, run, sent, record: () => structuredClone(record), setFailing: (v: boolean) => { failing = v; } };
+    return { notes, env, run, sent, record: () => structuredClone(record), setFailing: (v: boolean) => { failing = v; }, setDeclining: (v: boolean) => { declining = v; } };
 }
 
 const BOOK = 'book-B000000001';
@@ -419,5 +421,48 @@ describe('the last check before the bin', () => {
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
         }
+    });
+});
+
+describe('a picture the AI service declines', () => {
+    const items: Item[] = [{ head: 'Page 9 | Note', ink: true }];
+
+    it('is told apart from one that could not be read, and read again only when asked', async () => {
+        const w = world();
+        w.setDeclining(true);
+        const made = await w.run(BOOK, file(bookDoc(items), 'b.pdf', 1));
+        expect(made.report).toMatchObject({ unread: 0, declinedPictures: 1 });
+        expect(made.report.declined).toHaveLength(1);
+        expect(made.content).toContain('The service declined');
+        expect(made.content).toContain('![[');
+        w.setDeclining(false);
+        const plan = await planSource(w.env, BOOK, [file(bookDoc(items), 'b.pdf', 1)]);
+        if (!plan.ok) throw new Error(plan.error);
+        const again = await runSource(w.env, onlyBlocks(plan.value, new Set(made.report.declined), 1));
+        expect(again).toMatchObject({ ok: true, value: { updated: 1, declinedPictures: 0 } });
+        expect(w.notes.get(made.report.notePath)).toContain('reading 1');
+        expect(w.notes.get(made.report.notePath)).not.toContain('The service declined');
+    });
+
+    it('a second try that is declined says so in the note', async () => {
+        const w = world();
+        w.setFailing(true);
+        const made = await w.run(BOOK, file(bookDoc(items), 'b.pdf', 1));
+        w.setFailing(false);
+        w.setDeclining(true);
+        const again = await w.run(BOOK, file(bookDoc(items), 'b.pdf', 1));
+        expect(again.content).toContain('The service declined');
+        expect(again.content).not.toContain('Could not be read');
+        expect(made.report.unread).toBe(1);
+    });
+
+    it('is still unread when the record is lost', async () => {
+        const w = world();
+        w.setDeclining(true);
+        const made = await w.run(BOOK, file(bookDoc(items), 'b.pdf', 1));
+        const fresh = world();
+        fresh.notes.set(made.report.notePath, made.content);
+        const plan = await planSource(fresh.env, BOOK, [file(bookDoc(items), 'b.pdf', 1)]);
+        expect(plan.ok && plan.value.unread).toBe(1);
     });
 });

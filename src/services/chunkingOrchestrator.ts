@@ -28,6 +28,8 @@ export interface ChunkError {
     chunkIndex: number;
     error: string;
     failure?: AiFailure;
+    /** The AI service declined this part. */
+    declined?: boolean;
 }
 
 export interface ChunkingResult {
@@ -181,7 +183,7 @@ async function runSingleChunk(
         if (!response.success || !response.content) {
             return {
                 ok: false,
-                errors: [{ chunkIndex: 0, error: response.error || 'Empty response', failure: response.failure ?? (response.error ? undefined : 'no-answer') }],
+                errors: [{ chunkIndex: 0, ...(response.declined ? { declined: true } : {}), error: response.error || 'Empty response', failure: response.failure ?? (response.error ? undefined : 'no-answer') }],
             };
         }
         const parsed = parseMapOutput(response.content);
@@ -214,7 +216,7 @@ async function executeMapPhase(
         try {
             const response = await llmService.summarizeText(prompt, callOptions);
             if (!response.success || !response.content) {
-                errors.push({ chunkIndex: i, error: response.error || 'Empty response', failure: response.failure ?? (response.error ? undefined : 'no-answer') });
+                errors.push({ chunkIndex: i, ...(response.declined ? { declined: true } : {}), error: response.error || 'Empty response', failure: response.failure ?? (response.error ? undefined : 'no-answer') });
                 continuationContext = undefined;
             } else {
                 const parsed = parseMapOutput(response.content);
@@ -243,6 +245,7 @@ async function singleReduce(
     try {
         const response = await llmService.summarizeText(prompt, options.reduceOptions);
         const text = response.success ? response.content?.trim() : '';
+        if (response.declined) return { ...reduceFailed(response.failure, response.error), declined: true, error: response.error ?? '' };
         return text || reduceFailed(response.failure, response.error);
     } catch (e) {
         // Normalise thrown exceptions into a soft failure so the orchestrator
@@ -275,7 +278,9 @@ async function hierarchicalReduce(
     let current = partialSummaries;
     let depth = 0;
     while (current.length > HIERARCHICAL_CHUNK_THRESHOLD && depth < MAX_HIERARCHICAL_DEPTH) {
-        current = await reduceOneLayer(current, llmService, options);
+        const layer = await reduceOneLayer(current, llmService, options);
+        if (!Array.isArray(layer)) return layer;
+        current = layer;
         if (current.length === 0) return reduceFailed();
         depth++;
     }
@@ -291,7 +296,7 @@ async function reduceOneLayer(
     partialSummaries: string[],
     llmService: SummarizableLLMService,
     options: ChunkingOptions,
-): Promise<string[]> {
+): Promise<string[] | ChunkError> {
     const batches: string[][] = [];
     for (let i = 0; i < partialSummaries.length; i += HIERARCHICAL_CHUNK_THRESHOLD) {
         batches.push(partialSummaries.slice(i, i + HIERARCHICAL_CHUNK_THRESHOLD));
@@ -304,6 +309,8 @@ async function reduceOneLayer(
             continue;
         }
         const merged = await mergeBatch(batch, llmService, options);
+        // A declined merge is not sent again in the next layer.
+        if (!Array.isArray(merged)) return merged;
         for (const part of merged) out.push(part);
     }
     return out;
@@ -316,13 +323,14 @@ async function mergeBatch(
     batch: string[],
     llmService: SummarizableLLMService,
     options: ChunkingOptions,
-): Promise<string[]> {
+): Promise<string[] | ChunkError> {
     const intermediatePrompt = options.reducePromptBuilder(batch);
     try {
         const response = await llmService.summarizeText(intermediatePrompt, options.reduceOptions);
         if (response.success && response.content) {
             return [capString(response.content.trim(), MAP_OUTPUT_CHAR_CAP * 2)];
         }
+        if (response.declined) return { ...reduceFailed(response.failure, response.error), declined: true, error: response.error ?? '' };
         logger.warn('ChunkingOrchestrator', `Intermediate merge failed for batch of ${batch.length}; preserving inputs`, response.error);
         return batch;
     } catch (e) {

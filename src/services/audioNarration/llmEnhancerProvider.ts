@@ -15,6 +15,7 @@
  * (memory: feedback-always-use-latest-model-sentinels).
  */
 
+import { isDeclinedResponse } from '../adapters/declined';
 import { ownAddress } from '../adapters/ownAddress';
 import { parseClaudeModel } from '../adapters/modelCapabilities';
 import type { App, RequestUrlParam } from 'obsidian';
@@ -54,6 +55,7 @@ export type LlmEnhancerErrorCode =
     | `http-${number}`
     | 'malformed-response'
     | 'no-enhancement'
+    | 'declined'
     | 'aborted'
     | 'timeout'
     | `network-${string}`;
@@ -156,6 +158,7 @@ class GeminiEnhancementProvider implements LlmEnhancementProvider {
             }
             let data: GeminiResponse;
             try { data = JSON.parse(resp.text); } catch { return errOutcome('malformed-response', { retryable: false }); }
+            if (isDeclinedResponse(data)) return errOutcome('declined', { retryable: false });
             const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
             const parsed = parseEnhancerJson(text);
             if (!parsed) return errOutcome('no-enhancement', { retryable: false });
@@ -326,6 +329,7 @@ class HaikuEnhancementProvider implements LlmEnhancementProvider {
             }
             let data: AnthropicResponse;
             try { data = JSON.parse(resp.text); } catch { return errOutcome('malformed-response', { retryable: false }); }
+            if (isDeclinedResponse(data)) return errOutcome('declined', { retryable: false });
             const text = (data.content ?? []).filter(c => c.type === 'text').map(c => c.text ?? '').join('');
             const parsed = parseEnhancerJson(text);
             if (!parsed) return errOutcome('no-enhancement', { retryable: false });

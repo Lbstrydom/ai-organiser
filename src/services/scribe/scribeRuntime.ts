@@ -12,11 +12,11 @@ import { nodeDeps, type NodeDeps } from '../offload/fingerprint';
 import { listFolder, readBounded, type ListedFile } from '../localFolder/sourceFolder';
 import { deviceId } from '../operations/operationIndex';
 import { FIXED } from '../../core/fixedValues';
-import { createScribeAi, type ScribeAi } from './scribeAi';
+import { createScribeAi, type ReadAgain, type ScribeAi } from './scribeAi';
 import { moveToBin, removable, systemTrash, type FolderFile } from './scribeCleanup';
 import { MAX_SCRIBE_BYTES, type ScribePictures } from './scribeDocument';
 import { scribeActive } from './scribeGate';
-import { planSource, runSource, titleOf, type ImportEnv, type PlanEnv, type ImportFile, type ImportReport, type NotePort, type SourcePlan } from './scribeImport';
+import { onlyBlocks, planSource, runSource, titleOf, type ImportEnv, type PlanEnv, type ImportFile, type ImportReport, type NotePort, type SourcePlan } from './scribeImport';
 import { parseScribeDocument, type Parsed } from './scribeParse';
 import { openScribePdf, sha256Hex } from './scribePdf';
 import { baseName, identify, isImportable } from './scribePlan';
@@ -330,13 +330,13 @@ export class ScribeRuntime {
                 return ok(opened.value.pictures);
             },
             style: this.plugin.settings.kindleHighlightStyle, cover: this.plugin.settings.kindleIncludeCoverImage,
-            now: () => Date.now(), text: { unread: t.unreadPage, newReading: t.newReading },
+            now: () => Date.now(), text: { unread: t.unreadPage, declined: t.declinedPage, newReading: t.newReading },
         };
     }
 
     private planEnv(): PlanEnv {
         const t = this.plugin.t.scribe;
-        return { record: this.record, notes: this.notes, hash: hashText, text: { unread: t.unreadPage, newReading: t.newReading } };
+        return { record: this.record, notes: this.notes, hash: hashText, text: { unread: t.unreadPage, declined: t.declinedPage, newReading: t.newReading } };
     }
 
     /** The note's text, also after the person has moved it. */
@@ -354,15 +354,17 @@ export class ScribeRuntime {
         return source.kind === 'book' && !source.hasNote ? this.notes.others(source.sourceId.slice('book-'.length)) : Promise.resolve([]);
     }
 
-    /** Import one book or notebook. The person started this. */
-    async run(source: WaitingSource, signal?: AbortSignal, onProgress?: (done: number, total: number) => void, into?: string): Promise<Result<ImportReport>> {
+    /** Import one book or notebook. The person started this. `again`: only these blocks, with another AI. */
+    async run(source: WaitingSource, signal?: AbortSignal, onProgress?: (done: number, total: number) => void, into?: string, again?: ReadAgain): Promise<Result<ImportReport>> {
         if (this.ownership() === 'none' && this.watches()) await this.claim();
         const result = await this.exclusive(async (): Promise<Result<ImportReport>> => {
             const open = new Map<string, ScribePictures>();
             try {
                 const plan = await this.plan(source, into);
                 if (!plan.ok) return err(plan.error);
-                return await runSource(this.env((picture, kind, s) => this.ai.read(picture, kind, s), open), plan.value, signal, onProgress);
+                const read: ImportEnv['read'] = again?.ai.read ?? ((picture, kind, s) => this.ai.read(picture, kind, s));
+                const wanted = again ? onlyBlocks(plan.value, new Set(again.blocks), again.pictures) : plan.value;
+                return await runSource(this.env(read, open), wanted, signal, onProgress);
             } catch (e) {
                 logger.error('Scribe', 'The import failed', e);
                 return err('scribe-write-failed');
@@ -370,7 +372,7 @@ export class ScribeRuntime {
                 for (const pictures of open.values()) pictures.close();
             }
         });
-        if (result.ok && result.value.unread === 0) for (const file of source.files) this.chosen.delete(file.sha);
+        if (result.ok && result.value.unread === 0 && result.value.declined.length === 0 && !again?.unreadElsewhere) for (const file of source.files) this.chosen.delete(file.sha);
         await this.look();
         return result;
     }

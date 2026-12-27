@@ -1,6 +1,7 @@
 import { openaiUsesMaxCompletionTokens, openaiUsesReasoningParams } from './adapters/modelCapabilities';
 import { LLMResponse, LLMServiceConfig, ConnectionTestResult, ConnectionTestError, MultimodalLLMService, SummarizeOptions, SummarizeResult, StreamSummarizeResult, Fidelity, GenerateTagsOptions, LanguageCode, MultimodalOptions, MultimodalResult } from './types';
 import { isTruncatedResponse, TruncatedOutputError } from './adapters/truncation';
+import { DeclinedError, isDeclinedHttp, isDeclinedResponse } from './adapters/declined';
 import { getOptionCapabilities, type OptionName, type DropReason, type AdjustReason } from './llm/optionCapabilities';
 import { requestedModelName, withModelGuidance } from './modelNames/modelNotFound';
 import { AiRequestError, aiErrorText, aiFailureOf, connectionAnswer, failureIn, type AiFailure } from './aiFailure';
@@ -443,6 +444,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
      *  exponential-backoff path takes over. */
     private isNonRetriableError(error: unknown): boolean {
         if (error instanceof AzureRateLimitError) return true; // >TPM / queue-full never retried
+        if (error instanceof DeclinedError) return true; // asking again is not a way past the filter
         if (!(error instanceof Error)) return false;
         if (error.message.includes('Invalid API key')) return true;
         return /HTTP error 40[134]\b/.test(error.message);
@@ -467,6 +469,8 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
             // read the full text in the console (user report 2026-04-23:
             // "HTTP error 404" with nothing after the colon).
             logger.debug('LLM', `HTTP ${response.status} on ${this.adapter.getEndpoint()} — body: ${response.text?.slice(0, 500) || '(empty)'}`);
+
+            if (isDeclinedHttp(response.status, response.text)) throw new DeclinedError();
 
             if (this.isNonRetriableClientError(response.status)) {
                 this.tell('text', aiFailureOf(response.status, response.text));
@@ -556,6 +560,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
 
         if (response.status < 200 || response.status >= 300) {
             const responseText = response.text;
+            if (isDeclinedHttp(response.status, responseText)) throw new DeclinedError();
             try {
                 const errorJson = JSON.parse(responseText);
                 throw new Error(errorJson.error?.message || errorJson.message || `API error: ${response.status}`);
@@ -568,6 +573,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
         try {
             const data = JSON.parse(responseText);
             this.logResponseUsage(options?.label ?? 'tagging', data);
+            if (isDeclinedResponse(data)) throw new DeclinedError();
             // Try to get the completion content based on adapter or standard format
             const content = this.adapter.parseResponseContent(data);
             if (!content) {
@@ -606,7 +612,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
         } catch (error) {
             const failure = failureIn(error);
             if (!options?.modelOverride) this.tell('text', failure);
-            return { success: false, error: aiErrorText(error, failure), ...(failure ? { failure } : {}), ...(error instanceof TruncatedOutputError ? { truncated: true } : {}) };
+            return { success: false, error: aiErrorText(error, failure), ...(failure ? { failure } : {}), ...(error instanceof TruncatedOutputError ? { truncated: true } : {}), ...(error instanceof DeclinedError ? { declined: true } : {}) };
         }
     }
 
@@ -621,6 +627,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
         this.logResponseUsage(label, data);
         logger.debug('LLM', 'Summarize response keys:', data && typeof data === 'object' && !Array.isArray(data) ? Object.keys(data) : typeof data);
         logger.debug('LLM', 'Summarize response preview:', responseText.substring(0, 300));
+        if (isDeclinedResponse(data)) throw new DeclinedError();
         const content = this.adapter.parseResponseContent(data);
         logger.debug('LLM', 'Parsed content length:', content?.length ?? 0);
         logger.debug('LLM', 'Parsed content preview:', content?.substring(0, 300));
@@ -719,6 +726,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
             } catch {
                 errorMessage = `${errorMessage} - ${response.text.substring(0, 200)}`;
             }
+            if (isDeclinedHttp(response.status, response.text)) throw new DeclinedError();
             throw new AiRequestError(this.explainModelError(errorMessage, response.status, response.text, requestBody), aiFailureOf(response.status, response.text));
         }
 
@@ -1041,6 +1049,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
 
             if (response.status < 200 || response.status >= 300) {
                 const responseText = response.text;
+                if (isDeclinedHttp(response.status, responseText)) throw new DeclinedError();
                 failure = aiFailureOf(response.status, responseText);
                 tell(job, failure);
                 logger.error('LLM', `Multimodal API error ${response.status}:`, responseText?.substring(0, 500));
@@ -1063,6 +1072,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
             const data = JSON.parse(response.text);
             failure = 'no-answer';
             this.logResponseUsage('multimodal', data);
+            if (isDeclinedResponse(data)) throw new DeclinedError();
             const content = this.adapter.parseResponseContent(data);
             const sent: unknown = requestBody.max_tokens ?? requestBody.max_completion_tokens;
             const cutOff = isTruncatedResponse(data)
@@ -1080,6 +1090,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
             if (error instanceof AzureRateLimitError) failure = 'busy';
             logger.debug('LLM', 'The multimodal call failed:', errorMessage);
+            if (error instanceof DeclinedError) return { success: false, declined: true, error: aiErrorText(error) };
             const said = failureIn(error) ?? (failure === 'no-answer' ? undefined : failure);
             const timedOut = errorMessage === REQUEST_TIMEOUT_ERROR || errorMessage === 'Request timed out';
             return { success: false, error: aiErrorText(error, said), ...(timedOut ? { timedOut } : {}), ...kind() };
@@ -1151,6 +1162,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
             return message;
         }
         const text = await response.text().catch(() => '');
+        if (isDeclinedHttp(response.status, text)) return aiErrorText(new DeclinedError());
         if (tell) this.tell('text', aiFailureOf(response.status, text));
         return this.explainModelError(message, response.status, text, body);
     }
@@ -1225,7 +1237,8 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
             if (!response.ok) {
                 const said = await this.streamHttpError(response, body, !options?.modelOverride);
                 // A missing model is already explained; only a bare status needs words.
-                return { success: false, error: /^HTTP \d{3}$/.test(said) ? aiErrorText(said) : said, fidelity: fidelity() };
+                const declined = said === aiErrorText(new DeclinedError());
+                return { success: false, error: /^HTTP \d{3}$/.test(said) ? aiErrorText(said) : said, ...(declined ? { declined } : {}), fidelity: fidelity() };
             }
 
             const streamed = await consumeSseResponse({

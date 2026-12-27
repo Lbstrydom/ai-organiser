@@ -1,4 +1,5 @@
 import { Notice } from 'obsidian';
+import { DeclinedError } from './adapters/declined';
 import type AIOrganiserPlugin from '../main';
 import { logger } from '../utils/logger';
 import { getLanguageNameForPrompt } from './languages';
@@ -706,6 +707,8 @@ export class MinutesService {
         });
         if (!read.ok) {
             if (read.error === 'cancelled') throw this.cancelled();
+            // The same words are not sent again in parts.
+            if (read.error === 'declined') throw new DeclinedError();
             logger.warn('Minutes', `The meeting was not read in one call (${read.error}); it is read in parts as before`);
             return null;
         }
@@ -1418,6 +1421,7 @@ export class MinutesService {
         const response = await this.send(prompt, this.bounded(options));
         logger.debug('Minutes', `LLM response — ${Date.now() - startTime}ms, content: ${response.content?.length ?? 0} chars, success: ${response.success}`);
         if (!response.success || !response.content) {
+            if (response.declined) throw new DeclinedError(response.error);
             throw new Error(response.error || 'Failed to generate minutes');
         }
         return this.retryIfTruncated(response.content, prompt, options);
@@ -1447,6 +1451,8 @@ export class MinutesService {
 
             logger.debug('Minutes', `Truncation retry ${attempt} — ${Date.now() - startTime}ms, maxTokens: ${currentBudget}, success: ${retry.success}, content: ${retry.content?.length ?? 0} chars`);
 
+            // Cut-off minutes are not kept as complete when the longer request is declined.
+            if (retry.declined) throw new DeclinedError(retry.error);
             if (retry.success && retry.content) {
                 bestContent = retry.content;
                 // If this attempt produced complete JSON, stop retrying

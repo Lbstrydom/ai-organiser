@@ -9,9 +9,14 @@
  *  - a caller abort or unload throws an `AbortError` (the facade never falls back on it);
  *  - a failure BEFORE any content throws, so the facade may fall back to non-stream;
  *  - a failure AFTER content returns `{ success: false, partial: true }` with this attempt's fidelity;
+ *  - a stream the service declined is `{ success: false, declined: true }`, `partial` when text had already arrived;
  *  - a stream that ends with no content is `{ success: false, code: 'STREAM_EMPTY' }`.
  */
 import { logger } from '../../utils/logger';
+import { DeclinedError, isDeclinedSseLine } from '../adapters/declined';
+import { aiErrorText } from '../aiFailure';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
+import { getTranslations } from '../../i18n';
 import { StreamProviderError } from '../adapters/anthropicStream';
 import type { Fidelity, StreamSummarizeResult } from '../types';
 import type { StreamLifecycle } from './streamLifecycle';
@@ -39,11 +44,13 @@ export async function consumeSseResponse(opts: ConsumeSseOptions): Promise<Strea
     let buffer = '';
     let fullContent = '';
     let reportedModel: string | undefined;
+    let declined = false;
     const fidelity = (): Fidelity => opts.fidelity(reportedModel);
 
     const handleLine = (line: string): void => {
         const model = parseStreamReportedModel(line);
         if (model) reportedModel = model;
+        declined ||= isDeclinedSseLine(line);
         const chunk = parseChunk(line);
         if (chunk) {
             fullContent += chunk;
@@ -54,6 +61,8 @@ export async function consumeSseResponse(opts: ConsumeSseOptions): Promise<Strea
     try {
         // A provider `error` event inside a 200 stream is a FAILED call: report it with the
         // provider's message instead of returning the text received so far as a success.
+        const declinedResult = (): StreamSummarizeResult => ({ success: false, declined: true, error: fullContent ? formatGuidance(describeError(getTranslations(), 'ai-declined-partway')) : aiErrorText(new DeclinedError()), fidelity: fidelity(), ...(fullContent ? { partial: true } : {}) });
+
         try {
             while (true) {
                 const { done, value } = await reader.read();
@@ -67,6 +76,8 @@ export async function consumeSseResponse(opts: ConsumeSseOptions): Promise<Strea
             // Process any remaining buffer
             if (buffer.trim()) handleLine(buffer);
         } catch (e) {
+            // A decline already seen stands, whatever broke the stream afterwards.
+            if (declined && !lifecycle.signal.aborted) return declinedResult();
             if (e instanceof StreamProviderError) {
                 cancelReader();
                 logger.warn('LLM', e.message);
@@ -82,6 +93,8 @@ export async function consumeSseResponse(opts: ConsumeSseOptions): Promise<Strea
 
         // The reader was cancelled by an abort: not a clean end of stream.
         if (lifecycle.signal.aborted) throw lifecycle.classify(new DOMException('Aborted', 'AbortError'));
+
+        if (declined) return declinedResult();
 
         if (!fullContent) {
             return { success: false, error: 'The model returned an empty stream', code: 'STREAM_EMPTY', fidelity: fidelity() };

@@ -8,6 +8,7 @@ import { plural } from '../../utils/plural';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import type { ImportReport } from '../../services/scribe/scribeImport';
 import type { WaitingSource } from '../../services/scribe/scribeRuntime';
+import type { ReadAgain } from '../../services/scribe/scribeAi';
 
 /** The older copies and the question whether to move them. Draws nothing when there are none. */
 export function drawTidy(el: HTMLElement, plugin: AIOrganiserPlugin, redraw: (note: string) => void): void {
@@ -141,7 +142,7 @@ export class ScribeImportModal extends Modal {
         ].filter(Boolean).join(', ');
     }
 
-    private async run(source: WaitingSource): Promise<void> {
+    private async run(source: WaitingSource, again?: ReadAgain): Promise<void> {
         const t = this.plugin.t.scribe;
         const el = this.contentEl;
         el.empty();
@@ -151,13 +152,17 @@ export class ScribeImportModal extends Modal {
         new ButtonComponent(el.createDiv({ cls: 'ai-organiser-kindle-actions' })).setButtonText(t.cancel).onClick(() => this.abort?.abort());
         const result = await this.plugin.scribe?.run(source, this.abort.signal, (done, total) => {
             status.setText(t.reading.replace('{done}', String(done)).replace('{total}', String(total)));
-        }, this.into);
+        }, this.into, again);
         this.abort = null;
         if (this.closed || !result) return;
         if (!result.ok) { this.drawProblem(source, result.error); return; }
         let note = '';
         if (this.plugin.settings.kindleScribeAutoTidy && (this.plugin.scribe?.current().tidy.length ?? 0) > 0) note = await tidyNow(this.plugin, this.plugin.scribe?.current().tidy.map((f) => f.sha) ?? []);
-        this.drawDone(note, result.value);
+        // Offered once, by name: the click is what sends anything to the second AI.
+        const other = !again && result.value.declined.length > 0 ? await this.plugin.scribe?.ai.other() : null;
+        if (this.closed) return;
+        const offer = other ? { source, again: { ai: other, blocks: result.value.declined, pictures: result.value.declinedPictures, unreadElsewhere: result.value.unread > 0 } } : undefined;
+        this.drawDone(note, result.value, offer);
     }
 
     private drawProblem(source: WaitingSource, code: string): void {
@@ -169,13 +174,20 @@ export class ScribeImportModal extends Modal {
             .onClick(() => { void this.start(); });
     }
 
-    private drawDone(message: string, report?: ImportReport): void {
+    private drawDone(message: string, report?: ImportReport, offer?: { source: WaitingSource; again: ReadAgain }): void {
         const t = this.plugin.t.scribe;
         const el = this.contentEl;
         el.empty();
         if (report) {
-            el.createEl('p', { text: plural(report.created ? t.doneNew : t.donePages, report.added + (report.created ? 0 : report.updated)) });
+            // A second try that was declined again added nothing: only the declined line is said.
+            const made = report.added + (report.created ? 0 : report.updated);
+            if (made > 0 || report.declinedPictures === 0) el.createEl('p', { text: plural(report.created ? t.doneNew : t.donePages, made) });
             if (report.unread > 0) el.createEl('p', { text: plural(t.doneUnread, report.unread) });
+            if (report.declinedPictures > 0) {
+                el.createEl('p', { text: plural(t.doneDeclined, report.declinedPictures) });
+                if (!offer) el.createEl('p', { text: t.readLater, cls: 'setting-item-description' });
+            }
+            if (offer) this.drawOther(offer);
             if (report.incomplete) el.createEl('p', { text: t.incomplete, cls: 'setting-item-description' });
             new ButtonComponent(el.createDiv({ cls: 'ai-organiser-kindle-actions' })).setButtonText(t.openNote).setCta().onClick(() => {
                 const file = this.app.vault.getAbstractFileByPath(report.notePath);
@@ -184,7 +196,21 @@ export class ScribeImportModal extends Modal {
             });
         }
         if (message) el.createEl('p', { text: message });
-        drawTidy(el, this.plugin, (note) => this.drawDone(note, report));
+        drawTidy(el, this.plugin, (note) => this.drawDone(note, report, offer));
+    }
+
+    private drawOther({ source, again }: { source: WaitingSource; again: ReadAgain }): void {
+        const label = plural(this.plugin.t.scribe.readWith, again.pictures).replace('{name}', again.ai.name);
+        const button = new ButtonComponent(this.contentEl.createDiv({ cls: 'ai-organiser-kindle-actions' })).setButtonText(label);
+        button.onClick(() => {
+            button.setDisabled(true);
+            void again.ai.consent().then((yes) => {
+                if (this.closed) return undefined;
+                if (yes) return this.run(source, again);
+                button.setDisabled(false);
+                return undefined;
+            });
+        });
     }
 }
 

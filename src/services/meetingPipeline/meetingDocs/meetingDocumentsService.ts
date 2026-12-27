@@ -587,7 +587,7 @@ export class MeetingDocumentsService {
         const answer = request.parts ? await this.d.askPictures(request.parts, request.maxTokens) : await this.d.askText(request.prompt ?? '', request.maxTokens, signal);
         if (this.run !== run || signal.aborted) return err('meeting-docs-cancelled');
         if (answer.truncated) return err(CUT_OFF);
-        return answer.success ? ok(answer.content ?? '') : err('meeting-tasks-failed');
+        return answer.success ? ok(answer.content ?? '') : err(answer.declined ? 'ai-declined' : 'meeting-tasks-failed');
     }
 
     /**
@@ -671,7 +671,7 @@ export class MeetingDocumentsService {
                     if (signal.aborted) return err('meeting-docs-cancelled');
                     const answer = await this.d.askPictures(pictureRequest(prepared, file.own ? 'page' : file.picked.vaultPath !== undefined && writtenOn(file.picked.vaultPath) ? 'written' : undefined), maxTokens);
                     if (this.live(handle) !== run || signal.aborted) return err('meeting-docs-cancelled');
-                    if (!answer.success && !answer.truncated) return err('meeting-docs-pictures-failed');
+                    if (!answer.success && !answer.truncated) return err(answer.declined ? 'ai-declined' : 'meeting-docs-pictures-failed');
                     const parsed = parsePictureAnswer(answer.content ?? '', prepared.map((p) => p.id), answer.truncated === true,
                         file.doc.kind === 'image');
                     if (!parsed.ok) return err('meeting-docs-pictures-failed');
@@ -720,7 +720,7 @@ export class MeetingDocumentsService {
                 const answer = await this.d.askText(linkPrompt(request, file.doc, file.texts), request.parts ? Math.min(ROW_LINK_ANSWER_TOKENS, this.d.outputLimit()) : LINK_ANSWER_TOKENS, signal);
                 if (this.live(handle) !== run || signal.aborted) return err('meeting-docs-cancelled');
                 // A cut-off list of links may look valid and still be missing some.
-                if (!answer.success || answer.truncated) return err('meeting-docs-find-failed');
+                if (!answer.success || answer.truncated) return err(answer.declined ? 'ai-declined' : 'meeting-docs-find-failed');
                 const links = parseLinkAnswer(answer.content ?? '', request, file.doc, file.texts);
                 if (!links.ok) return links;
                 run.answers.set(i, links.value);
@@ -738,7 +738,7 @@ export class MeetingDocumentsService {
                 onProgress({ done: run.pictureBatches.length + run.answers.size + run.agendas.size, total: run.handle.preview.requests });
                 const answer = await this.d.askText(agendaPrompt(run.passages, agendaDoc), Math.min(AGENDA_ANSWER_TOKENS, this.d.outputLimit()), signal);
                 if (this.live(handle) !== run || signal.aborted) return err('meeting-docs-cancelled');
-                if (!answer.success || answer.truncated) return err('meeting-docs-find-failed');
+                if (!answer.success || answer.truncated) return err(answer.declined ? 'ai-declined' : 'meeting-docs-find-failed');
                 const parsed = parseAgendaAnswer(answer.content ?? '', run.passages, agendaDoc);
                 if (!parsed.ok) return parsed;
                 run.agendas.set(i, parsed.value);
