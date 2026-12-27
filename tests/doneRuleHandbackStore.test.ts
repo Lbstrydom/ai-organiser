@@ -33,6 +33,13 @@ describe('hand-back choices', () => {
         expect(plugin.settings.aiHandbacks.b.items.x.state).toBe('declined');
     });
 
+    it('a refused choice saves nothing', async () => {
+        const save = vi.fn(async () => {});
+        const plugin = pluginWith([rec('a', { x: { ...open, replaced: true } })], save);
+        expect((await dismissOpenItems(plugin, 'a')).ok).toBe(false);
+        expect(save).not.toHaveBeenCalled();
+    });
+
     it('an old window can neither bring back nor dismiss a version that was replaced', async () => {
         const plugin = pluginWith([rec('a', { x: { ...open, state: 'declined', replaced: true }, y: { ...open, replaced: true } })]);
         expect(await undoDismiss(plugin, 'a', 'x')).toEqual({ ok: false, error: 'handback-replaced' });

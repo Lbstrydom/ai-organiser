@@ -115,13 +115,13 @@ export function recoverApplying(record: HandbackRecord): HandbackRecord {
     return { ...record, items };
 }
 
-/** Keep the newest records; finished ones go first. */
-export function prune(records: Record<string, HandbackRecord>): Record<string, HandbackRecord> {
+/** Keep the newest records; finished ones go first. `keep`: the record being written, which is never dropped by its own write. */
+export function prune(records: Record<string, HandbackRecord>, keep?: string): Record<string, HandbackRecord> {
     const all = Object.values(records);
     if (all.length <= MAX_HANDBACK_RECORDS) return records;
     // Never dropped while unresolved: an interrupted (applying) or failed item still needs its receipt checked. A hand-back that is
     // only pending or finished can go: its items are frozen again, from the file, the next time it is opened.
-    const open = (r: HandbackRecord): boolean => Object.values(r.items).some((i) => i.state === 'applying' || i.state === 'failed');
+    const open = (r: HandbackRecord): boolean => r.id === keep || Object.values(r.items).some((i) => i.state === 'applying' || i.state === 'failed');
     // Next to go last: a record holding "Nothing to track here", which a re-read of the note would otherwise ask about again.
     const left = (r: HandbackRecord): boolean => Object.values(r.items).some((i) => i.state === 'declined');
     const sorted = [...all].sort((a, b) => Number(open(b)) - Number(open(a)) || Number(left(b)) - Number(left(a)) || b.createdAt.localeCompare(a.createdAt));

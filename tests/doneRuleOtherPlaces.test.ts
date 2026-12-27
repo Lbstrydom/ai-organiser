@@ -46,6 +46,12 @@ describe('hand-backs: to review or done', () => {
         expect(prune(many).r0).toBeDefined();
     });
 
+    it('a write never drops the record it is writing', () => {
+        const many = Object.fromEntries([...Array.from({ length: MAX_HANDBACK_RECORDS }, (_, i) => rec(`r${i}`, `${i}.md`, { x: ['declined'] })), rec('new', 'n.md', { x: ['pending'] })].map((r) => [r.id, r]));
+        expect(prune(many, 'new').new).toBeDefined();
+        expect(Object.keys(prune(many, 'new'))).toHaveLength(MAX_HANDBACK_RECORDS);
+    });
+
     it('"Nothing to track here" leaves out what waits and touches nothing applied, being applied or a file', () => {
         const out = dismissOpen(rec('r', 'a.md', { p: ['pending'], f: ['failed'], a: ['applied'], g: ['applying'], d: ['pending', 'deliverables'] }));
         expect(Object.fromEntries(Object.entries(out.items).map(([k, v]) => [k, v.state]))).toEqual({ p: 'declined', f: 'declined', a: 'applied', g: 'applying', d: 'pending' });
