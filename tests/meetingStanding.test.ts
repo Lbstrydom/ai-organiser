@@ -55,7 +55,7 @@ describe('to review or done', () => {
 
     it('a note that never had an action stays open to a remake after it is marked reviewed', () => {
         const empty = (status: string): string => `---\naio-actions: ${status}\n---\n${note(['No actions.'])}`;
-        for (const status of ['pending', 'reviewed']) expect(untouchedActions(empty(status), ['Owen'], new Set(), [])).not.toBeNull();
+        for (const status of ['pending', 'reviewed', '"reviewed"']) expect(untouchedActions(empty(status), ['Owen'], new Set(), [])).not.toBeNull();
         // An information note has no section at all, and may have no record of what was written
         const info = (status: string): string => `---\naio-layout: info\naio-actions: ${status}\n---\n# Talk\n\n## Topics\n\nText.\n`;
         for (const status of ['pending', 'reviewed']) expect(untouchedActions(info(status), ['Owen'], new Set(), null)).toBe('');
