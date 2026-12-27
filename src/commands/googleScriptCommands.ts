@@ -21,10 +21,18 @@ import { allLists } from '../services/inboxSweep/tasksRouting';
 import { selectTasksScript } from '../services/inboxSweep/tasksScriptSelect';
 import { ensureTasksSecret } from '../services/inboxSweep/tasksConnection';
 import { logger } from '../utils/logger';
+import { buildScriptManifest } from '../services/googleScript/manifest';
+import { PermissionFileModal } from '../ui/modals/PermissionFileModal';
 
 function inventoryPart(plugin: AIOrganiserPlugin): Pick<CombinedScriptConfig, 'inventory'> {
     const roots = isFeatureEnabled(plugin.settings, 'cloud-inventory') ? approvedRoots(plugin.settings.cloudInventoryPairs) : [];
     return roots.length > 0 ? { inventory: { rootFolderIds: roots } } : {};
+}
+
+/** A script with the Drive list needs its permissions file too, or Google asks for full control of Drive. */
+function offerPermissionFile(plugin: AIOrganiserPlugin, script: string, inventory: Pick<CombinedScriptConfig, 'inventory'>): void {
+    if (!inventory.inventory) return;
+    new PermissionFileModal(plugin.app, plugin.t, { script, manifest: buildScriptManifest({ tasks: true, drive: true }) }).open();
 }
 
 /** Copy the automatic-lists script (Tasks module v3). The same text for every user apart from the secret; the same secret is kept, so the link and receipts survive a paste-over. */
@@ -32,8 +40,11 @@ export async function copyAutomaticScript(plugin: AIOrganiserPlugin, notice: str
     try {
         const stored = await ensureTasksSecret(plugin);
         if (!stored.ok) { new Notice(formatGuidance(describeError(plugin.t, stored.error)), 10000); return; }
-        await navigator.clipboard.writeText(buildCombinedScript({ secret: stored.value.secret, tasks: { automatic: true }, ...inventoryPart(plugin) }));
+        const inventory = inventoryPart(plugin);
+        const script = buildCombinedScript({ secret: stored.value.secret, tasks: { automatic: true }, ...inventory });
+        await navigator.clipboard.writeText(script);
         new Notice(notice, 12000);
+        offerPermissionFile(plugin, script, inventory);
     } catch (e) {
         logger.error('GoogleScript', 'Could not copy the automatic lists script', e);
         new Notice(formatGuidance(describeError(plugin.t, 'unknown')), 9000);
@@ -65,6 +76,7 @@ export async function copyCombinedScript(plugin: AIOrganiserPlugin, mainListId?:
         const copied = redeploy ? t.copiedRedeploy : inventory.inventory ? t.copiedBoth : t.copiedTasks;
         // A script with no list deploys fine and creates nothing, which is easy to mistake for a failed deploy.
         new Notice(main ? copied : `${t.noListYet} ${copied}`, 12000);
+        offerPermissionFile(plugin, script, inventory);
     } catch (e) {
         logger.error('GoogleScript', 'Could not copy the combined script', e);
         new Notice(formatGuidance(describeError(plugin.t, 'unknown')), 9000);

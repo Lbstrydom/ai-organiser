@@ -92,3 +92,19 @@ export function keepTabInside(modalEl: HTMLElement): void {
         all[e.shiftKey ? last : 0].focus();
     });
 }
+
+/**
+ * A click beside a window that holds filled-in fields must not close it; Escape, the close button and Cancel still do.
+ * Capture on the container runs before Obsidian's own handler on the dimmed background.
+ */
+export function keepOpenOnOutsideClick(modal: { containerEl?: HTMLElement }): void {
+    const container = modal.containerEl;
+    if (!container) return;
+    container.addEventListener('click', (e) => {
+        const target = e.target as HTMLElement | null;
+        if (target === container || target?.classList.contains('modal-bg')) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+        }
+    }, true);
+}
