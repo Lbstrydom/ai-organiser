@@ -27,7 +27,9 @@ export function drawTidy(el: HTMLElement, plugin: AIOrganiserPlugin, redraw: (no
     const kept = plugin.scribe?.current().kept ?? [];
     for (const [why, text] of [['changed', t.keptChanged], ['unread', t.keptUnread], ['incomplete', t.keptIncomplete]] as const) {
         const n = kept.filter((k) => k.why === why).length;
-        if (n > 0) el.createEl('p', { text: plural(text, n), cls: 'setting-item-description' });
+        if (n === 0) continue;
+        const names = kept.filter((k) => k.why === why).map((k) => k.name).join(', ');
+        el.createEl('p', { text: `${plural(text, n)} ${names}`, cls: 'setting-item-description' });
     }
     if (files.length === 0) return;
     el.createEl('p', { text: plural(t.tidyQuestion, files.length) });
@@ -159,7 +161,8 @@ export class ScribeImportModal extends Modal {
     private stoppedText(source: WaitingSource): string {
         const now = this.plugin.scribe?.current().sources.find((s) => s.sourceId === source.sourceId);
         if (!now) return formatGuidance(describeError(this.plugin.t, 'scribe-cancelled'));
-        return this.plugin.t.scribe.stopped.replace('{read}', this.count(now, now.alreadyRead)).replace('{left}', this.count(now, now.pictures));
+        const t = this.plugin.t.scribe;
+        return (this.closed ? t.stopped : t.stoppedHere).replace('{read}', this.count(now, now.alreadyRead)).replace('{left}', this.count(now, now.pictures));
     }
 
     private summary(source: WaitingSource): string {
@@ -177,9 +180,11 @@ export class ScribeImportModal extends Modal {
         el.createEl('h4', { text: source.title });
         const status = el.createEl('p', { text: t.working });
         this.abort = new AbortController();
-        new ButtonComponent(el.createDiv({ cls: 'ai-organiser-kindle-actions' })).setButtonText(t.cancel).onClick(() => this.abort?.abort());
+        const stop = new ButtonComponent(el.createDiv({ cls: 'ai-organiser-kindle-actions' })).setButtonText(t.cancel);
+        // The picture being read is allowed to finish, which takes a moment: the click is answered at once.
+        stop.onClick(() => { this.abort?.abort(); stop.setDisabled(true); status.setText(t.stopping); });
         const result = await this.plugin.scribe?.run(source, this.abort.signal, (done, total) => {
-            status.setText(t.reading.replace('{done}', String(done)).replace('{total}', String(total)));
+            if (!this.abort?.signal.aborted) status.setText(t.reading.replace('{done}', String(done)).replace('{total}', String(total)));
         }, this.into, again);
         this.abort = null;
         if (!result) return;

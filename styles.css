@@ -11157,3 +11157,10 @@ button.ai-organiser-choice-row[hidden] {
     overflow: hidden;
     text-overflow: ellipsis;
 }
+
+/* A found folder's button holds a full path: it wraps instead of running out of the window. */
+button.ai-organiser-scribe-found {
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}

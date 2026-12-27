@@ -5443,6 +5443,8 @@ export const en: Translations = {
         countPages: "{count} page[s]",
         countPictures: "{count} picture[s]",
         stopped: "Stopped. {read} read and kept, {left} left to read. Continue from What's waiting for me. Nothing is sent twice.",
+        stoppedHere: "Stopped. {read} read and kept, {left} left to read. Nothing is sent twice.",
+        stopping: "Stopping after this picture…",
         alreadyRead: "Already read and kept: {read}. Not sent again.",
         continueImport: "Continue",
         looking: "Looking at the folder…",

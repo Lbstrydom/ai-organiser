@@ -60,7 +60,7 @@ function drawFolder(host: ScribeViewHost, el: HTMLElement, redraw: () => void): 
             const line = found.createDiv({ cls: 'ai-organiser-scribe-folder' });
             line.createSpan({ text: t.foundFolder.replace('{path}', folder) });
             // Never two buttons with the same name: with several finds each names its folder.
-            new ButtonComponent(line).setButtonText(folders.length === 1 ? t.useFound : t.useFoundPath.replace('{path}', folder)).setCta().onClick(() => use(folder));
+            new ButtonComponent(line).setButtonText(folders.length === 1 ? t.useFound : t.useFoundPath.replace('{path}', folder)).setCta().setClass('ai-organiser-scribe-found').onClick(() => use(folder));
         }
     });
 }

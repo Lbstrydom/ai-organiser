@@ -4618,6 +4618,8 @@ export interface Translations {
         countPages: string;
         countPictures: string;
         stopped: string;
+        stoppedHere: string;
+        stopping: string;
         alreadyRead: string;
         continueImport: string;
         doneNewPages: string;
