@@ -5454,7 +5454,7 @@ export const en: Translations = {
         inboxFind: "Find tasks in {count} note[s]",
         inboxEmpty: "Your inbox is empty.",
         groups: { recordings: "New recordings", meetings: "Meetings", kindle: "From your Kindle", captures: "Captures to review", handbacks: "AI hand-backs", held: "Held tasks", filing: "Notes to file", backToday: "Back today" },
-        actions: { review: "Review", retry: "Retry", open: "Open note", name: "Name", nameTip: "Name the speakers", reviewActions: "Review", reviewActionsTip: "Review the actions", remove: "Remove", choose: "Choose", setup: "Set up", file: "File", later: "Later", done: "Done", join: "Add to the meeting", notMeeting: "Not for this meeting", late: "Look", import: "Import" },
+        actions: { review: "Review", retry: "Retry", open: "Open note", name: "Name", nameTip: "Name the speakers", reviewActions: "Review", reviewActionsTip: "Review the actions", remove: "Remove", openTranscript: "Open transcript", choose: "Choose", setup: "Set up", file: "File", later: "Later", done: "Done", join: "Add to the meeting", notMeeting: "Not for this meeting", late: "Look", import: "Import" },
     },
     scribe: {
         question: "Which Kindle do you have?",

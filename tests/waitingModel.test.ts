@@ -175,7 +175,7 @@ describe('meetings without names, and filing', () => {
 
     it('offers no naming when the note is gone, only the transcript and taking it off, and does not count it', () => {
         const [row] = meetingItems({ notes: [], names: [], missing: [missing(2, { notePath: null, transcriptPath: 'T/t.md' })], text });
-        expect(row).toMatchObject({ actions: ['open', 'remove'], path: 'T/t.md', uncounted: true });
+        expect(row).toMatchObject({ actions: ['openTranscript', 'remove'], path: 'T/t.md', uncounted: true });
         expect(row.detail).toContain(en.process.meetingNoNote);
     });
 
