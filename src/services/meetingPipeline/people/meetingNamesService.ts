@@ -148,6 +148,7 @@ export interface MissingRow { meetingId: MeetingId; title: string; recorded: str
 /** Said on the workspace when the list of meetings with missing names changed */
 export const NAMES_MISSING_EVENT = 'ai-organiser:names-missing';
 const MAX_TRANSCRIPT_BYTES = 2 * 1024 * 1024;
+const LOOK_SETTLE_MS = 1000;
 
 const SKIP_GROUP = 25;
 const NOTICE_MS = 10_000;
@@ -176,6 +177,7 @@ export class MeetingNamesService {
     private readonly transcriptLines = new Map<string, { sig: string; lines: TranscriptLine[] }>();
     private looking: Promise<void> | null = null;
     private lookAgain = false;
+    private lookTimer: number | null = null;
     private orderCache: { c: CombinedPeople; index: VaultIndex; key: string; ids: PersonId[] } | null = null;
     private syncing: Promise<void> | null = null;
     private again = false;
@@ -223,6 +225,8 @@ export class MeetingNamesService {
         this.store.stop();
         if (this.noticeTimer !== null) window.clearTimeout(this.noticeTimer);
         this.noticeTimer = null;
+        if (this.lookTimer !== null) window.clearTimeout(this.lookTimer);
+        this.lookTimer = null;
     }
 
     private watchNotes(): void {
@@ -248,7 +252,9 @@ export class MeetingNamesService {
         this.index = null;
         this.rowCache = null;
         this.d.emit();
-        void this.lookForMissing();
+        // One look after a burst of changes, not one for each
+        if (this.lookTimer !== null) window.clearTimeout(this.lookTimer);
+        this.lookTimer = window.setTimeout(() => { this.lookTimer = null; void this.lookForMissing(); }, LOOK_SETTLE_MS);
     }
 
     /** The journal changed: the rows are worked out again when somebody asks. */

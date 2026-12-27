@@ -89,6 +89,13 @@ describe('the rule, pure', () => {
         ...(none as object),
         live: new Map([[idOf(1), [{ id: 'a', kind, speakersSha256: 'x', present: [], labels: [{ label: 'Speaker 1', name: 'Anna' }] }]]]),
     }) as never;
+    it('reports nothing while an answer cannot be read, and everything while two answers differ', () => {
+        const unreadable = { ...(none as object), waiting: new Map([[idOf(1), { known: ['gone'] }]]) } as never;
+        expect(speakersStillMissing(unreadable, idOf(1), TWO_SPEAKERS, 'x')).toEqual([]);
+        const answer = (id: string, name: string): object => ({ id, kind: 'named', speakersSha256: 'x', present: [], labels: [{ label: 'Speaker 1', name }] });
+        const two = { ...(none as object), live: new Map([[idOf(1), [answer('a', 'Anna'), answer('b', 'Carl')]]]) } as never;
+        expect(speakersStillMissing(two, idOf(1), TWO_SPEAKERS, 'x')).toEqual(['Speaker 1', 'Speaker 2']);
+    });
     it('takes Confirm and Skip as the answer, and suggestions only for those they name', () => {
         expect(speakersStillMissing(answered('named'), idOf(1), TWO_SPEAKERS, 'x')).toEqual([]);
         expect(speakersStillMissing(answered('labels'), idOf(1), TWO_SPEAKERS, 'x')).toEqual([]);
