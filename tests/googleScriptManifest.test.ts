@@ -13,7 +13,9 @@ const SERVICE_FREE = new Set<string>(ALLOWED_SCRIPT_CALLS.free);
 /** Every Google call in a script, comments and strings left out. Configuration blocks are ALL_CAPS and skipped. */
 function googleCalls(script: string): string[] {
 	const code = script.replace(/\/\/[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\/(?:[^/\\\n]|\\.)+\/[a-z]*/g, ' ');
-	return [...code.matchAll(/(?<![.\w])([A-Z][a-z][A-Za-z]*)\b((?:\.[A-Za-z_]+)*)(\[)?/g)]
+	// JavaScript allows space around '.' and before '['; closed up first, so it cannot hide an access.
+	const tight = code.replace(/\s*\.\s*/g, '.').replace(/\b(Drive|Tasks)\s+\[/g, '$1[');
+	return [...tight.matchAll(/(?<![.\w])([A-Z][a-z][A-Za-z]*)\b((?:\.[A-Za-z_]+)*)(\[)?/g)]
 		.filter((m) => !LANGUAGE.has(m[1]) && (m[2] !== '' || m[3] === '['))
 		.map((m) => (SERVICE_FREE.has(m[1]) ? m[1] : `${m[1]}${m[2]}${m[3] ?? ''}`));
 }
@@ -53,7 +55,7 @@ describe('buildScriptManifest', () => {
 	}
 
 	it('the check sees a Drive write and other services', () => {
-		const calls = googleCalls('var u = "https://x"; Drive.Files.update({}, id);\nBigQuery.Jobs.query(q);\nDrive["Files"].remove(id);');
-		expect(calls).toEqual(['Drive.Files.update', 'BigQuery.Jobs.query', 'Drive[']);
+		const calls = googleCalls('var u = "https://x"; Drive.Files.update({}, id);\nBigQuery.Jobs.query(q);\nDrive ["Files"].remove(id);\nDrive .Files . remove(id);');
+		expect(calls).toEqual(['Drive.Files.update', 'BigQuery.Jobs.query', 'Drive[', 'Drive.Files.remove']);
 	});
 });
