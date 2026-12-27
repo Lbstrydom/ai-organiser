@@ -345,6 +345,9 @@ export async function fetchArticle(url: string): Promise<WebFetchResult> {
         if (result.success) return result;
     }
 
+    // The server said it is a PDF: a text rendering of it from another service is not the document
+    if (result.isPdfUrl) return result;
+
     // Attempt 3: Jina Reader fallback (handles JS rendering, anti-bot)
     try {
         logger.debug('Research', 'Trying Jina Reader fallback:', validUrl);

@@ -199,6 +199,8 @@ export interface MultimodalOptions {
     timeoutMs?: number;
     /** A test of the job: one try, the kind of a failure in the result, and whoever tests decides what the answer is worth. */
     test?: boolean;
+    /** Cancel: the call ends at once. A request already sent cannot be taken back. */
+    signal?: AbortSignal;
 }
 
 /** The result of a multimodal request. */
@@ -216,6 +218,8 @@ export interface MultimodalResult {
     failure?: AiFailure;
     /** The request ran out of time. Callers decide on this, never on the words of `error`. */
     timedOut?: boolean;
+    /** The same would happen to the next request (key, access, credit, model, no network). */
+    lasting?: boolean;
 }
 
 /**

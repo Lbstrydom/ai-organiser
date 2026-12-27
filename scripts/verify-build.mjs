@@ -48,6 +48,19 @@ export function checkNoScriptElementCreation(bundleSource) {
 }
 
 /**
+ * `await import('obsidian')` fails in the built plugin ("Failed to resolve module specifier"): the app gives
+ * the module through require only. It broke every PDF web link.
+ * @returns {CheckResult}
+ */
+export function checkNoRuntimeObsidianImport(bundleSource) {
+	const name = 'no-runtime-obsidian-import';
+	const count = (bundleSource.match(/\bimport\(\s*["'`]obsidian["'`]\s*\)/g) || []).length;
+	return count > 0
+		? { name, status: 'fail', message: `main.js contains ${count} import("obsidian") call(s), which fail at run time; import what is needed at the top of the file` }
+		: { name, status: 'pass', message: 'zero import("obsidian") calls in main.js' };
+}
+
+/**
  * A phone loads the plugin with NO NodeJS. Evaluate the bundle in phone mode
  * (scripts/mobileLoadProbe.mjs) and fail if it requires any NodeJS built-in
  * while loading: Obsidian's emulated phone view prints
@@ -196,6 +209,7 @@ export function runAllChecks(artifacts) {
 	return [
 		checkSetImmediatePolyfillNeutralised(artifacts.bundleSource),
 		checkNoScriptElementCreation(artifacts.bundleSource),
+		checkNoRuntimeObsidianImport(artifacts.bundleSource),
 		checkNoManifestJsonLiteral(artifacts.bundleSource),
 		checkNoNodeBuiltinAtPhoneLoad(artifacts.bundleSource),
 		checkVersionSync(artifacts.pkgJson, artifacts.manifestJson, artifacts.versionsJson),

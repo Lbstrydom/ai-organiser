@@ -11,7 +11,9 @@
 
 import { markJob } from '../components/jobNotice';
 import { shownStyleName } from '../../utils/styleNames';
-import { App, Modal, Setting, setIcon } from 'obsidian';
+import { App, Modal, Notice, Platform, Setting, setIcon } from 'obsidian';
+import { cleanSourceText, isWebAddress, pdfSourceKind } from '../../utils/pdfSource';
+import { getElectron } from '../../utils/desktopRequire';
 import { keepFieldsNamed } from '../utils/domUtils';
 import type AIOrganiserPlugin from '../../main';
 import type { Persona } from '../../services/configurationService';
@@ -431,6 +433,11 @@ export class MultiSourceModal extends Modal {
             this.renderManualItem(itemsContainer, config.type, i);
         }
 
+        this.renderAddRow(section, config);
+    }
+
+    /** The one add row, so a redrawn section keeps Browse and the quote stripping. */
+    private renderAddRow(section: HTMLElement, config: SourceSection): void {
         // Add input row
         const addRow = section.createDiv({ cls: 'ai-organiser-multi-source-add-row' });
         const addInput = addRow.createEl('input', {
@@ -446,7 +453,7 @@ export class MultiSourceModal extends Modal {
         setIcon(addButton, 'plus');
 
         const addManualSource = () => {
-            const value = addInput.value.trim();
+            const value = config.type === 'pdfs' ? cleanSourceText(addInput.value) : addInput.value.trim();
             if (!value) return;
 
             // Add to manual inputs and select it
@@ -459,12 +466,34 @@ export class MultiSourceModal extends Modal {
         };
 
         addButton.addEventListener('click', addManualSource);
+
+        // A PDF anywhere on this computer. It is read from there, never copied into the vault.
+        if (config.type === 'pdfs' && !Platform.isMobile) {
+            const browse = addRow.createEl('button', { text: this.plugin.t.modals.multiSource.browsePdf });
+            browse.addEventListener('click', () => this.browseForPdf(path => {
+                addInput.value = path;
+                addManualSource();
+            }));
+        }
         addInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                 e.preventDefault();
                 addManualSource();
             }
         });
+    }
+
+    private browseForPdf(chosen: (path: string) => void): void {
+        const input = createEl('input', { type: 'file', attr: { accept: '.pdf,application/pdf' } });
+        input.addEventListener('change', () => {
+            const file = input.files?.[0];
+            if (!file) return;
+            // Newer Electron no longer puts the path on the file.
+            const path = getElectron()?.webUtils?.getPathForFile?.(file) || (file as File & { path?: string }).path;
+            if (path) chosen(path);
+            else new Notice(this.plugin.t.messages.pdfNoFilePath, 10_000);
+        });
+        input.click();
     }
 
     private renderSourceItem(container: HTMLElement, type: string, source: DetectedSource): void {
@@ -523,8 +552,10 @@ export class MultiSourceModal extends Modal {
 
         const content = itemEl.createDiv({ cls: 'ai-organiser-multi-source-item-content' });
         content.createDiv({
-            text: this.truncateUrl(value, 50),
-            cls: 'ai-organiser-multi-source-item-label'
+            // A file path says which file at its end, not at its start
+            text: type === 'pdfs' && !isWebAddress(value) ? value.split(/[\\/]/).pop() || value : this.truncateUrl(value, 50),
+            cls: 'ai-organiser-multi-source-item-label',
+            attr: { title: value }
         });
 
         // Remove button
@@ -722,37 +753,7 @@ export class MultiSourceModal extends Modal {
             this.renderManualItem(itemsContainer, config.type, i);
         }
 
-        // Add input row
-        const addRow = section.createDiv({ cls: 'ai-organiser-multi-source-add-row' });
-        const addInput = addRow.createEl('input', {
-            type: 'text',
-            placeholder: config.placeholder,
-            cls: 'ai-organiser-multi-source-add-input'
-        });
-
-        const addButton = addRow.createEl('button', {
-            cls: 'ai-organiser-multi-source-add-button',
-            attr: { 'aria-label': this.plugin.t.modals.multiSource.addButton }
-        });
-        setIcon(addButton, 'plus');
-
-        const addManualSource = () => {
-            const value = addInput.value.trim();
-            if (!value) return;
-
-            config.manualInputs.push(value);
-            this.selectSource(config.type, value, true);
-            this.rerenderSection(config);
-            addInput.value = '';
-        };
-
-        addButton.addEventListener('click', addManualSource);
-        addInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                addManualSource();
-            }
-        });
+        this.renderAddRow(section, config);
     }
 
     // --- Config-map based lookups (replacing switch statements) ---
@@ -863,7 +864,7 @@ export class MultiSourceModal extends Modal {
                 youtube: Array.from(this.selectedYoutube),
                 pdfs: Array.from(this.selectedPdfs).map(path => ({
                     path,
-                    isVaultFile: this.isVaultFile(path)
+                    isVaultFile: pdfSourceKind(path, p => this.app.vault.getAbstractFileByPath(p.replace(/^\//, '')) !== null) === 'vault'
                 })),
                 documents: Array.from(this.selectedDocuments).map(path => ({
                     path,

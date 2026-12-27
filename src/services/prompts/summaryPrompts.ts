@@ -16,6 +16,8 @@ export interface SummaryPromptOptions {
   includeCompanion?: boolean;
   /** The source is long and read in one call: ask for coverage from beginning to end. */
   longSource?: boolean;
+  /** The source is a PDF, which may hold the reader's own writing: the model's remarks are to be told apart from it. */
+  ownRemarks?: boolean;
   /** Chunk position metadata — injected into map-phase prompts (1-based) */
   chunkIndex?: number;
   chunkTotal?: number;
@@ -47,6 +49,9 @@ const LENGTH_INSTRUCTIONS: Record<string, string> = {
   standard: 'Provide a thorough summary covering all major sections of the template.',
   detailed: 'Create an exhaustive summary filling out every section of the template in detail.',
 };
+
+/** A note is the reader's own: what the model adds by itself must not read as theirs. */
+export const OWN_REMARKS_REQUIREMENT = 'If you add a remark of your own, label it "AI comment". Never write it as "My note" or in the reader\'s voice.';
 
 /** Asked when a long source is read whole; without it the note comes out thin. */
 export const COVERAGE_REQUIREMENT = 'Give a reader who never opens the source everything they would be sorry to have missed, from its beginning, middle and end. An article needs about ten points; a report or a book needs more.';
@@ -129,7 +134,7 @@ ${personaPrompt}`,
     prompt: `<additional_requirements>
 - ${LENGTH_INSTRUCTIONS[options.length]}
 ${options.language ? `- Write the summary in ${options.language}.` : '- Write the summary in the same language as the source content.'}
-${options.userContext ? `- User focus: ${options.userContext}` : ''}${options.longSource ? `\n- ${COVERAGE_REQUIREMENT}` : ''}
+${options.userContext ? `- User focus: ${options.userContext}` : ''}${options.longSource ? `\n- ${COVERAGE_REQUIREMENT}` : ''}${options.ownRemarks ? `\n- ${OWN_REMARKS_REQUIREMENT}` : ''}
 </additional_requirements>
 
 ${LINK_HANDLING_DOCUMENT}${companionBlock}${chunkContext}
@@ -155,7 +160,7 @@ ${CRITICAL_INSTRUCTIONS_DOCUMENT}
 - Preserve important facts, statistics, and quotes
 - Maintain objectivity - do not add opinions or interpretations
 ${options.language ? `- Write the summary in ${options.language}.` : '- Write the summary in the same language as the source content.'}
-${options.userContext ? `- User focus: ${options.userContext}` : ''}${options.longSource ? `\n- ${COVERAGE_REQUIREMENT}` : ''}
+${options.userContext ? `- User focus: ${options.userContext}` : ''}${options.longSource ? `\n- ${COVERAGE_REQUIREMENT}` : ''}${options.ownRemarks ? `\n- ${OWN_REMARKS_REQUIREMENT}` : ''}
 </requirements>
 
 ${LINK_HANDLING_DOCUMENT}

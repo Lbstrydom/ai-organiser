@@ -47,6 +47,8 @@ export interface SourceOutcome {
     processed: ProcessedSource;
     /** Generated summary text — present iff `processed.success`. */
     summary?: string;
+    /** What the summary does not hold. Added to the note as it is, never given to a model. */
+    notice?: string;
     /** Source label (e.g. `URL: <title>`) — present iff `processed.success`. */
     label?: string;
 }
