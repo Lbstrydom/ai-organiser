@@ -3,7 +3,7 @@ import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
 import { logger } from '../../utils/logger';
 import { readAiFacts } from '../aiJobFacts';
-import { answerJob, companyName, jobNeedText } from '../aiJobs';
+import { answerJob, jobNeedText, mainAiName } from '../aiJobs';
 import { pluginContext, sendMultimodal, type LLMFacadeContext } from '../llmFacade';
 import { ensureCompanyConsent, ensurePrivacyConsent } from '../privacyNotice';
 import type { AdapterType } from '../adapters';
@@ -52,8 +52,6 @@ export function completeAnswer(answer: string): string | null {
     return text === '' ? null : text;
 }
 
-const NAMES: Partial<Record<AdapterType, string>> = { claude: 'Claude', 'azure-claude': 'Claude', openai: 'GPT', 'azure-openai': 'GPT', gemini: 'Gemini' };
-
 /** In Azure mode only the person's own Azure, never a personal key. */
 async function otherPictureAi(plugin: AIOrganiserPlugin): Promise<{ provider: AdapterType; model: string; connection: ProviderConnection } | null> {
     const s = plugin.settings;
@@ -82,13 +80,13 @@ async function readPicture(context: LLMFacadeContext, picture: Uint8Array, kind:
 }
 
 export function createScribeAi(plugin: AIOrganiserPlugin): ScribeAi {
-    const company = (): string => plugin.settings.cloudServiceType;
+    const company = (): AdapterType => plugin.settings.cloudServiceType;
     return {
         async who() {
             const facts = await readAiFacts(plugin);
             if (!facts.ok) return { ready: false, name: '', need: plugin.t.scribe.noAi };
             const answer = answerJob('pictures', facts.value);
-            return { ready: answer.now !== null, name: plugin.settings.serviceType === 'cloud' ? companyName(company()) : plugin.t.scribe.localAi, need: jobNeedText(plugin.t, answer) };
+            return { ready: answer.now !== null, name: plugin.settings.serviceType === 'cloud' ? mainAiName(plugin.t, company()) : plugin.t.scribe.localAi, need: jobNeedText(plugin.t, answer) };
         },
         consent: () => ensurePrivacyConsent(plugin, plugin.settings.serviceType === 'cloud' ? company() : 'local'),
         read: (picture, kind, signal) => readPicture(pluginContext(plugin), picture, kind, signal),
@@ -97,7 +95,7 @@ export function createScribeAi(plugin: AIOrganiserPlugin): ScribeAi {
             if (!found) return null;
             const { provider, model, connection } = found;
             return {
-                name: NAMES[provider] ?? companyName(provider),
+                name: mainAiName(plugin.t, provider),
                 consent: () => ensureCompanyConsent(plugin, provider),
                 async read(picture, kind, signal) {
                     const service = new CloudLLMService({

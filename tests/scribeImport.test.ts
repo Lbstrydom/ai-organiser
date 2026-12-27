@@ -11,10 +11,11 @@ import { parseScribeDocument, type ParsedBook, type ParsedNotebook } from '../sr
 import { baseName, identify } from '../src/services/scribe/scribePlan';
 import { onlyBlocks, planSource, runSource, type ImportEnv, type ImportFile, type NotePort } from '../src/services/scribe/scribeImport';
 import { decodeRecord, emptyRecord, type RecordPort, type ScribeRecord } from '../src/services/scribe/scribeRecord';
-import { moveToBin, removable, type FolderFile } from '../src/services/scribe/scribeCleanup';
+import { moveToBin, removable, sortCopies, type FolderFile } from '../src/services/scribe/scribeCleanup';
 import type { NodeDeps } from '../src/services/offload/fingerprint';
 import { identityOf } from '../src/services/localFolder/sourceFolder';
-import { findBlocks } from '../src/services/scribe/scribeNote';
+import { crossedOutMaths, findBlocks } from '../src/services/scribe/scribeNote';
+import { SCRIBE_MARKER } from '../src/ui/editor/scribeMarkerLines';
 
 const hash = (text: string): Promise<string> => Promise.resolve(createHash('sha256').update(text).digest('hex'));
 
@@ -108,7 +109,7 @@ function world() {
             return Promise.resolve(ok(`reading ${++answers}`));
         },
         style: 'blockquote', cover: false, now: () => 0,
-        text: { unread: 'Could not be read', declined: 'The service declined', newReading: 'New reading' },
+        text: { unread: 'Could not be read', declined: 'The service declined', newReading: 'New reading', picture: 'Picture', openFull: 'Open', aiRead: 'Read by AI.' },
     };
     const run = async (sourceId: string, ...files: ImportFile[]) => {
         const plan = await planSource(env, sourceId, files);
@@ -464,5 +465,109 @@ describe('a picture the AI service declines', () => {
         fresh.notes.set(made.report.notePath, made.content);
         const plan = await planSource(fresh.env, BOOK, [file(bookDoc(items), 'b.pdf', 1)]);
         expect(plan.ok && plan.value.unread).toBe(1);
+    });
+});
+
+describe('how a new note reads', () => {
+    it('has the words first, the picture folded, no second title, and says once that an AI read it', async () => {
+        const w = world();
+        const made = await w.run('notebook-aa', file(notebookDoc([p1, p2]), 'Plans.pdf', 1));
+        expect(made.content).not.toMatch(/^# /m);
+        expect(made.content.indexOf('reading 1')).toBeLessThan(made.content.indexOf('![['));
+        expect(made.content).toContain('> [!quote]- Picture\n> ![[Kindle/attachments/');
+        expect(made.content.split('Read by AI.')).toHaveLength(2);
+        const again = await w.run('notebook-aa', file(notebookDoc([p1, p2, p3]), 'Plans (1).pdf', 2));
+        expect(again.content.split('Read by AI.')).toHaveLength(2);
+        expect(made.content.split('\n').filter((l) => SCRIBE_MARKER.test(l))).toHaveLength(4);
+    });
+
+    it('shows a page that was not read, and a margin note at the size it was written', async () => {
+        const w = world();
+        w.setFailing(true);
+        const made = await w.run('notebook-aa', file(notebookDoc([p1]), 'Plans.pdf', 1));
+        expect(made.content).toContain('> [!quote]+ Picture');
+        expect(made.content).not.toContain('Read by AI.');
+        w.setFailing(false);
+        const book = await w.run(BOOK, file(bookDoc([first[1]]), 'b.pdf', 1));
+        expect(book.content).toMatch(/> \[!note\] Page 9\n> reading 1\n\n!\[\[Kindle\/attachments\/[0-9a-f]+-0\.jpg\|\d+\]\]/);
+    });
+
+    it('says struck-through maths in words, and nothing else', () => {
+        expect(crossedOutMaths('a ~~$r^2 - 3$~~ b ~~old word~~ ~~$5 and $6~~')).toBe('a (crossed out: $r^2 - 3$) b ~~old word~~ ~~$5 and $6~~');
+        expect(crossedOutMaths(crossedOutMaths('~~$x$~~'))).toBe('(crossed out: $x$)');
+        expect(crossedOutMaths('`~~$x$~~` and ~~$y$~~\n```\n~~$z$~~\n```')).toBe('`~~$x$~~` and (crossed out: $y$)\n```\n~~$z$~~\n```');
+    });
+});
+
+describe('a note made by the version before', () => {
+    const before = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'scribe-note-v1.json'), 'utf8')) as { path: string; note: string; record: ScribeRecord };
+    const load = async () => {
+        const w = world();
+        const note = before.note + '\nMy own comment.\n';
+        w.notes.set(before.path, note);
+        await w.env.record.change((r) => { r.sources = before.record.sources; r.files = before.record.files; });
+        return { w, note };
+    };
+    const hashed = (doc: ScribeDocument, name: string, mtime: number): ImportFile => file(doc, name, mtime);
+
+    it('gets only the new page: nothing read again, nothing of the old text changed', async () => {
+        const { w, note } = await load();
+        const again = await w.run('notebook-aa', hashed(notebookDoc([{ id: 'p1', cells: range(0, 40) }, { id: 'p2', cells: range(400, 40) }, p3]), 'Plans (1).pdf', 2));
+        expect(again.report).toMatchObject({ created: false, added: 1, updated: 0 });
+        expect(w.sent).toEqual(['page']);
+        const oldBlocks = findBlocks(note).map((b) => b.body);
+        expect(findBlocks(again.content).slice(0, 2).map((b) => b.body)).toEqual(oldBlocks);
+        expect(again.content).toContain('My own comment.');
+        expect(again.content).toContain('# Plans');
+        expect(again.content.split('Read by AI.')).toHaveLength(2);
+    });
+
+    it('says once that an AI read it, also after the block that said so is replaced', async () => {
+        const { w } = await load();
+        const pages = [{ id: 'p1', cells: range(0, 40) }, { id: 'p2', cells: range(400, 40) }];
+        const added = await w.run('notebook-aa', hashed(notebookDoc([...pages, p3]), 'Plans (1).pdf', 2));
+        expect(added.content.split('Read by AI.')).toHaveLength(2);
+        const more = await w.run('notebook-aa', hashed(notebookDoc([...pages, { id: 'p3b', cells: range(800, 90) }]), 'Plans (2).pdf', 3));
+        expect(more.content.split('Read by AI.')).toHaveLength(2);
+        expect(findBlocks(more.content)).toHaveLength(3);
+    });
+
+    it('the same pages shared again change nothing', async () => {
+        const { w, note } = await load();
+        const again = await w.run('notebook-aa', hashed(notebookDoc([{ id: 'p1', cells: range(0, 40) }, { id: 'p2', cells: range(400, 40) }]), 'Plans (1).pdf', 2));
+        expect(again.report.added).toBe(0);
+        expect(w.sent).toEqual([]);
+        expect(findBlocks(again.content).map((b) => b.body)).toEqual(findBlocks(note).map((b) => b.body));
+    });
+});
+
+describe('stopping halfway', () => {
+    it('keeps what was read, says how much, and writes it later without sending it again', async () => {
+        const w = world();
+        const doc = file(notebookDoc([p1, p2, p3]), 'Plans.pdf', 1);
+        const stop = new AbortController();
+        const plan = await planSource(w.env, 'notebook-aa', [doc]);
+        if (!plan.ok) throw new Error(plan.error);
+        const stopped = await runSource(w.env, plan.value, stop.signal, (done) => { if (done === 2) stop.abort(); });
+        expect(stopped.ok).toBe(false);
+        expect(w.notes.size).toBe(0);
+        const next = await planSource(w.env, 'notebook-aa', [doc]);
+        expect(next.ok && [next.value.alreadyRead, next.value.pictures]).toEqual([2, 1]);
+        const made = await w.run('notebook-aa', doc);
+        expect(w.sent).toHaveLength(3);
+        expect(made.content).toContain('reading 1');
+    });
+});
+
+describe('why an older copy stays', () => {
+    it('says that text of the note was changed', async () => {
+        const w = world();
+        const old = file(bookDoc(first), 'b.pdf', 1);
+        const newer = file(bookDoc(later), 'b (1).pdf', 2);
+        await w.run(BOOK, old);
+        const made = await w.run(BOOK, newer);
+        const changed = made.content.replace('The first passage.', 'The first passage. My comment.');
+        const copies = await sortCopies(w.record(), [inFolder(old), inFolder(newer)], () => Promise.resolve(changed), hash);
+        expect(copies).toEqual({ offer: [], kept: [{ name: 'b.pdf', why: 'changed' }] });
     });
 });

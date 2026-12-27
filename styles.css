@@ -11190,3 +11190,19 @@ button.ai-organiser-choice-row[hidden] {
 .ai-organiser-setup-body button.is-hidden {
     display: none;
 }
+
+/* Kindle Scribe: the import's marker comments in the editor, kept quiet. */
+.cm-line.ai-organiser-scribe-marker {
+    font-size: var(--font-ui-smaller);
+    opacity: 0.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* A found folder's button holds a full path: it wraps instead of running out of the window. */
+button.ai-organiser-scribe-found {
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}

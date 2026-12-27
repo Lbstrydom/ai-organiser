@@ -9,7 +9,7 @@ import { checkMountFolderWithin } from '../../services/offload/localMount';
 import { findScribeFolders } from '../../services/scribe/scribeFolderFinder';
 import { listen } from '../utils/domUtils';
 import { MAX_SCRIBE_BYTES } from '../../services/scribe/scribeDocument';
-import { drawTidy, openScribeWindow } from './ScribeImportModal';
+import { drawTidy, nothingNewText, openScribeWindow } from './ScribeImportModal';
 
 export interface ScribeViewHost {
     plugin: AIOrganiserPlugin;
@@ -59,7 +59,8 @@ function drawFolder(host: ScribeViewHost, el: HTMLElement, redraw: () => void): 
         for (const folder of folders) {
             const line = found.createDiv({ cls: 'ai-organiser-scribe-folder' });
             line.createSpan({ text: t.foundFolder.replace('{path}', folder) });
-            new ButtonComponent(line).setButtonText(t.useFolder).setCta().onClick(() => use(folder));
+            // Never two buttons with the same name: with several finds each names its folder.
+            new ButtonComponent(line).setButtonText(folders.length === 1 ? t.useFound : t.useFoundPath.replace('{path}', folder)).setCta().setClass('ai-organiser-scribe-found').onClick(() => use(folder));
         }
     });
 }
@@ -77,7 +78,7 @@ function chooseFiles(host: ScribeViewHost, redraw: () => void): void {
             const added = await plugin.scribe?.addFile(file.name, new Uint8Array(await file.arrayBuffer()), file.lastModified);
             if (added && !added.ok) new Notice(`${file.name}: ${formatGuidance(describeError(plugin.t, added.error))}`, 8000);
             else if (added?.ok) last = added.value || last;
-            if (added?.ok && added.value === '') new Notice(plugin.t.scribe.nothingNew);
+            if (added?.ok && added.value === '') new Notice(nothingNewText(plugin));
         }
         redraw();
         if (last && input.files?.length === 1) openScribeWindow(plugin, last);
@@ -113,6 +114,7 @@ export function drawScribeView(host: ScribeViewHost): void {
         ].filter(Boolean).join(', ')}` });
         new ButtonComponent(row).setButtonText(t.importButton).setCta().onClick(() => { host.close(); openScribeWindow(plugin, source.sourceId); });
     }
+    if (state.sources.length === 0 && !state.problem && plugin.scribe?.watches()) el.createEl('p', { text: nothingNewText(plugin) });
     if (state.skipped > 0) el.createEl('p', { text: plural(t.skipped, state.skipped), cls: 'setting-item-description' });
     if (state.more) el.createEl('p', { text: t.more, cls: 'setting-item-description' });
     drawTidy(el, plugin, (note) => { if (note) new Notice(note, 8000); redraw(); });
