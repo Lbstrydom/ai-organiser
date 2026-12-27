@@ -725,7 +725,7 @@ export default class AIOrganiserPlugin extends Plugin {
     private quietScribeMarkers(): void {
         if (this.scribeMarkersQuiet || !this.scribe) return;
         this.scribeMarkersQuiet = true;
-        this.registerEditorExtension([scribeMarkerLines]);
+        this.registerEditorExtension([scribeMarkerLines(() => scribeActive(this.settings))]);
     }
 
     /** The Scribe switch and its folder act at once: no restart between choosing a Scribe and seeing what waits. */

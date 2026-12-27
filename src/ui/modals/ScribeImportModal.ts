@@ -188,8 +188,13 @@ export class ScribeImportModal extends Modal {
             else this.drawProblem(source, result.error);
             return;
         }
+        if (!result.ok) {
+            // A failure is said also when the window is gone: the person believes the import goes on.
+            if (this.closed) new Notice(formatGuidance(describeError(this.plugin.t, result.error)), 10000);
+            else this.drawProblem(source, result.error);
+            return;
+        }
         if (this.closed) return;
-        if (!result.ok) { this.drawProblem(source, result.error); return; }
         let note = '';
         if (this.plugin.settings.kindleScribeAutoTidy && (this.plugin.scribe?.current().tidy.length ?? 0) > 0) note = await tidyNow(this.plugin, this.plugin.scribe?.current().tidy.map((f) => f.sha) ?? []);
         // Offered once, by name: the click is what sends anything to the second AI.

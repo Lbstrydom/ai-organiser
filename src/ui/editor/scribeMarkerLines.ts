@@ -8,8 +8,9 @@ import { Decoration, ViewPlugin, type DecorationSet, type EditorView, type ViewU
 export const SCRIBE_MARKER = /^<!-- \/?aio:scribe\b.*-->\s*$/;
 const faint = Decoration.line({ class: 'ai-organiser-scribe-marker' });
 
-function decorate(view: EditorView): DecorationSet {
+function decorate(view: EditorView, active: () => boolean): DecorationSet {
     const builder = new RangeSetBuilder<Decoration>();
+    if (!active()) return builder.finish();
     for (const { from, to } of view.visibleRanges) {
         for (let pos = from; pos <= to;) {
             const line = view.state.doc.lineAt(pos);
@@ -20,14 +21,15 @@ function decorate(view: EditorView): DecorationSet {
     return builder.finish();
 }
 
-export const scribeMarkerLines = ViewPlugin.fromClass(class {
+/** `active`: the import switched off later draws nothing, without a reload. */
+export const scribeMarkerLines = (active: () => boolean) => ViewPlugin.fromClass(class {
     decorations: DecorationSet;
 
     constructor(view: EditorView) {
-        this.decorations = decorate(view);
+        this.decorations = decorate(view, active);
     }
 
     update(update: ViewUpdate): void {
-        if (update.docChanged || update.viewportChanged) this.decorations = decorate(update.view);
+        if (update.docChanged || update.viewportChanged) this.decorations = decorate(update.view, active);
     }
 }, { decorations: (plugin) => plugin.decorations });

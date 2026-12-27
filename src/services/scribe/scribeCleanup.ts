@@ -50,17 +50,19 @@ export async function sortCopies(record: ScribeRecord, folder: readonly FolderFi
         const inNote = notes.get(entry.sourceId);
         if (!inNote) { kept.push({ name: file.name, why: 'changed' }); continue; }
         const blocks = new Map(source.blocks.map((b) => [b.id, b]));
+        let unread = false;
         const safe = entry.ids.every((id) => {
             const block = blocks.get(id);
             if (!block) return false;
             // A page that was added to is held by the block that took its place.
             let holder = block;
             for (let hops = 0; holder.supersededBy && hops < blocks.size; hops++) holder = blocks.get(holder.supersededBy) ?? holder;
+            if (holder.unread) unread = true;
             // Emptied or edited text is no proof: the older copy stays.
             return !holder.unread && !holder.supersededBy && holder.written !== undefined && inNote.has(id) && inNote.get(holder.id) === holder.written;
         });
         if (safe) offer.push(file);
-        else kept.push({ name: file.name, why: entry.ids.some((id) => blocks.get(id)?.unread) ? 'unread' : 'changed' });
+        else kept.push({ name: file.name, why: unread ? 'unread' : 'changed' });
     }
     return { offer, kept };
 }
