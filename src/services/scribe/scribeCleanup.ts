@@ -47,7 +47,7 @@ export async function removable(record: ScribeRecord, folder: readonly FolderFil
             let holder = block;
             for (let hops = 0; holder.supersededBy && hops < blocks.size; hops++) holder = blocks.get(holder.supersededBy) ?? holder;
             // Emptied or edited text is no proof: the older copy stays.
-            return !holder.unread && inNote.has(id) && inNote.get(holder.id) === holder.written;
+            return !holder.unread && !holder.supersededBy && holder.written !== undefined && inNote.has(id) && inNote.get(holder.id) === holder.written;
         });
         if (safe) out.push(file);
     }

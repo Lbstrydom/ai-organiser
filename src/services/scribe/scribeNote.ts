@@ -76,21 +76,47 @@ export interface NoteUpdate {
 
 const splice = (content: string, at: number, to: number, text: string): string => content.slice(0, at) + text + content.slice(to);
 
-/** Put one block before the next block of the file that the note has, else after the previous one, else at the end. */
+/** The chapter heading in effect at a place in the note. */
+const chapterAt = (content: string, at: number): string | undefined =>
+    content.slice(0, at).split('\n').map((l) => l.trim()).reverse().find((l) => l.startsWith('## ') && !PAGE_HEADING.test(l));
+
+/** Where the section under this heading ends: before the next heading, else at the end. */
+function sectionEnd(content: string, heading: string): number {
+    let offset = 0;
+    let inside = false;
+    for (const line of content.split('\n')) {
+        const bare = line.trim();
+        if (inside && /^##? /.test(bare) && !PAGE_HEADING.test(bare)) return offset;
+        if (bare === heading) inside = true;
+        offset += line.length + 1;
+    }
+    return content.length;
+}
+
+/**
+ * Put one block before the next block of the file that the note has, else after the previous one, else at the end; a
+ * block of a chapter stays under that chapter's heading.
+ */
 function insertBlock(content: string, block: NoteBlock & { index: number }, fileIds: readonly string[]): string {
     const found = findBlocks(content);
     const at = (id: string): FoundBlock | undefined => found.find((f) => f.marks.some((m) => m.id === id));
-    const heading = block.chapter && !content.split('\n').some((l) => l.trim() === `## ${block.chapter}`) ? `## ${block.chapter}\n\n` : '';
-    const text = heading + renderBlock(block);
+    const chapter = block.chapter ? `## ${block.chapter}` : undefined;
+    const has = chapter !== undefined && content.split('\n').some((l) => l.trim() === chapter);
+    const fits = (place: number): boolean => !has || chapterAt(content, place) === chapter;
+    const text = (chapter && !has ? `${chapter}\n\n` : '') + renderBlock(block);
     for (let i = block.index + 1; i < fileIds.length; i++) {
         const next = at(fileIds[i]);
-        if (next) return splice(content, next.start, next.start, `${text}\n\n`);
+        if (next && fits(next.start)) return splice(content, next.start, next.start, `${text}\n\n`);
+        if (next) break;
     }
     for (let i = block.index - 1; i >= 0; i--) {
         const previous = at(fileIds[i]);
-        if (previous) return splice(content, previous.end, previous.end, `\n\n${text}`);
+        if (previous && fits(previous.end)) return splice(content, previous.end, previous.end, `\n\n${text}`);
+        if (previous) break;
     }
-    return `${content.trimEnd()}\n\n${text}\n`;
+    const end = has ? sectionEnd(content, chapter) : content.length;
+    const after = content.slice(end);
+    return `${content.slice(0, end).trimEnd()}\n\n${text}\n${after ? `\n${after}` : ''}`;
 }
 
 /** Apply an update to the note as it is now. Blocks already there (by id) are skipped, so a second run changes nothing. */
@@ -106,6 +132,8 @@ export function applyUpdate(content: string, update: NoteUpdate): string {
             out = insertBlock(out, { ...block, index: update.fileIds.indexOf(id) }, update.fileIds);
             continue;
         }
+        // Applied before: the new words are already in the block.
+        if (oldId === id && old.body.includes(block.body.replace(PAGE_HEADING, '').trim())) continue;
         const carried = old.marks.map((m) => ({ ...m, superseded: true })).filter((m) => m.id !== id);
         if (expected !== undefined && writtenText(old.body) === expected) {
             out = splice(out, old.start, old.end, renderBlock({ ...block, marks: [...block.marks, ...carried] }));

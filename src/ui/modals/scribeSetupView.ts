@@ -8,6 +8,7 @@ import { nodeDeps } from '../../services/offload/fingerprint';
 import { checkMountFolderWithin } from '../../services/offload/localMount';
 import { findScribeFolders } from '../../services/scribe/scribeFolderFinder';
 import { listen } from '../utils/domUtils';
+import { MAX_SCRIBE_BYTES } from '../../services/scribe/scribeDocument';
 import { drawTidy, openScribeWindow } from './ScribeImportModal';
 
 export interface ScribeViewHost {
@@ -72,6 +73,7 @@ function chooseFiles(host: ScribeViewHost, redraw: () => void): void {
         const { plugin } = host;
         let last = '';
         for (const file of Array.from(input.files ?? [])) {
+            if (file.size > MAX_SCRIBE_BYTES) { new Notice(`${file.name}: ${formatGuidance(describeError(plugin.t, 'scribe-file-too-large'))}`, 8000); continue; }
             const added = await plugin.scribe?.addFile(file.name, new Uint8Array(await file.arrayBuffer()), file.lastModified);
             if (added && !added.ok) new Notice(`${file.name}: ${formatGuidance(describeError(plugin.t, added.error))}`, 8000);
             else if (added?.ok) last = added.value || last;

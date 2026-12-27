@@ -148,7 +148,8 @@ async function planSourceNow(env: Pick<ImportEnv, 'record' | 'notes' | 'hash'>, 
             const { parsed } = task.file;
             if (parsed.kind !== 'book') continue;
             const item = parsed.items[task.candidate.index];
-            if ((item.kind !== 'highlight' && item.kind !== 'underline') || !item.text || !have.includes(flat(item.text))) continue;
+            // A few words can stand anywhere in a note; only a passage counts as already there.
+            if ((item.kind !== 'highlight' && item.kind !== 'underline') || item.text.length < 15 || !have.includes(flat(item.text))) continue;
             tasks.splice(tasks.indexOf(task), 1);
             present.push(task);
         }
@@ -290,7 +291,7 @@ async function newNote(env: ImportEnv, plan: SourcePlan, notePath: string, built
 async function updateNote(env: ImportEnv, plan: SourcePlan, path: string, built: readonly Built[]): Promise<Result<void>> {
     const main = plan.files[0].file;
     // An older copy that arrives late says nothing about the order of pages today.
-    const current = main.mtime >= (plan.source?.newestMtime ?? 0);
+    const newestExport = main.mtime >= (plan.source?.newestMtime ?? 0);
     const recorded = new Map((plan.source?.blocks ?? []).map((b) => [b.id, b]));
     const found = findBlocks(plan.content);
     const expectedOf = async (id: string): Promise<string | undefined> => {
@@ -301,7 +302,7 @@ async function updateNote(env: ImportEnv, plan: SourcePlan, path: string, built:
     };
 
     const updates: NoteUpdate[] = [];
-    const numbers = current && main.parsed.kind === 'notebook' ? new Map(plan.files[0].ids.map((id, i) => [id, i + 1])) : undefined;
+    const numbers = newestExport && main.parsed.kind === 'notebook' ? new Map(plan.files[0].ids.map((id, i) => [id, i + 1])) : undefined;
     for (const { file, ids } of plan.files) {
         const mine = built.filter((b) => b.task.file === file);
         if (mine.length === 0) continue;
@@ -326,7 +327,7 @@ async function updateNote(env: ImportEnv, plan: SourcePlan, path: string, built:
             // A note the person had already gets one property at most: what it is, so that it is found when it moves.
             if (plan.adopted) return main.parsed.kind === 'book' ? updateFrontmatterInContent(out, { kindle_asin: main.parsed.asin }) : out;
             return updateFrontmatterInContent(out, {
-                ...(main.parsed.kind === 'book' ? { highlights_count: count } : current ? { pages: main.parsed.pages.length } : {}),
+                ...(main.parsed.kind === 'book' ? { highlights_count: count } : newestExport ? { pages: main.parsed.pages.length } : {}),
                 last_synced: new Date(env.now()).toISOString(),
             });
         } catch {

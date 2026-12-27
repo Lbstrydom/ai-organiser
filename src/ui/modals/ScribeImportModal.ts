@@ -127,7 +127,7 @@ export class ScribeImportModal extends Modal {
         const go = new ButtonComponent(row).setButtonText(source.fresh > 0 ? t.importButton : t.readAgain).setCta().setDisabled(!who.ready);
         go.onClick(() => {
             go.setDisabled(true);
-            void this.plugin.scribe?.ai.consent().then((yes) => (yes ? this.run(source) : this.close()));
+            void this.plugin.scribe?.ai.consent().then((yes) => (this.closed ? undefined : yes ? this.run(source) : this.close()));
         });
     }
 

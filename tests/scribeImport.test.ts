@@ -186,6 +186,17 @@ describe('sharing a book again', () => {
         expect(third.content).toBe(again.content);
     });
 
+    it('puts a new item under its own chapter, also at the end of an earlier one', async () => {
+        const w = world();
+        const a: Item = { head: 'Page 3 | Highlight (Yellow)', body: ['In chapter one.'], chapter: 'One' };
+        const b: Item = { head: 'Page 30 | Highlight (Yellow)', body: ['In chapter two.'], chapter: 'Two' };
+        await w.run(BOOK, file(bookDoc([a, b]), 'b.pdf', 1));
+        const again = await w.run(BOOK, file(bookDoc([a, { head: 'Page 8 | Highlight (Yellow)', body: ['Late in chapter one.'] }, b]), 'b (1).pdf', 2));
+        const at = (words: string): number => again.content.indexOf(words);
+        expect(at('Late in chapter one.')).toBeGreaterThan(at('In chapter one.'));
+        expect(at('Late in chapter one.')).toBeLessThan(at('## Two'));
+    });
+
     it('an older copy that arrives late only adds what is missing', async () => {
         const w = world();
         await w.run(BOOK, file(bookDoc(later), 'b (1).pdf', 2));
@@ -293,6 +304,13 @@ describe('a notebook', () => {
         expect((await removable(w.record(), [inFolder(old), inFolder(moved)], read, hash)).map((f) => f.name)).toEqual(['Plans.pdf']);
         const back = await w.run('notebook-aa', file(notebookDoc([p1, p2more]), 'Plans (2).pdf', 3));
         expect(back.content.indexOf('## Page 1')).toBeLessThan(back.content.indexOf('## Page 2'));
+    });
+
+    it('an older, shorter copy that adds a page leaves the page count', async () => {
+        const w = world();
+        await w.run('notebook-aa', file(notebookDoc([p1, p2]), 'Plans (1).pdf', 2));
+        const old = await w.run('notebook-aa', file(notebookDoc([p3]), 'Plans.pdf', 1));
+        expect(old.content).toContain('pages: 2');
     });
 
     it('a page the AI could not read is kept as a picture and can be read later', async () => {
