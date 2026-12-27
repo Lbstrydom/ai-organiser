@@ -278,7 +278,9 @@ async function hierarchicalReduce(
     let current = partialSummaries;
     let depth = 0;
     while (current.length > HIERARCHICAL_CHUNK_THRESHOLD && depth < MAX_HIERARCHICAL_DEPTH) {
-        current = await reduceOneLayer(current, llmService, options);
+        const layer = await reduceOneLayer(current, llmService, options);
+        if (!Array.isArray(layer)) return layer;
+        current = layer;
         if (current.length === 0) return reduceFailed();
         depth++;
     }
@@ -294,7 +296,7 @@ async function reduceOneLayer(
     partialSummaries: string[],
     llmService: SummarizableLLMService,
     options: ChunkingOptions,
-): Promise<string[]> {
+): Promise<string[] | ChunkError> {
     const batches: string[][] = [];
     for (let i = 0; i < partialSummaries.length; i += HIERARCHICAL_CHUNK_THRESHOLD) {
         batches.push(partialSummaries.slice(i, i + HIERARCHICAL_CHUNK_THRESHOLD));
@@ -307,6 +309,8 @@ async function reduceOneLayer(
             continue;
         }
         const merged = await mergeBatch(batch, llmService, options);
+        // A declined merge is not sent again in the next layer.
+        if (!Array.isArray(merged)) return merged;
         for (const part of merged) out.push(part);
     }
     return out;
@@ -319,13 +323,14 @@ async function mergeBatch(
     batch: string[],
     llmService: SummarizableLLMService,
     options: ChunkingOptions,
-): Promise<string[]> {
+): Promise<string[] | ChunkError> {
     const intermediatePrompt = options.reducePromptBuilder(batch);
     try {
         const response = await llmService.summarizeText(intermediatePrompt, options.reduceOptions);
         if (response.success && response.content) {
             return [capString(response.content.trim(), MAP_OUTPUT_CHAR_CAP * 2)];
         }
+        if (response.declined) return { ...reduceFailed(response.failure, response.error), declined: true, error: response.error ?? '' };
         logger.warn('ChunkingOrchestrator', `Intermediate merge failed for batch of ${batch.length}; preserving inputs`, response.error);
         return batch;
     } catch (e) {

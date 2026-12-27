@@ -340,6 +340,8 @@ async function updateNote(env: ImportEnv, plan: SourcePlan, path: string, built:
             // A block read again and declined says so; one that only failed again is left as it is.
             else if (!(b.task.retry && b.unread && !b.declined)) {
                 const expected = await expectedOf(oldId);
+                // Text the person put into an unread block gets no "declined" line under it on every import.
+                if (b.task.retry && b.declined && expected === undefined) continue;
                 replace.push({ oldId, block: b.block, ...(expected !== undefined ? { expected } : {}) });
             }
         }

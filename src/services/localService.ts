@@ -127,6 +127,8 @@ export class LocalLLMService extends BaseLLMService implements SummarizableLLMSe
 
                 // Read the error response
                 const errorText = response.text;
+                // A declined request is the caller's to report, and is not sent again.
+                if (isDeclinedHttp(response.status, errorText)) return response;
                 lastError = new AiRequestError(withModelGuidance(
                     `HTTP error ${response.status}: ${errorText || ''}`,
                     response.status, errorText || '', this.modelNameIn(options.body)), aiFailureOf(response.status, errorText || ''));

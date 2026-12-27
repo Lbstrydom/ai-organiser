@@ -286,7 +286,9 @@ async function consolidateAcrossSegments(
 
         if (totalChars > CONSOLIDATION_BUDGET_CHARS || successes.length > 10) {
             // Hierarchical reduce
-            consolidated = await hierarchicalReduce(plugin, input, successes.map((s) => s.extract));
+            const reduced = await hierarchicalReduce(plugin, input, successes.map((s) => s.extract));
+            if (!reduced.ok) return err(reduced.error);
+            consolidated = reduced.value;
         } else {
             // Single consolidation pass
             const consolidatedResult = await singleConsolidation(plugin, input, successes.map((s) => s.extract));
@@ -328,7 +330,7 @@ async function singleConsolidation(
     plugin: AIOrganiserPlugin,
     input: MultiSegmentInput,
     extracts: SegmentExtract[],
-): Promise<Result<MinutesJSON>> {
+): Promise<Result<MinutesJSON> & { declined?: boolean }> {
     const prompt = buildSegmentConsolidationPrompt(extracts, {
         minutesStyle: 'standard',
         outputLanguage: input.languageOverride || 'English',
@@ -342,7 +344,7 @@ async function singleConsolidation(
     const result = await plugin.llmService.summarizeText(prompt, CONSOLIDATION_OPTIONS);
     result.content &&= stripInnerNotes(result.content);
     if (!result.success || !result.content) {
-        return err(result.error || 'Consolidation LLM call failed');
+        return { ...err(result.error || 'Consolidation LLM call failed'), ...(result.declined ? { declined: true } : {}) };
     }
     const parsed = parseJsonWithRepair(result.content);
     if (!parsed) return err('Consolidation response could not be parsed');
@@ -358,7 +360,7 @@ async function hierarchicalReduce(
     plugin: AIOrganiserPlugin,
     input: MultiSegmentInput,
     extracts: SegmentExtract[],
-): Promise<MinutesJSON> {
+): Promise<Result<MinutesJSON>> {
     const batches: SegmentExtract[][] = [];
     for (let i = 0; i < extracts.length; i += REDUCE_BATCH_SIZE) {
         batches.push(extracts.slice(i, i + REDUCE_BATCH_SIZE));
@@ -368,9 +370,11 @@ async function hierarchicalReduce(
     for (const batch of batches) {
         const result = await singleConsolidation(plugin, input, batch);
         if (result.ok) batchOutputs.push(result.value);
+        // Minutes without a part the service declined would pass for the whole.
+        else if (result.declined) return err(result.error);
     }
 
-    return mergeConsolidatedBatches(input, batchOutputs);
+    return ok(mergeConsolidatedBatches(input, batchOutputs));
 }
 
 function mergeConsolidatedBatches(input: MultiSegmentInput, batches: MinutesJSON[]): MinutesJSON {

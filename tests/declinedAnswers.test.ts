@@ -186,3 +186,13 @@ describe('a stream that breaks after the service declined', () => {
         expect(await makeService('claude').summarizeTextStream('x', () => undefined)).toMatchObject({ success: false, declined: true });
     });
 });
+
+describe('a local endpoint that refuses the prompt (HTTP 400 content_filter)', () => {
+    it('is asked once and says declined', async () => {
+        stubFetch(() => sseResponse([])); // the local service needs a window for its timer
+        reply({ error: { code: 'content_filter' } }, 400);
+        const service = new LocalLLMService({ endpoint: 'http://localhost:1234', modelName: 'm' } as never, {} as App);
+        expect(await service.summarizeText('x')).toMatchObject({ success: false, declined: true });
+        expect(request).toHaveBeenCalledTimes(1);
+    });
+});
