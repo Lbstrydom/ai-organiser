@@ -69,8 +69,10 @@ export function cleanupPorts(plugin: AIOrganiserPlugin): CleanupPorts {
         mayRemove,
         deletesForGood: () => {
             const config = vault as unknown as { getConfig?: (key: string) => unknown };
-            // Unset is Obsidian's own default, the system bin
-            return typeof config.getConfig !== 'function' || config.getConfig('trashOption') === 'none';
+            if (typeof config.getConfig !== 'function') return true;
+            // Unset is Obsidian's own default, the system bin; anything else that is not a bin counts as for good
+            const option = config.getConfig('trashOption');
+            return option !== undefined && option !== 'system' && option !== 'local';
         },
         onlyThisNoteUses: async (path, notePath) => {
             const file = fileAt(path);

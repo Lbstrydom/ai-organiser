@@ -43,6 +43,8 @@ export async function cleanAfterFiling(plugin: AIOrganiserPlugin, notePath: stri
         if (silences.length > 0 && (await answerWithModal(plugin, t.silentTitle, `${describeSilences(plugin, silences)} ${t.silentBody}`, { confirm: t.silentYes, cancel: t.silentNo })) !== 'yes') {
             return { text: t.keptNow };
         }
+        // Switched off while a question stood open
+        if (plugin.settings.recordingCleanup !== 'on') return { text: t.keptNow };
         const done = await binRecording(ports, notePath, silences);
         if (!done.ok) { logger.warn('MeetingPipeline', `The recording could not be cleaned up (${done.error})`); return { text: t.keptNow }; }
         const out = done.value;

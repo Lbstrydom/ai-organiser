@@ -96,8 +96,8 @@ export async function checkRecording(ports: CleanupPorts, notePath: string): Pro
     const marked = front[KEEP_PROPERTY];
     if (marked !== undefined && marked !== false && marked !== 'false') return keep('marked');
     if (entry.stage !== 'written') return keep('not-finished');
-    // Written once is not written still: a note with no section of its own left has no minutes to stand for the recording
-    if (!/^## /m.test(noteText)) return keep('no-summary');
+    // Written once is not written still: with no section that says anything, no minutes stand for the recording
+    if (!/^## .*\r?\n(?:[ \t]*\r?\n)*[ \t]*[^#\s]/m.test(noteText)) return keep('no-summary');
     if (front['aio-later'] !== undefined || ports.notYetFiled(notePath)) return keep('not-filed');
     const edit = ports.replaceEmbed(noteText, notePath, audioPath, REMOVED_LINE);
     if (!edit) return keep('no-embed');
@@ -117,7 +117,7 @@ export async function checkRecording(ports: CleanupPorts, notePath: string): Pro
     if (!bytes) return keep('other-file');
     if ((await sha256Hex(bytes.slice().buffer)) !== entry.audioSha256) return keep('other-file');
     const duration = await ports.durationSec(bytes, audioPath.slice(audioPath.lastIndexOf('.') + 1));
-    if (duration === null || duration <= 0) return keep('length-unknown');
+    if (duration === null || !Number.isFinite(duration) || duration <= 0) return keep('length-unknown');
     if (parsed.lines.some((l) => l.at > duration + CLOCK_SLACK_SEC)) return keep('transcript-mismatch');
     if (!(await ports.onlyThisNoteUses(audioPath, notePath))) return keep('in-use');
     return { kind: 'eligible', found: { notePath, audioPath, noteText, next: edit.next, embed: edit.embed, bytes, stat, silences: silencesIn(parsed.lines, duration) } };

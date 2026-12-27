@@ -54,6 +54,7 @@ describe('where things are', () => {
     });
     it('knows when a delete would be for good', () => {
         expect(ports(plugin({}, 'none')).deletesForGood()).toBe(true);
+        expect(ports(plugin({}, null)).deletesForGood()).toBe(true);
         for (const kind of ['system', 'local', undefined]) expect(ports(plugin({}, kind)).deletesForGood()).toBe(false);
     });
     it('replaces only a line that is the embed of this recording', () => {

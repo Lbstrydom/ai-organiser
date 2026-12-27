@@ -82,6 +82,8 @@ describe('binRecording', () => {
         ['the note is set aside', 'not-filed', (x) => x.notes.set(NOTE, note('aio-later: 2027-01-01\n'))],
         ['the note has no embed line', 'no-embed', (x) => x.notes.set(NOTE, note().replace(`![[${AUDIO}]]`, ''))],
         ['the minutes were taken out of the note', 'no-summary', (x) => x.notes.set(NOTE, note().replace('## Summary', ''))],
+        ['its sections are empty', 'no-summary', (x) => x.notes.set(NOTE, note().replace('Done.\n\nTranscript: [[t]]\n', '\n## Actions\n'))],
+        ['a length that is no number', 'length-unknown', (x) => { x.set.duration = NaN; }],
         ['a protected folder', 'protected', (x) => { x.set.mayRemove = false; }],
         ['permanent delete is set', 'bin-off', (x) => { x.set.forGood = true; }],
         ['another meeting uses the file', 'in-use', (x) => { x.set.entries = [x.entry, { ...x.entry, plaudId: 'p2', meetingId: 'm2' }]; }],
