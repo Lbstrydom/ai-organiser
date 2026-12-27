@@ -358,7 +358,7 @@ export class ProcessView extends ItemView {
 
     private row(list: HTMLElement, item: ProcessItem): () => void {
         const t = this.plugin.t.process;
-        const label: Record<ProcessAction, string> = { review: t.actions.review, retry: t.actions.retry, open: t.actions.open, name: t.actions.name, reviewActions: t.actions.reviewActions, choose: t.actions.choose, setup: t.actions.setup, file: t.actions.file, later: t.actions.later, done: t.actions.done, join: t.actions.join, notMeeting: t.actions.notMeeting, late: t.actions.late, import: t.actions.import, remove: t.actions.remove };
+        const label: Record<ProcessAction, string> = { review: t.actions.review, retry: t.actions.retry, open: t.actions.open, name: t.actions.name, reviewActions: t.actions.reviewActions, choose: t.actions.choose, setup: t.actions.setup, file: t.actions.file, later: t.actions.later, done: t.actions.done, join: t.actions.join, notMeeting: t.actions.notMeeting, late: t.actions.late, import: t.actions.import, remove: t.actions.remove, openTranscript: t.actions.openTranscript };
         const detail = item.group === 'handbacks' && item.detail ? (item.detail === 'new' ? t.handbackNew : plural(t.handbackWaiting, Number(item.detail))) : item.group === 'backToday' && item.detail ? t.backSince.replace('{date}', describeShortDay(item.detail, Date.now())) : item.detail;
         const job = rowJob(item);
         const release = renderActionRow(list, {

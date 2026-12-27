@@ -69,7 +69,7 @@ export function meetingItems(input: MeetingItemsInput): ProcessItem[] {
         if (unnamed && !note && unnamed.notePath === null) {
             // Its note is gone, so nobody can be named: the transcript can be opened, or the line taken off the list. Never counted.
             const title = meetingTitle(unnamed.title);
-            out.push({ sourceId: id, group: 'meetings', title, detail: [startsWithDate(title, unnamed.recorded) ? '' : unnamed.recorded.slice(0, 10), input.text.noNote].filter(Boolean).join(' · '), actions: [...(unnamed.transcriptPath ? ['open' as const] : []), 'remove'], route: { type: 'no-note', meetingId: id }, ...(unnamed.transcriptPath ? { path: unnamed.transcriptPath } : {}), uncounted: true, sort: '' });
+            out.push({ sourceId: id, group: 'meetings', title, detail: [startsWithDate(title, unnamed.recorded) ? '' : unnamed.recorded.slice(0, 10), input.text.noNote].filter(Boolean).join(' · '), actions: [...(unnamed.transcriptPath ? ['openTranscript' as const] : []), 'remove'], route: { type: 'no-note', meetingId: id }, ...(unnamed.transcriptPath ? { path: unnamed.transcriptPath } : {}), uncounted: true, sort: '' });
             continue;
         }
         const pending = note?.actionsPending === true;
