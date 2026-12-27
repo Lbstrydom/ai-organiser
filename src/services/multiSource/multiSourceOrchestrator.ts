@@ -17,7 +17,7 @@
 
 import { TFile } from 'obsidian';
 import { isPdfUrl } from '../../utils/urlValidator';
-import { driveFileId } from '../../utils/pdfSource';
+import { driveFileId, isWebAddress } from '../../utils/pdfSource';
 import { toModelText } from '../../utils/excalidrawContent';
 import { Result, ok, err, BatchResult, BatchError } from '../../core/result';
 import { logger } from '../../utils/logger';
@@ -253,7 +253,9 @@ export class MultiSourceOrchestrator {
                 currentFilePath: opts.currentFilePath,
             });
             if (pdfResult.success && pdfResult.summary) {
-                return { processed: { type: 'pdf', url: path, title: pdfTitle, date: opts.today, success: true }, summary: pdfResult.summary, notice: pdfResult.notice, label: `PDF: ${pdfTitle}` };
+                // An address does not end in the file's name (a Drive link ends in "view?usp=sharing")
+                const title = isWebAddress(path) ? pdfResult.pdfContent?.fileName ?? pdfTitle : pdfTitle;
+                return { processed: { type: 'pdf', url: path, title, date: opts.today, success: true }, summary: pdfResult.summary, notice: pdfResult.notice, label: `PDF: ${title}` };
             }
             return { processed: { type: 'pdf', url: path, title: pdfTitle, date: opts.today, success: false, error: pdfResult.error || 'Failed to summarize PDF' } };
         } catch (e) {

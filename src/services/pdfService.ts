@@ -237,7 +237,10 @@ export class PdfService {
             if (bytes.byteLength > PDF_MAX_BYTES) return { ok: false, error: 'pdf-cannot-split' };
             if (!looksLikePdf(bytes)) {
                 if (!driveId) return { ok: false, error: 'pdf-link-not-pdf' };
-                return { ok: false, error: /quota exceeded/i.test(response.text ?? '') ? 'pdf-download-failed' : 'pdf-link-private' };
+                const text = response.text ?? '';
+                if (/quota exceeded/i.test(text)) return { ok: false, error: 'pdf-download-failed' };
+                // Drive answers a private file with its sign-in page; a shared Word file or picture arrives as itself
+                return { ok: false, error: /<html/i.test(text.slice(0, 2000)) ? 'pdf-link-private' : 'pdf-link-not-pdf' };
             }
             return { ok: true, value: { fileName: this.downloadName(url, response.headers), filePath: url, bytes } };
         } catch (error) {
@@ -338,7 +341,10 @@ export class PdfService {
             try {
                 const url = new URL(filePath);
                 let pathname = decodeURIComponent(url.pathname);
-                if (process.platform === 'win32' && pathname.startsWith('/')) {
+                if (url.host) {
+                    // A network share: file://server/share/x.pdf
+                    pathname = `//${url.host}${pathname}`;
+                } else if (process.platform === 'win32' && pathname.startsWith('/')) {
                     pathname = pathname.slice(1);
                 }
                 return pathMod.normalize(pathname);

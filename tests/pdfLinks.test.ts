@@ -24,4 +24,10 @@ describe('web links to a PDF', () => {
         expect(result.ok).toBe(true);
         expect(asked()).toEqual(['https://example.com/a.pdf']);
     });
+
+    it('says a shared Drive file that is not a PDF is not a PDF', async () => {
+        reply({ status: 200, headers: {}, text: 'PK\u0003\u0004', arrayBuffer: new TextEncoder().encode('PK\u0003\u0004').buffer });
+        const result = await new PdfService({} as App).readOutsidePdfBytes('https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUv/view');
+        expect(result).toEqual({ ok: false, error: 'pdf-link-not-pdf' });
+    });
 });
