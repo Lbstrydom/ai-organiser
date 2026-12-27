@@ -5590,6 +5590,9 @@ export interface Translations {
         reasons: Record<'not-a-meeting' | 'no-recording' | 'no-embed' | 'no-summary' | 'not-finished' | 'not-filed' | 'marked' | 'unnamed-speakers' | 'no-transcript' | 'transcript-mismatch' | 'length-unknown' | 'too-large' | 'protected' | 'other-file' | 'in-use' | 'bin-off' | 'changed' | 'trash-failed', string>;
     };
     meetingNames: {
+        missingLine: string;
+        missingName: string;
+        missingNameTip: string;
         title: string;
         opening: string;
         progress: string;

@@ -34,6 +34,7 @@ import {
 import { fileUnder, planActions, saidIn, type ActionChoices, type ActionPlan, type FiledNames, type KnownActions, type RelabelRequest, type SpeakerNames } from './relabelActions';
 import { createMeetingPeopleStore, watchPeopleFiles, type MeetingPeopleStore, type PeopleHealth } from './meetingPeopleStore';
 import { applyAnswer, labelsWith, needsNames, pickQuotes, speakersKey, speakersOfActions, speakersToName, type AppliedNames, type NamedLines, type Quote } from './namesForMeeting';
+import { speakersStillMissing } from './namesMissing';
 import { linkAttendees } from '../../rhythm/attendeeLinks';
 import { LIMITS, type Answer, type AnswerKind, type AnswerLabel, type MeetingId, type OpenWaiting, type PersonId, type PersonRecord, type WaitingRecord } from './peopleFile';
 import { isoDay, folderOf } from '../../../utils/smallHelpers';
@@ -140,7 +141,14 @@ export interface Rewritten { newActions: number; left?: string; stayed?: number;
 
 interface Receipt { v: 1; meetingId: MeetingId; writeId: string; answers: string[]; actionIds: string[]; speakersOf: Record<string, string[]>; filed?: FiledNames }
 interface NoteInfo { path: string; folder: string; title: string; recorded: string; finished: boolean }
-interface VaultIndex { notes: Map<MeetingId, NoteInfo>; transcripts: Map<MeetingId, string> }
+interface VaultIndex { notes: Map<MeetingId, NoteInfo>; transcripts: Map<MeetingId, string>; voices: Set<MeetingId> }
+
+/** A meeting with speakers still to be named. `notePath` null: its note no longer exists. */
+export interface MissingRow { meetingId: MeetingId; title: string; recorded: string; notePath: string | null; count: number }
+/** Said on the workspace when the list of meetings with missing names changed */
+export const NAMES_MISSING_EVENT = 'ai-organiser:names-missing';
+const MAX_TRANSCRIPT_BYTES = 2 * 1024 * 1024;
+const LOOK_SETTLE_MS = 1000;
 
 const SKIP_GROUP = 25;
 const NOTICE_MS = 10_000;
@@ -165,6 +173,11 @@ export class MeetingNamesService {
     private readonly offs: Array<() => void> = [];
     private index: VaultIndex | null = null;
     private rowCache: NamesRow[] | null = null;
+    private missingRows: MissingRow[] = [];
+    private readonly transcriptLines = new Map<string, { sig: string; lines: TranscriptLine[] }>();
+    private looking: Promise<void> | null = null;
+    private lookAgain = false;
+    private lookTimer: number | null = null;
     private orderCache: { c: CombinedPeople; index: VaultIndex; key: string; ids: PersonId[] } | null = null;
     private syncing: Promise<void> | null = null;
     private again = false;
@@ -212,6 +225,8 @@ export class MeetingNamesService {
         this.store.stop();
         if (this.noticeTimer !== null) window.clearTimeout(this.noticeTimer);
         this.noticeTimer = null;
+        if (this.lookTimer !== null) window.clearTimeout(this.lookTimer);
+        this.lookTimer = null;
     }
 
     private watchNotes(): void {
@@ -237,6 +252,9 @@ export class MeetingNamesService {
         this.index = null;
         this.rowCache = null;
         this.d.emit();
+        // One look after a burst of changes, not one for each
+        if (this.lookTimer !== null) window.clearTimeout(this.lookTimer);
+        this.lookTimer = window.setTimeout(() => { this.lookTimer = null; void this.lookForMissing(); }, LOOK_SETTLE_MS);
     }
 
     /** The journal changed: the rows are worked out again when somebody asks. */
@@ -269,6 +287,7 @@ export class MeetingNamesService {
 
     private async syncOnce(): Promise<void> {
         await this.cleanHints();
+        await this.lookForMissing();
         if (!this.d.journalReady() || !this.d.owns()) return;
         await this.settleReceipts();
         const held = this.held();
@@ -534,6 +553,7 @@ export class MeetingNamesService {
         const { vault, metadataCache } = this.plugin.app;
         const notes = new Map<MeetingId, NoteInfo>();
         const transcripts = new Map<MeetingId, string>();
+        const voices = new Set<MeetingId>();
         for (const f of vault.getMarkdownFiles()) {
             const fm = metadataCache.getFileCache(f)?.frontmatter as Record<string, unknown> | undefined;
             const id = fm?.['aio-meeting-id'];
@@ -542,9 +562,10 @@ export class MeetingNamesService {
                 const recorded = typeof fm?.recorded === 'string' && /^\d{4}-\d{2}-\d{2}/.test(fm.recorded) ? fm.recorded.slice(0, 10) : /^\d{4}-\d{2}-\d{2}/.exec(f.basename)?.[0] ?? '';
                 notes.set(id, { path: f.path, folder: folderOf(f.path), title: f.basename, recorded, finished: fm?.['aio-actions'] !== undefined });
             }
+            else if (typeof id === 'string' && fm?.['aio-note-type'] === 'voice') voices.add(id);
             if (typeof of === 'string' && !transcripts.has(of)) transcripts.set(of, f.path);
         }
-        this.index = { notes, transcripts };
+        this.index = { notes, transcripts, voices };
         return this.index;
     }
 
@@ -583,7 +604,68 @@ export class MeetingNamesService {
 
     /** This note waits for the person to say who was there; the menu of the note then starts with it. */
     namesWaitFor(notePath: string): boolean {
-        return this.wanted() && this.list().some((r) => r.notePath === notePath && (r.state === 'waiting' || r.state === 'answer-missing' || r.state === 'two-answers' || r.state === 'without-names'));
+        if (!this.wanted()) return false;
+        return this.list().some((r) => r.notePath === notePath && (r.state === 'waiting' || r.state === 'answer-missing' || r.state === 'two-answers' || r.state === 'without-names'))
+            || this.missing().some((r) => r.notePath === notePath);
+    }
+
+    // ---- speakers without a name ------------------------------------------------------------------------------------------------
+
+    /** Every meeting whose speakers have no name yet, newest first. Empty while "ask who was there" is off. */
+    missing(): readonly MissingRow[] { return this.on() && !this.stopped ? this.missingRows : []; }
+
+    /** Work the list out again; calls during a run give one more run. */
+    lookForMissing(): Promise<void> {
+        if (!this.on() || this.stopped || !this.started) return Promise.resolve();
+        if (this.looking) { this.lookAgain = true; return this.looking; }
+        this.looking = (async () => {
+            try {
+                do { this.lookAgain = false; await this.lookOnce(); } while (this.lookAgain && !this.stopped);
+            } catch (e) {
+                logger.warn('MeetingPipeline', 'The meetings without names could not be listed', e);
+            } finally {
+                this.looking = null;
+            }
+        })();
+        return this.looking;
+    }
+
+    private async lookOnce(): Promise<void> {
+        const c = this.store.get();
+        const index = this.vaultIndex();
+        const rows: MissingRow[] = [];
+        for (const id of new Set([...index.notes.keys(), ...index.transcripts.keys()])) {
+            if (index.voices.has(id)) continue;
+            const transcriptPath = this.transcriptPath(id);
+            const notePath = this.notePath(id);
+            if (transcriptPath === null || !this.d.allowed(transcriptPath) || (notePath !== null && !this.d.allowed(notePath))) continue;
+            const lines = await this.cachedLines(id, transcriptPath);
+            if (lines === null || !this.d.allowed(notePath ?? transcriptPath, lines.map((l) => l.text).join('\n'))) continue;
+            const count = speakersStillMissing(c, id, lines, await sha(speakersKey(lines))).length;
+            if (count === 0) continue;
+            const note = index.notes.get(id);
+            const name = (notePath ?? transcriptPath).slice((notePath ?? transcriptPath).lastIndexOf('/') + 1).replace(/\.md$/i, '');
+            rows.push({ meetingId: id, title: note?.title ?? name, recorded: note?.recorded ?? /^\d{4}-\d{2}-\d{2}/.exec(name)?.[0] ?? '', notePath, count });
+        }
+        rows.sort((a, b) => b.recorded.localeCompare(a.recorded) || a.title.localeCompare(b.title));
+        if (this.stopped || JSON.stringify(rows) === JSON.stringify(this.missingRows)) return;
+        this.missingRows = rows;
+        this.d.emit();
+        this.plugin.app.workspace.trigger?.(NAMES_MISSING_EVENT);
+    }
+
+    /** A transcript is read again only when the file changed */
+    private async cachedLines(meetingId: MeetingId, path: string): Promise<TranscriptLine[] | null> {
+        const file = this.plugin.app.vault.getAbstractFileByPath(path);
+        if (!(file instanceof TFile) || file.stat.size > MAX_TRANSCRIPT_BYTES) return null;
+        const sig = `${file.stat.mtime}:${file.stat.size}`;
+        const known = this.transcriptLines.get(path);
+        if (known?.sig === sig) return known.lines;
+        const text = await this.d.readText(path);
+        const parsed = text.ok && text.value !== null ? parseTranscriptFile(text.value) : null;
+        if (parsed?.meetingId !== meetingId) return null;
+        this.transcriptLines.set(path, { sig, lines: parsed.lines });
+        return parsed.lines;
     }
 
     // ---- what waits ----------------------------------------------------------------------------------------------------------------

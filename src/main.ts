@@ -30,6 +30,7 @@ import { dayString } from './services/filing/laterDate';
 import { isInsideOrEqual, normalisePath } from './core/protectedPaths';
 import { meetingLivePreviewExtension } from './ui/meetingLivePreview';
 import { MeetingFilesLine } from './ui/meetingFilesLine';
+import { registerNamesMissingLine } from './ui/namesMissingLine';
 import { meetingActionsButtonExtension, meetingActionsButtonPostProcessor, type ActionsButtonDeps } from './ui/meetingActionsButton';
 import { plaudImportActive } from './services/plaudImport/plaudGate';
 import { noteFilingOn } from './services/filing/filingGate';
@@ -1612,6 +1613,8 @@ export default class AIOrganiserPlugin extends Plugin {
         this.registerMarkdownPostProcessor(meetingActionsButtonPostProcessor(actionsButton));
         this.registerEditorExtension([meetingActionsButtonExtension(actionsButton)]);
         new MeetingFilesLine(this).register();
+        // Registered after the files line: in Reading view the last one inserted stands first, right under the title
+        registerNamesMissingLine(this);
         this.registerEditorExtension([meetingLivePreviewExtension()]);
         // "Last met" at the top of a person's note: drawn, never written. Nothing is drawn with the switch off or without a people folder.
         let blockWatched = false;
