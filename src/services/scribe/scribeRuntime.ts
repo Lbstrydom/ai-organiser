@@ -272,7 +272,7 @@ export class ScribeRuntime {
             if (!plan.ok) continue;
             if (plan.value.fresh === 0 && plan.value.unread === 0 && plan.value.notePath !== null && !group.ask) {
                 // Nothing new in it (the same export shared again): noted, nothing written to the note.
-                const noted = await runSource(this.env(() => Promise.resolve(err<string>('scribe-unread'))), plan.value);
+                const noted = await runSource({ ...this.env(() => Promise.resolve(err<string>('scribe-unread'))), looking: true }, plan.value);
                 if (!noted.ok) { this.problem = noted.error; continue; }
                 for (const f of files) this.chosen.delete(f.sha);
                 continue;

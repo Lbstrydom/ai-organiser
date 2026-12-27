@@ -50,6 +50,8 @@ export interface ImportEnv {
     style: KindleHighlightStyle;
     cover: boolean;
     now(): number;
+    /** A look at the folder, not the person's click: the note is not written. */
+    looking?: boolean;
     text: { unread: string; newReading: string };
 }
 
@@ -412,7 +414,7 @@ async function runSourceNow(env: ImportEnv, plan: SourcePlan, signal?: AbortSign
         if (!content.ok) return err(content.error);
         const written = await env.notes.create(path, content.value);
         if (!written.ok) return err(written.error);
-    } else if (built.value.length > 0 || plan.kind === 'notebook') {
+    } else if (built.value.length > 0 || (plan.kind === 'notebook' && !env.looking)) {
         const written = await updateNote(env, plan, path, built.value);
         if (!written.ok) return err(written.error);
     }

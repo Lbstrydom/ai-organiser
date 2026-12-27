@@ -113,7 +113,7 @@ export async function planFile(parsed: ParsedBook | ParsedNotebook, sourceId: st
     const take = (c: Candidate, b: Block): void => {
         used.add(b);
         ids[c.index] = b.id;
-        if (b.unread) unread.push({ candidate: c, id: b.id });
+        if (b.unread && !b.supersededBy) unread.push({ candidate: c, id: b.id });
     };
     for (const c of candidates) {
         const b = standing.find((k) => !used.has(k) && k.fp === c.fp);
