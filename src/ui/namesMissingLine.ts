@@ -1,5 +1,5 @@
 /**
- * "2 speakers have no name yet", under the title of a meeting note, with the button that opens the names window. Drawn in Reading view and
+ * "2 speakers without a name", under the title of a meeting note, with the button that opens the names window. Drawn in Reading view and
  * Live Preview, never written, and gone once every speaker has a name or the person said they do not know.
  */
 import { debounce } from 'obsidian';
@@ -20,7 +20,10 @@ export function registerNamesMissingLine(plugin: AIOrganiserPlugin): void {
                 line.className = 'ai-organiser-meeting-files-line';
                 const say = doc.createElement('span');
                 say.textContent = plural(plugin.t.meetingNames.missingLine, row.count);
-                line.append(say, lineButton(doc, plugin.t.meetingNames.missingName, () => openMeetingNames(plugin, row.meetingId)));
+                const name = lineButton(doc, plugin.t.meetingNames.missingName, () => openMeetingNames(plugin, row.meetingId));
+                // The short word on screen; the whole of it for a screen reader and on hover
+                name.setAttribute('aria-label', plugin.t.meetingNames.missingNameTip);
+                line.append(say, name);
                 return line;
             },
         };

@@ -5566,6 +5566,7 @@ export interface Translations {
     meetingNames: {
         missingLine: string;
         missingName: string;
+        missingNameTip: string;
         title: string;
         opening: string;
         progress: string;
