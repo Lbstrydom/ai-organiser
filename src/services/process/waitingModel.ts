@@ -107,9 +107,10 @@ export function moveToFiling(groups: readonly ProcessGroupResult[]): ProcessGrou
     const followed = new Set(meetings.items.flatMap((i) => (i.route.type === 'join' && i.route.meetingId ? [i.route.meetingId] : i.sourceId.startsWith('late:') ? [i.sourceId.slice(5)] : [])));
     const move = meetings.items.filter((i) => i.route.type === 'file-note' && !followed.has(i.sourceId));
     if (move.length === 0) return [...groups];
+    const moved = new Set(move);
     const paths = new Set(move.map((i) => i.path));
     return groups.map((g) => {
-        if (g.group === 'meetings') return { ...g, items: g.items.filter((i) => !move.includes(i)) };
+        if (g.group === 'meetings') return { ...g, items: g.items.filter((i) => !moved.has(i)) };
         if (g.group === 'filing') return { ...g, items: [...move.map((i): ProcessItem => ({ ...i, group: 'filing' })), ...g.items.filter((i) => !paths.has(i.path))] };
         return g;
     });

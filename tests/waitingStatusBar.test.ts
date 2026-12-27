@@ -81,3 +81,10 @@ describe('the status item follows the store', () => {
         platform.isMobile = false;
     });
 });
+
+describe('what the counter names', () => {
+    it('keeps the notes to file beside the meetings, however many other things wait', () => {
+        const s = buildSnapshot(1, [row('meetings', 2), row('captures', 10), row('filing', 3)], { newRecordings: 0, processing: 0, reading: 0, signedOut: false });
+        expect(waitingStatus(s, t)!.text).toBe('2 meetings · 3 notes · +10');
+    });
+});

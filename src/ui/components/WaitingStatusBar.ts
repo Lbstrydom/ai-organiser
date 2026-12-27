@@ -25,8 +25,8 @@ export function waitingStatus(s: WaitingSnapshot | null, t: Translations['proces
     if (s.reading > 0) parts.push(plural(t.statusReading, s.reading));
     const tip = parts.length > 0 ? `${parts.join(', ')}. ${t.statusTip}` : t.statusTip;
     if (s.count > 0) {
-        // Meetings first, then the largest other kind, then how many more wait: short enough for a narrow window, the tip has all.
-        const others = PROCESS_GROUPS.filter((g) => g !== 'meetings' && s.parts[g] > 0).sort((a, b) => s.parts[b] - s.parts[a]);
+        // Meetings first, then the notes to file (else the largest other kind), then how many more wait: short enough for a narrow window, the tip has all.
+        const others = PROCESS_GROUPS.filter((g) => g !== 'meetings' && s.parts[g] > 0).sort((a, b) => Number(b === 'filing') - Number(a === 'filing') || s.parts[b] - s.parts[a]);
         const say = (g: (typeof others)[number]): string => plural(g === 'filing' ? t.statusNotes : t.statusParts[g], s.parts[g]);
         const shown = [...(s.parts.meetings > 0 ? [plural(t.statusParts.meetings, s.parts.meetings)] : []), ...others.slice(0, 1).map(say)];
         const rest = others.slice(1).reduce((n, g) => n + s.parts[g], 0);
