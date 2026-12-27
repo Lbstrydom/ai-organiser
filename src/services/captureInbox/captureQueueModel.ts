@@ -1,6 +1,7 @@
 /**
  * What the queue modal and the status bar show, derived from the journal. Pure.
  */
+import { endSentence } from './providerErrorText';
 import type { CaptureEntry, CaptureJournal, CaptureSource, CaptureStage, CaptureState, SkipReason } from './captureTypes';
 import { MAX_AWAITING_REVIEW } from './captureTypes';
 import { awaitingCount } from './captureJournal';
@@ -18,8 +19,10 @@ export interface QueueRow {
     reviewable: boolean;
     retriable: boolean;
     skippable: boolean;
-    /** Marked processed: hidden unless asked for, so its Undo stays reachable */
+    /** Marked processed, so there is an Undo */
     processed: boolean;
+    /** Accepted or organised: the person has decided. Listed under Done and not counted as waiting. */
+    done: boolean;
     /** For a capture that is still settling: about how many seconds are left (never negative) */
     settleSeconds?: number;
     /** The last failure, in one line, for a failed capture */
@@ -73,9 +76,9 @@ export function settleRemainingMs(entry: Pick<CaptureEntry, 'observed'>, now: nu
     return Math.max(0, stabilityMs - (now - since));
 }
 
-export function buildQueue(journal: CaptureJournal, now: number, opts: { includeProcessed?: boolean; stabilityMs?: number } = {}): QueueRow[] {
+export function buildQueue(journal: CaptureJournal, now: number, opts: { stabilityMs?: number } = {}): QueueRow[] {
     return Object.values(journal.entries)
-        .filter((e) => (isProcessed(e) ? !!opts.includeProcessed : LISTED.has(e.state) || stillInInbox(e)))
+        .filter((e) => isProcessed(e) || LISTED.has(e.state) || stillInInbox(e))
         .map((e): QueueRow => ({
             id: e.id,
             title: rowTitle(e),
@@ -89,6 +92,7 @@ export function buildQueue(journal: CaptureJournal, now: number, opts: { include
             reviewable: e.state === 'awaiting_review' || e.state === 'accepted' || e.state === 'organised' || (e.state === 'waiting_for_stable' && !!e.needsConfirm),
             retriable: e.state === 'failed',
             processed: isProcessed(e),
+            done: e.state === 'accepted' || e.state === 'organised',
             settleSeconds: e.state === 'waiting_for_stable' && !e.needsConfirm && e.waitReason !== 'attachment' && e.waitReason !== 'empty' && opts.stabilityMs !== undefined && settleRemainingMs(e, now, opts.stabilityMs) > 0 ? settleSeconds(e, now, opts.stabilityMs) : undefined,
             waitingForAttachment: e.state === 'waiting_for_stable' && !e.needsConfirm && e.waitReason === 'attachment',
             waitingForText: e.state === 'waiting_for_stable' && !e.needsConfirm && e.waitReason === 'empty',
@@ -98,6 +102,11 @@ export function buildQueue(journal: CaptureJournal, now: number, opts: { include
             skippable: e.state === 'awaiting_review' || e.state === 'failed' || (e.state === 'waiting_for_stable' && !!e.needsConfirm),
         }))
         .sort((a, b) => Number(a.processed) - Number(b.processed) || (ORDER[a.state] ?? 9) - (ORDER[b.state] ?? 9) || a.ageMs - b.ageMs);
+}
+
+/** Why a capture failed and what to do: what was recorded, and the help of the step that failed (reading, when none is known) */
+export function failedLine(row: Pick<QueueRow, 'errorText' | 'failedStage'>, help: Readonly<Partial<Record<string, string>>>): string {
+    return [row.errorText, help[row.failedStage ?? 'read'] ?? help.read].filter((x): x is string => !!x).map(endSentence).join(' ');
 }
 
 /** Rows that are only waiting (settling or in line): they need nothing from the user, so a long run of them is summarised. */

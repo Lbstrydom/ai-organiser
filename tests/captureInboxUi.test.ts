@@ -111,22 +111,15 @@ describe('queue rows', () => {
     expect(rows.find((r) => r.id === 'Inbox/o.md')).toMatchObject({ reviewable: true, skippable: false });
   });
 
-  it('marked rows come back on request, last, so the mark can be undone', () => {
+  it('accepted, organised and processed rows are done: listed last or with the finished, only a processed one has an Undo', () => {
     let j = emptyJournal();
     j = upsertEntry(j, mk('Inbox/o.md', 'organised', { processedAt: 5 }));
     j = upsertEntry(j, mk('Inbox/b.md', 'accepted'));
+    j = upsertEntry(j, mk('Inbox/r.md', 'awaiting_review'));
+    j = upsertEntry(j, mk('Inbox/w.md', 'accept_pending_write'));
     expect(processedCount(j)).toBe(1);
-    const rows = buildQueue(j, 10_000, { includeProcessed: true });
-    expect(rows.map((r) => [r.id, r.processed])).toEqual([['Inbox/b.md', false], ['Inbox/o.md', true]]);
-    expect(rows[1]).toMatchObject({ reviewable: true });
-  });
-
-  it('a capture marked processed drops out of the queue', () => {
-    let j = emptyJournal();
-    j = upsertEntry(j, mk('Inbox/o.md', 'organised', { processedAt: 5 }));
-    j = upsertEntry(j, mk('Inbox/a.md', 'accepted', { processedAt: 5 }));
-    j = upsertEntry(j, mk('Inbox/b.md', 'accepted'));
-    expect(buildQueue(j, 10_000).map((r) => r.id)).toEqual(['Inbox/b.md']);
+    const rows = buildQueue(j, 10_000);
+    expect(rows.map((r) => [r.id, r.done, r.processed])).toEqual([['Inbox/r.md', false, false], ['Inbox/w.md', false, false], ['Inbox/b.md', true, false], ['Inbox/o.md', true, true]]);
   });
 
   it('offers only the actions that fit the state', () => {

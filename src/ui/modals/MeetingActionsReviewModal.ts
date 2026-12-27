@@ -8,7 +8,8 @@ import { markJob } from '../components/jobNotice';
 import { meetingActionsDestination } from '../../services/meetingPipeline/meetingDestination';
 import { App, Modal, Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
-import { describeError, formatGuidance } from '../../core/friendlyErrors';
+import { describeError, formatGuidance, isGuidanceCode } from '../../core/friendlyErrors';
+import { drawDoneFold } from '../components/doneFold';
 import { titleWithoutDay } from '../../utils/dateInTitle';
 import { plural } from '../../utils/plural';
 import { logger } from '../../utils/logger';
@@ -276,10 +277,7 @@ export class MeetingActionsReviewModal extends Modal {
         const inOrder = (list: ReviewMeeting[]): ReviewMeeting[] => [...list.filter((m) => m === focus), ...list.filter((m) => m !== focus)];
         for (const m of inOrder(toReview)) this.renderMeeting(el, m, reviewer === 'this', m.notePath === first);
         if (done.length > 0) {
-            const fold = el.createEl('details', { cls: 'ai-organiser-meeting-done' });
-            fold.open = this.doneOpen ?? showDone;
-            fold.addEventListener('toggle', () => { this.doneOpen = fold.open; });
-            fold.createEl('summary', { text: t.doneHeading.replace('{count}', String(done.length)) });
+            const fold = drawDoneFold(el, this.plugin.t, done.length, this.doneOpen ?? showDone, (open) => { this.doneOpen = open; });
             for (const m of inOrder(done)) this.renderMeeting(fold, m, reviewer === 'this', showDone && m === focus);
         }
         // Nothing to review and nothing marked for tracking: no buttons to explain or press
@@ -357,7 +355,7 @@ export class MeetingActionsReviewModal extends Modal {
             void openExistingNote(this.app, m.notePath, this.plugin.t.process.noteMissing).then((opened) => { if (opened) this.close(); });
         });
         // A note whose actions could not be read says why, and what to do, instead of showing no rows
-        if (m.blocked) details.createEl('p', { cls: 'ai-organiser-meeting-error', text: formatGuidance(describeError(this.plugin.t, m.blocked)) });
+        if (m.blocked) details.createEl('p', { cls: 'ai-organiser-meeting-error', text: m.blocked === 'meeting-note-layout-unclear' ? t.noteUnclear : formatGuidance(describeError(this.plugin.t, m.blocked)) });
         const groups = groupRows(m.rows);
         // Folded only below something that is the person's: a meeting without that has nothing to put first.
         const own = groups[0]?.owner === 'mine';
@@ -496,7 +494,9 @@ export class MeetingActionsReviewModal extends Modal {
         if (label !== '') body.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${label}` });
         if (row.ownerKind === 'unassigned' && row.state === 'open' && !list.closest('.ai-organiser-meeting-fold')) body.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${t.noOwner}` });
         if (row.inList) body.createSpan({ cls: 'ai-organiser-meeting-in-list', text: ` · ${(row.inList.tool === 'planner' ? t.inPlanner : t.inSharedList).replace('{task}', () => row.inList?.task ?? '')}` });
-        if (row.code) body.createDiv({ cls: 'ai-organiser-meeting-error', text: formatGuidance(describeError(this.plugin.t, row.code)) });
+        // A failed row always says why, in words: a send with no reason, or one nothing is written for, is "Google Tasks did not take it"
+        const why = row.state === 'failed' && !(row.code && isGuidanceCode(row.code)) ? 'export-failed' : row.code;
+        if (why) body.createDiv({ cls: 'ai-organiser-meeting-error', text: formatGuidance(describeError(this.plugin.t, why)) });
         if (row.state === 'other-person') text.addClass('ai-organiser-meeting-muted');
         if (!canAct) return;
         const actions = body.createSpan({ cls: 'ai-organiser-meeting-row-actions' });

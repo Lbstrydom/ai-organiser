@@ -163,7 +163,7 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
     // Where recordings are not handled (a phone), a held note is still listed, to open or to let go.
     else if (joinNotes) adapters.push({ group: 'meetings', read: () => ok(withPlaceholders([], joinNotes, new Map(recentMeetings(plugin).map((m) => [m.meetingId, m.title])), t.meetingJoin).map((i) => ({ ...i, actions: i.actions.filter((a) => a !== 'join') }))) });
     else if (joinFailed.error) adapters.push({ group: 'meetings', read: () => err('unknown') });
-    if (ctl) adapters.push({ group: 'captures', read: () => ok(captureItems(ctl.store.get(), Date.now(), ctl.stabilityMs())) });
+    if (ctl) adapters.push({ group: 'captures', read: () => ok(captureItems(ctl.store.get(), Date.now(), ctl.stabilityMs(), plugin.t.captureInbox.failedHelp)) });
     if (handbackActive(plugin)) adapters.push({ group: 'handbacks', read: () => ok([...handbackItems(s.aiHandbacks, (p) => plugin.app.vault.getAbstractFileByPath(p) instanceof TFile), ...newHandbackItems(inboxHandbacks(plugin), s.aiHandbacks)]) });
     // Held rows are about the Google export and their Retry is its command, so the group exists only while that export does.
     if (isFeatureEnabled(s, 'google-tasks-export')) adapters.push({ group: 'held', read: () => ok(heldItems(s.sweepApprovals)) });

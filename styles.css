@@ -11229,3 +11229,7 @@ button.ai-organiser-scribe-found {
     white-space: normal;
     overflow-wrap: anywhere;
 }
+
+/* Done rows in the hand-back and capture windows: there, but not asking for anything */
+.ai-organiser-meeting-done .ai-organiser-done-row .setting-item-name,
+.ai-organiser-meeting-done .ai-organiser-capture-row-title { color: var(--text-muted); }
