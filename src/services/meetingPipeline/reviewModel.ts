@@ -68,7 +68,7 @@ export interface ReviewModel { meetings: ReviewMeeting[]; pending: number }
 
 const claimedIn = (l: MeetingActionsLedger, key: string): boolean => currentRevision(l, key)?.claimed === true;
 
-/** A row in one of these states is still "to review" in the window: the one rule for the window's count and for any line that counts the same. */
+/** A row in one of these states waits for the person's answer. A meeting with one (or with a queued row) is to review: `standing`. */
 export const isPendingState = (s: RowState): boolean => s === 'open' || s === 'failed' || s === 'changed' || s === 'needs-id' || s === 'quarantined' || s === 'unknown';
 
 /** An action line that is not ticked and not another person's waits for the person's decision; another person's is only tracked on request. */

@@ -5870,6 +5870,7 @@ export interface Translations {
         stateQueued: string;
         stateSent: string;
         stateFailed: string;
+        noteUnclear: string;
         stateUnknown: string;
         stateChanged: string;
         stateQuarantined: string;
@@ -6078,7 +6079,7 @@ export interface Translations {
         rejected: Record<'unknown-id' | 'duplicate-id' | 'stale-mapping', string>;
         rememberName: string;
         sections: Record<'decisions' | 'actions' | 'deliverables' | 'questions', string>;
-        itemDone: string;
+        nothingLeft: string;
         longItem: string;
         deliverableNote: string;
         moreItems: string;
@@ -6379,8 +6380,6 @@ export interface Translations {
         processedLine: string;
         undoProcessed: string;
         rowProcessed: string;
-        showProcessed: string;
-        hideProcessed: string;
         unmarkedNotice: string;
         noteTextLabel: string;
         machineTextLabel: string;

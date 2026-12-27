@@ -6,10 +6,11 @@
  * Groups in this version: new recordings, meetings (one row each, built in `waitingModel.ts`), captures to review, AI hand-backs, and items
  * the export is holding. (Filing, agendas and script-update holds beyond the export's own are not owned by anything yet.)
  */
+import { isOpenItem } from '../aiWorkspaces/handbackJournal';
 import type { Result } from '../../core/result';
 import { logger } from '../../utils/logger';
 import type { CaptureJournal } from '../captureInbox/captureTypes';
-import { buildQueue } from '../captureInbox/captureQueueModel';
+import { buildQueue, failedLine, type QueueRow } from '../captureInbox/captureQueueModel';
 import type { HandbackRecord } from '../aiWorkspaces/handbackJournal';
 import type { ApprovalRecord } from '../inboxSweep/sweepLedger';
 import type { ReportItem } from '../inboxSweep/sweepReport';
@@ -85,15 +86,21 @@ export async function projectProcess(adapters: readonly ProcessAdapter[]): Promi
 
 // ─── The adapters' pure halves ───────────────────────────────────────────────
 
+/** A failed capture's row says why, also when nothing was recorded about it */
+function failureDetail(r: QueueRow, failedHelp: Readonly<Partial<Record<string, string>>> | undefined): { detail?: string } {
+    const detail = r.state === 'failed' && failedHelp ? failedLine(r, failedHelp) : r.errorText;
+    return detail ? { detail } : {};
+}
+
 /** Captures waiting for a review or failed (the capture owner's own queue model decides which). */
-export function captureItems(journal: CaptureJournal, now: number, stabilityMs: number): ProcessItem[] {
+export function captureItems(journal: CaptureJournal, now: number, stabilityMs: number, failedHelp?: Readonly<Partial<Record<string, string>>>): ProcessItem[] {
     return buildQueue(journal, now, { stabilityMs })
-        .filter((r) => r.reviewable || r.retriable)
+        .filter((r) => !r.done && (r.reviewable || r.retriable))
         .map((r): ProcessItem => ({
             sourceId: r.id,
             group: 'captures',
             title: r.title,
-            ...(r.errorText ? { detail: r.errorText } : {}),
+            ...failureDetail(r, failedHelp),
             actions: r.retriable ? ['retry', 'open'] : ['review'],
             route: { type: 'command', id: 'review-captures' },
         }));
@@ -105,12 +112,11 @@ const base = (path: string): string => path.slice(path.lastIndexOf('/') + 1).rep
 export function handbackItems(records: Readonly<Record<string, HandbackRecord>>, exists: (path: string) => boolean): ProcessItem[] {
     const out: ProcessItem[] = [];
     for (const r of Object.values(records)) {
-        const waiting = Object.values(r.items).filter((i) => i.state === 'pending' || i.state === 'failed' || i.state === 'applying').length;
-        // Deliverables are listed in the review but never applied in this version, so they do not keep a hand-back open.
-        const actionable = Object.values(r.items).filter((i) => i.section !== 'deliverables' && (i.state === 'pending' || i.state === 'failed' || i.state === 'applying')).length;
-        if (actionable === 0 || waiting === 0 || !exists(r.notePath)) continue;
+        const open = Object.values(r.items).filter(isOpenItem);
+        const actionable = open.length;
+        if (actionable === 0 || !exists(r.notePath)) continue;
         // Failure is judged on the same items that keep the hand-back open.
-        const failed = Object.values(r.items).some((i) => i.section !== 'deliverables' && i.state === 'failed');
+        const failed = open.some((i) => i.state === 'failed');
         out.push({
             sourceId: r.id,
             group: 'handbacks',

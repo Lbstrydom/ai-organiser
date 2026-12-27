@@ -21,7 +21,7 @@ import type { NoteProposals } from '../inboxSweep/sweepService';
 import type { SweepItem } from '../prompts/sweepPrompts';
 import { logger } from '../../utils/logger';
 import { addUnderHeading, appliedIds } from './handoffNoteEdit';
-import { freeze, prune, recoverApplying, setState, withProject, type HandbackRecord, type ItemState } from './handbackJournal';
+import { dismissOpen, freeze, prune, recoverApplying, setState, supersede, withProject, type HandbackRecord, type ItemState } from './handbackJournal';
 import { handbackIdOf, itemId, parseHandoff, type HandoffItem, type HandoffParse } from './handoffParser';
 import { mappingKey, rankProjects, type MatchResult } from './handoffMatch';
 import { aiWorkspacesActive, getWorkspace } from './workspaceService';
@@ -35,6 +35,8 @@ export interface ReviewItem {
     id: string;
     item: HandoffItem;
     state: ItemState;
+    /** Why it failed (a guidance code), for the window */
+    error?: string;
 }
 
 export interface PreparedHandback {
@@ -63,12 +65,67 @@ function serial<T>(plugin: AIOrganiserPlugin, id: string, fn: () => Promise<T>):
     return turns(id, fn);
 }
 
+/** Every change to the journal, one at a time across all hand-backs, so no save and no roll-back can lose another's change */
+const writers = new WeakMap<object, ReturnType<typeof oneAtATimeByKey>>();
+
+/** Read the journal now, transform it, save it; null = no change, nothing is saved. A failed save puts the journal back and throws. */
+function write(plugin: AIOrganiserPlugin, id: string, change: (all: Record<string, HandbackRecord>) => Record<string, HandbackRecord> | null): Promise<void> {
+    let turns = writers.get(plugin);
+    if (!turns) { turns = oneAtATimeByKey(); writers.set(plugin, turns); }
+    return turns('journal', async () => {
+        const before = plugin.settings.aiHandbacks;
+        const next = change(before);
+        if (next === null) return;
+        plugin.settings.aiHandbacks = prune(next, id);
+        try { await plugin.saveSettings(); } catch (e) { plugin.settings.aiHandbacks = before; throw e; }
+    });
+}
+
 /** Change one record: read it now, transform it, save it. */
 async function update(plugin: AIOrganiserPlugin, id: string, change: (current: HandbackRecord | undefined) => HandbackRecord): Promise<HandbackRecord> {
-    const next = change(plugin.settings.aiHandbacks[id]);
-    plugin.settings.aiHandbacks = prune({ ...plugin.settings.aiHandbacks, [id]: next });
-    await plugin.saveSettings();
-    return next;
+    let next: HandbackRecord | undefined;
+    await write(plugin, id, (all) => { next = change(all[id]); return { ...all, [id]: next }; });
+    return next as HandbackRecord;
+}
+
+/**
+ * Check one record and change it in the SAME turn of the journal, so nothing can fall between the two (a newer version opened
+ * meanwhile is seen). A refusal saves nothing.
+ */
+async function decide(plugin: AIOrganiserPlugin, id: string, change: (current: HandbackRecord) => Result<HandbackRecord>): Promise<Result<HandbackRecord>> {
+    let result: Result<HandbackRecord> = err('unknown');
+    await write(plugin, id, (all) => {
+        const current = all[id];
+        result = current ? change(current) : err('unknown');
+        return result.ok ? { ...all, [id]: result.value } : null;
+    });
+    return result;
+}
+
+/** A choice made in the window: under the hand-back's own turn, and never a throw */
+function choose(plugin: AIOrganiserPlugin, id: string, change: (current: HandbackRecord) => Result<HandbackRecord>): Promise<Result<HandbackRecord>> {
+    return serial(plugin, id, async () => {
+        try {
+            return handbackActive(plugin) ? await decide(plugin, id, change) : err('unknown');
+        } catch (e) {
+            logger.error('AiWorkspaces', 'Could not save the hand-back choice', e);
+            return err('unknown');
+        }
+    });
+}
+
+/** "Nothing to track here": nothing is written to any note */
+export function dismissOpenItems(plugin: AIOrganiserPlugin, id: string): Promise<Result<HandbackRecord>> {
+    return choose(plugin, id, (record) => (Object.values(record.items).some((i) => i.replaced) ? err('handback-replaced') : ok(dismissOpen(record))));
+}
+
+/** Takes back "Nothing to track here" for one item */
+export function undoDismiss(plugin: AIOrganiserPlugin, id: string, itemId: string): Promise<Result<HandbackRecord>> {
+    return choose(plugin, id, (record) => {
+        const item = record.items[itemId];
+        if (item?.replaced) return err('handback-replaced');
+        return item?.state === 'declined' ? ok(setState(record, itemId, 'pending')) : err('unknown');
+    });
 }
 
 const sectionItems = (p: HandoffParse): HandoffItem[] => [...p.decisions, ...p.actions, ...p.deliverables, ...p.questions];
@@ -104,8 +161,14 @@ async function prepareUnsafe(plugin: AIOrganiserPlugin, file: TFile, text: strin
         }
         // Items are frozen the first time the review opens; a re-read never changes a frozen hand-back. Nothing else is applying
         // here (the work on one hand-back is serialised), so an `applying` item is an interrupted one and goes back to pending.
-        const record = await update(plugin, id, (current) => recoverApplying(freeze(current, id, file.path, new Date().toISOString(), ids)));
-        for (const r of items) r.state = record.items[r.id]?.state ?? 'pending';
+        // The note was just read and is this version: what older versions of it still held is no longer counted.
+        await write(plugin, id, (all) => supersede({ ...all, [id]: recoverApplying(freeze(all[id], id, file.path, new Date().toISOString(), ids)) }, id));
+        const record = plugin.settings.aiHandbacks[id];
+        for (const r of items) {
+            const saved = record?.items[r.id];
+            r.state = saved?.state ?? 'pending';
+            if (saved?.error) r.error = saved.error;
+        }
 
         const service = getProjectService(plugin);
         if (!service) return err('unknown');
@@ -167,12 +230,25 @@ async function applyUnsafe(plugin: AIOrganiserPlugin, prepared: PreparedHandback
         const projectFile = plugin.app.vault.getAbstractFileByPath(project.value.notePath);
         if (!(projectFile instanceof TFile)) return err('project-not-found');
 
+        // A window left open while a newer version of the note was opened writes nothing
+        const replaced = (ids: Iterable<string>): boolean => [...ids].some((i) => plugin.settings.aiHandbacks[prepared.id]?.items[i]?.replaced === true);
+        if (replaced(choice.ticked)) return err('handback-replaced');
+
         const frozen = prepared.items.map((i) => ({ id: i.id, section: i.item.section }));
         const previousProject = plugin.settings.aiHandbacks[prepared.id]?.projectId;
         await update(plugin, prepared.id, (cur) => withProject(freeze(cur, prepared.id, prepared.notePath, new Date().toISOString(), frozen), choice.projectId));
         const stateOf = (id: string): ItemState => plugin.settings.aiHandbacks[prepared.id]?.items[id]?.state ?? 'pending';
         const set = (id: string, state: ItemState, error?: string): Promise<HandbackRecord> => update(plugin, prepared.id, (cur) => setState(cur ?? freeze(undefined, prepared.id, prepared.notePath, '', frozen), id, state, error));
-        const todo = (section: HandoffItem['section']): ReviewItem[] => prepared.items.filter((i) => i.item.section === section && choice.ticked.has(i.id) && stateOf(i.id) !== 'applied');
+        /**
+         * Marks the items as being applied, all or none: refused when a newer version of the note was opened since, or an item was
+         * left alone or applied. `applying` is claimable: applying runs one at a time per hand-back, so it was interrupted.
+         */
+        const claim = async (ids: readonly string[]): Promise<Result<HandbackRecord>> => decide(plugin, prepared.id, (cur) => {
+            if (ids.some((i) => cur.items[i]?.replaced)) return err('handback-replaced');
+            if (ids.some((i) => !cur.items[i] || cur.items[i].state === 'declined' || cur.items[i].state === 'applied')) return err('unknown');
+            return ok(ids.reduce((r, i) => setState(r, i, 'applying'), cur));
+        });
+        const todo = (section: HandoffItem['section']): ReviewItem[] => prepared.items.filter((i) => i.item.section === section && choice.ticked.has(i.id) && stateOf(i.id) !== 'applied' && stateOf(i.id) !== 'declined');
         const outcome: ApplyOutcome = { applied: 0, failed: 0, declined: 0 };
 
         // 1. Decisions and questions: ONE reviewed edit to the project note.
@@ -192,7 +268,8 @@ async function applyUnsafe(plugin: AIOrganiserPlugin, prepared: PreparedHandback
         questions = questions.filter((i) => !already.has(i.id));
 
         if (decisions.length + questions.length > 0) {
-            for (const i of [...decisions, ...questions]) await set(i.id, 'applying');
+            const claimed = await claim([...decisions, ...questions].map((i) => i.id));
+            if (!claimed.ok) return err(claimed.error);
             const link = `[[${noteFile.basename}]]`;
             const decisionLines = decisions.map((i) => {
                 const claim = (i.item as { claim?: string }).claim === 'decided' ? 'stated as decided in chat' : 'proposed by AI';
@@ -226,7 +303,8 @@ async function applyUnsafe(plugin: AIOrganiserPlugin, prepared: PreparedHandback
         // 2. Next actions: rows in the sweep review, with the project already linked.
         const actions = todo('actions');
         if (actions.length > 0) {
-            for (const i of actions) await set(i.id, 'applying');
+            const claimed = await claim(actions.map((i) => i.id));
+            if (!claimed.ok) return ok({ ...outcome, error: claimed.error });
             const text = await plugin.app.vault.read(noteFile);
             const contexts = resolveSweepContexts(plugin.settings);
             const items: SweepItem[] = actions.map((i) => {

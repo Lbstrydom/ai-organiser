@@ -134,7 +134,7 @@ describe('a plain note needs no Accept', () => {
     expect(buildQueue(s.journal, 2000).map((r) => r.id)).toEqual([PLAIN]);
     expect((await setCaptureProcessed(s.writer, PLAIN, true)).ok).toBe(true);
     expect(s.vault.files.get(PLAIN)).toBe(PLAIN_TEXT);
-    expect(buildQueue(s.journal, 2000)).toEqual([]);
+    expect(buildQueue(s.journal, 2000).map((r) => r.done)).toEqual([true]);
     expect((await setCaptureProcessed(s.writer, PLAIN, false)).ok).toBe(true);
     expect(buildQueue(s.journal, 2000)).toHaveLength(1);
   });

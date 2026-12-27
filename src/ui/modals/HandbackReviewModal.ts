@@ -1,7 +1,10 @@
 import { App, Modal, Notice, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
-import { applyHandback, type PreparedHandback, type ReviewActions } from '../../services/aiWorkspaces/handbackService';
+import { applyHandback, dismissOpenItems, undoDismiss, type PreparedHandback, type ReviewActions, type ReviewItem } from '../../services/aiWorkspaces/handbackService';
+import { isOpenItem, type HandbackRecord } from '../../services/aiWorkspaces/handbackJournal';
+import { drawDoneFold } from '../components/doneFold';
+import type { Result } from '../../core/result';
 import { parseItemRef, type HandoffSection } from '../../services/aiWorkspaces/handoffParser';
 import { plural } from '../../utils/plural';
 import { refreshProcessViews } from '../views/processRefresh';
@@ -18,6 +21,7 @@ export class HandbackReviewModal extends Modal {
     private rememberChat = true;
     private readonly ticked = new Set<string>();
     private busy = false;
+    private doneOpen = false;
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly prepared: PreparedHandback, private readonly reviewActions: ReviewActions) {
         super(app);
@@ -51,9 +55,55 @@ export class HandbackReviewModal extends Modal {
             return;
         }
 
-        // Project
+        const toReview = this.prepared.items.some((i) => isOpenItem({ section: i.item.section, state: i.state }));
+        // The project is only asked for while there is something to apply
         const ranked = match.ranked;
         const why = match.exact ? t.whyId : match.preselect ? t.whyReason[ranked.find((r) => r.project.aioId === match.preselect?.aioId)?.reason ?? 'title'] : '';
+        if (toReview) this.drawProject(el, why);
+
+        // Items still to review; what was applied or left out is under Done
+        const isDone = (i: ReviewItem): boolean => i.item.section !== 'deliverables' && (i.state === 'applied' || i.state === 'declined');
+        const done = this.prepared.items.filter(isDone);
+        if (!toReview) el.createEl('p', { text: t.nothingLeft });
+        for (const section of SECTION_ORDER) {
+            const rows = this.prepared.items.filter((i) => i.item.section === section && !isDone(i));
+            const more = parse.more[section] ?? 0;
+            if (rows.length === 0 && more === 0) continue;
+            el.createEl('h4', { text: t.sections[section] });
+            for (const row of rows) {
+                const failed = row.state === 'failed' ? formatGuidance(describeError(this.plugin.t, row.error ?? 'unknown')) : '';
+                const s = new Setting(el).setName(row.item.text).setDesc(failed || (row.item.longItem ? t.longItem : ''));
+                if (failed) s.descEl.addClass('ai-organiser-meeting-error');
+                if (section === 'deliverables') { s.setDesc(t.deliverableNote); continue; }
+                s.addToggle((tg) => {
+                    tg.setValue(this.ticked.has(row.id)).onChange((v) => { if (v) this.ticked.add(row.id); else this.ticked.delete(row.id); });
+                    tg.toggleEl.setAttribute('aria-label', row.item.text);
+                });
+            }
+            if (more > 0) el.createDiv({ text: plural(t.moreItems, more), cls: 'setting-item-description' });
+        }
+        if (parse.warnings.length > 0) {
+            el.createDiv({ text: plural(t.warnings, parse.warnings.length), cls: 'setting-item-description' });
+            const list = el.createEl('ul', { cls: 'setting-item-description' });
+            for (const w of parse.warnings) list.createEl('li', { text: t.warningLines[w.code].replace('{detail}', this.describeDetail(w.detail)) });
+        }
+
+        if (done.length > 0) this.drawDone(el, done);
+        const words = this.plugin.t.meetingPipeline;
+        if (!toReview) {
+            new Setting(el).addButton((b) => b.setButtonText(t.close).onClick(() => this.close()));
+            return;
+        }
+        new Setting(el)
+            .addButton((b) => b.setButtonText(words.nothingToTrack).onClick(() => { void this.decide(() => dismissOpenItems(this.plugin, this.prepared.id)); }))
+            .addButton((b) => b.setButtonText(t.cancel).onClick(() => this.close()))
+            .addButton((b) => b.setCta().setButtonText(t.apply).onClick(() => { void this.apply(); }));
+    }
+
+    private drawProject(el: HTMLElement, why: string): void {
+        const t = this.plugin.t.handback;
+        const { parse, match } = this.prepared;
+        const ranked = match.ranked;
         const projectSetting = new Setting(el).then((row) => row.settingEl.addClass('ai-organiser-wrap-row')).setName(t.projectName).setDesc(match.rejected ? t.rejected[match.rejected] : why || (ranked.length > 0 ? t.chooseProject : t.noCandidate));
         projectSetting.addDropdown((d) => {
             d.addOption('', t.notChosen);
@@ -66,33 +116,33 @@ export class HandbackReviewModal extends Modal {
         if (parse.chat && this.projectId !== '') {
             new Setting(el).setName(t.rememberName.replace('{chat}', parse.chat.name)).addToggle((tg) => tg.setValue(this.rememberChat).onChange((v) => { this.rememberChat = v; }));
         }
+    }
 
-        // Items
-        for (const section of SECTION_ORDER) {
-            const rows = this.prepared.items.filter((i) => i.item.section === section);
-            const more = parse.more[section] ?? 0;
-            if (rows.length === 0 && more === 0) continue;
-            el.createEl('h4', { text: t.sections[section] });
-            for (const row of rows) {
-                const done = row.state === 'applied';
-                const s = new Setting(el).setName(row.item.text).setDesc(done ? t.itemDone : row.item.longItem ? t.longItem : '');
-                if (section === 'deliverables') { s.setDesc(t.deliverableNote); continue; }
-                s.addToggle((tg) => {
-                    tg.setValue(this.ticked.has(row.id)).setDisabled(done).onChange((v) => { if (v) this.ticked.add(row.id); else this.ticked.delete(row.id); });
-                    tg.toggleEl.setAttribute('aria-label', row.item.text);
-                });
+    private drawDone(el: HTMLElement, done: readonly ReviewItem[]): void {
+        const fold = drawDoneFold(el, this.plugin.t, done.length, this.doneOpen, (open) => { this.doneOpen = open; });
+        for (const row of done) {
+            const s = new Setting(fold).setName(row.item.text);
+            s.settingEl.addClass('ai-organiser-done-row');
+            // An applied item is written; only what was left out can be taken back
+            if (row.state === 'declined') s.addButton((b) => b.setButtonText(this.plugin.t.meetingPipeline.clearedUndo).onClick(() => { void this.decide(() => undoDismiss(this.plugin, this.prepared.id, row.id)); }));
+        }
+    }
+
+    /** A choice that writes only the journal: the window is drawn again from what was saved. */
+    private async decide(save: () => Promise<Result<HandbackRecord>>): Promise<void> {
+        if (this.busy) return;
+        this.busy = true;
+        try {
+            const res = await save();
+            if (!res.ok) { new Notice(formatGuidance(describeError(this.plugin.t, res.error)), 9000); return; }
+            for (const row of this.prepared.items) {
+                row.state = res.value.items[row.id]?.state ?? row.state;
+                if (row.state === 'declined') this.ticked.delete(row.id);
             }
-            if (more > 0) el.createDiv({ text: plural(t.moreItems, more), cls: 'setting-item-description' });
+            this.draw();
+        } finally {
+            this.busy = false;
         }
-        if (parse.warnings.length > 0) {
-            el.createDiv({ text: plural(t.warnings, parse.warnings.length), cls: 'setting-item-description' });
-            const list = el.createEl('ul', { cls: 'setting-item-description' });
-            for (const w of parse.warnings) list.createEl('li', { text: t.warningLines[w.code].replace('{detail}', this.describeDetail(w.detail)) });
-        }
-
-        new Setting(el)
-            .addButton((b) => b.setButtonText(t.cancel).onClick(() => this.close()))
-            .addButton((b) => b.setCta().setButtonText(t.apply).onClick(() => { void this.apply(); }));
     }
 
     /** The parser names an item as "section:ordinal"; the reader sees "Decisions, item 1". Other details pass through. */
