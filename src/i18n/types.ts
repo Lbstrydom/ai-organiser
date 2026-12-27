@@ -5586,9 +5586,8 @@ export interface Translations {
         noteUnchanged: string;
         notRestored: string;
         lineNotRestored: string;
-        removedLine: string;
         noRecording: string;
-        reasons: Record<'not-a-meeting' | 'no-recording' | 'no-embed' | 'not-finished' | 'not-filed' | 'marked' | 'unnamed-speakers' | 'no-transcript' | 'transcript-mismatch' | 'length-unknown' | 'too-large' | 'protected' | 'other-file' | 'in-use' | 'bin-off' | 'changed' | 'trash-failed', string>;
+        reasons: Record<'not-a-meeting' | 'no-recording' | 'no-embed' | 'no-summary' | 'not-finished' | 'not-filed' | 'marked' | 'unnamed-speakers' | 'no-transcript' | 'transcript-mismatch' | 'length-unknown' | 'too-large' | 'protected' | 'other-file' | 'in-use' | 'bin-off' | 'changed' | 'trash-failed', string>;
     };
     meetingNames: {
         title: string;

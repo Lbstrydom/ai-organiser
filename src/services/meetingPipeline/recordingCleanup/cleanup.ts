@@ -11,18 +11,19 @@ import { parseTranscriptFile, type TranscriptLine } from '../transcriptFile';
 import type { JournalEntry } from '../processingJournal';
 
 export const KEEP_PROPERTY = 'aio-keep-recording';
-export const REMOVED_MARKER = '%%aio-recording-removed%%';
+/** What stands in the note where the recording was; the hidden mark at its end lets sharing leave exactly this line out. */
+export const REMOVED_LINE = 'Recording moved to the bin after filing. %%aio-recording-removed%%';
 export const MAX_RECORDING_BYTES = 300 * 1024 * 1024;
 /** Without words for longer than this, the person is asked */
 const SILENT_GAP_SEC = 5 * 60;
 const SILENT_END_SEC = 3 * 60;
-/** The last words may seem to start a little past the measured end */
-const CLOCK_SLACK_SEC = 30;
+/** Line times are whole seconds and the measured length is not */
+const CLOCK_SLACK_SEC = 2;
 
 /** `silent`: the message is not worth showing (there is nothing here a clean-up is about) */
 export type KeepReason =
     | 'not-a-meeting' | 'no-recording' | 'no-embed'
-    | 'not-finished' | 'not-filed' | 'marked' | 'unnamed-speakers' | 'no-transcript' | 'transcript-mismatch' | 'length-unknown' | 'too-large'
+    | 'no-summary' | 'not-finished' | 'not-filed' | 'marked' | 'unnamed-speakers' | 'no-transcript' | 'transcript-mismatch' | 'length-unknown' | 'too-large'
     | 'protected' | 'other-file' | 'in-use' | 'bin-off' | 'changed' | 'trash-failed';
 export const SILENT_REASONS: ReadonlySet<KeepReason> = new Set(['not-a-meeting', 'no-recording', 'no-embed']);
 
@@ -57,8 +58,6 @@ export interface CleanupPorts {
     editNote(path: string, baseline: string, next: string): Promise<boolean>;
     /** Write the file again, only where nothing is */
     restore(path: string, bytes: Uint8Array): Promise<boolean>;
-    /** The line that stands in the note instead of the recording */
-    removedLine(): string;
 }
 
 /** What one recording looks like now. `silences` non-empty: the person is asked before it is binned. */
@@ -97,8 +96,10 @@ export async function checkRecording(ports: CleanupPorts, notePath: string): Pro
     const marked = front[KEEP_PROPERTY];
     if (marked !== undefined && marked !== false && marked !== 'false') return keep('marked');
     if (entry.stage !== 'written') return keep('not-finished');
+    // Written once is not written still: a note with no section of its own left has no minutes to stand for the recording
+    if (!/^## /m.test(noteText)) return keep('no-summary');
     if (front['aio-later'] !== undefined || ports.notYetFiled(notePath)) return keep('not-filed');
-    const edit = ports.replaceEmbed(noteText, notePath, audioPath, ports.removedLine());
+    const edit = ports.replaceEmbed(noteText, notePath, audioPath, REMOVED_LINE);
     if (!edit) return keep('no-embed');
     if (!ports.mayRemove(audioPath)) return keep('protected');
     if (ports.deletesForGood()) return keep('bin-off');
@@ -139,8 +140,7 @@ function undoOf(ports: CleanupPorts, f: Eligible): () => Promise<Restored> {
         const file = await ports.restore(f.audioPath, f.bytes);
         if (!file) return { file: false, line: false };
         const now = await ports.noteText(f.notePath);
-        const line = ports.removedLine();
-        const restored = now !== null && now.includes(line) && await ports.editNote(f.notePath, now, now.replace(line, () => f.embed));
+        const restored = now !== null && now.includes(REMOVED_LINE) && await ports.editNote(f.notePath, now, now.replace(REMOVED_LINE, () => f.embed));
         return { file: true, line: restored };
     };
 }
@@ -158,7 +158,7 @@ export async function binRecording(ports: CleanupPorts, notePath: string, accept
         if (!ports.mayRemove(f.audioPath)) return ok({ kind: 'keep', why: 'protected' });
         if (ports.deletesForGood()) return ok({ kind: 'keep', why: 'bin-off' });
         if (!(await ports.trash(f.audioPath))) return ok({ kind: 'keep', why: 'trash-failed' });
-        if (await ports.editNote(f.notePath, f.noteText, f.next)) return ok({ kind: 'binned', undo: undoOf(ports, f) });
+        if (await ports.editNote(f.notePath, f.noteText, f.next).catch(() => false)) return ok({ kind: 'binned', undo: undoOf(ports, f) });
         return ok({ kind: (await ports.restore(f.audioPath, f.bytes)) ? 'restored' : 'note-unchanged' });
     } catch (e) {
         return err(e instanceof Error ? e.message : 'recording-cleanup-failed');

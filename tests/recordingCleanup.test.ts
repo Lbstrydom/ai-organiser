@@ -3,7 +3,7 @@
  * recording; the happy path; Undo; and what the person is asked.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { binRecording, checkRecording, silencesIn, MAX_RECORDING_BYTES, type CleanupPorts, type KeepReason } from '../src/services/meetingPipeline/recordingCleanup/cleanup';
+import { binRecording, checkRecording, silencesIn, MAX_RECORDING_BYTES, REMOVED_LINE, type CleanupPorts, type KeepReason } from '../src/services/meetingPipeline/recordingCleanup/cleanup';
 import { sha256Hex } from '../src/services/attachmentDuplicateService';
 import { cleanAfterFiling } from '../src/ui/recordingCleanupFlow';
 import { en } from '../src/i18n/en';
@@ -17,7 +17,7 @@ vi.mock('../src/ui/modals/ConfirmationModal', () => ({
 const AUDIO = 'Meetings audio/standup.m4a';
 const NOTE = 'Projects/Alpha/Standup.md';
 const BYTES = new Uint8Array([1, 2, 3, 4]);
-const note = (extra = ''): string => `---\naio-meeting-id: m1\n${extra}---\n\n# Standup\n\n![[${AUDIO}]]\n\nTranscript: [[t]]\n`;
+const note = (extra = ''): string => `---\naio-meeting-id: m1\n${extra}---\n\n# Standup\n\n![[${AUDIO}]]\n\n## Summary\n\nDone.\n\nTranscript: [[t]]\n`;
 const transcript = (ats: string[] = ['00:05', '04:00', '08:00', '09:30'], id = 'm1'): string =>
     `---\naio-transcript-of: ${id}\naio-transcript-op: op\n---\n\n${ats.map((a) => `[${a}] **Speaker 1:** words`).join('\n')}\n`;
 
@@ -53,7 +53,6 @@ async function world(): Promise<World> {
         trash,
         editNote: async (p, baseline, next) => { if (set.editFails || notes.get(p) !== baseline) return false; notes.set(p, next); return true; },
         restore: async (p, bytes) => { if (files.has(p)) return false; files.set(p, bytes); return true; },
-        removedLine: () => 'Removed. %%aio-recording-removed%%',
     };
     return { ports, files, notes, entry, trash, set };
 }
@@ -66,7 +65,7 @@ describe('binRecording', () => {
         const r = await binRecording(w.ports, NOTE);
         expect(r.ok && r.value.kind).toBe('binned');
         expect(w.files.has(AUDIO)).toBe(false);
-        expect(w.notes.get(NOTE)).toBe(note().replace(`![[${AUDIO}]]`, 'Removed. %%aio-recording-removed%%'));
+        expect(w.notes.get(NOTE)).toBe(note().replace(`![[${AUDIO}]]`, REMOVED_LINE));
         if (r.ok && r.value.kind === 'binned') expect(await r.value.undo()).toEqual({ file: true, line: true });
         expect(w.files.get(AUDIO)).toEqual(BYTES);
         expect(w.notes.get(NOTE)).toBe(note());
@@ -82,6 +81,7 @@ describe('binRecording', () => {
         ['the note is still in a waiting folder', 'not-filed', (x) => { x.set.notYetFiled = true; }],
         ['the note is set aside', 'not-filed', (x) => x.notes.set(NOTE, note('aio-later: 2027-01-01\n'))],
         ['the note has no embed line', 'no-embed', (x) => x.notes.set(NOTE, note().replace(`![[${AUDIO}]]`, ''))],
+        ['the minutes were taken out of the note', 'no-summary', (x) => x.notes.set(NOTE, note().replace('## Summary', ''))],
         ['a protected folder', 'protected', (x) => { x.set.mayRemove = false; }],
         ['permanent delete is set', 'bin-off', (x) => { x.set.forGood = true; }],
         ['another meeting uses the file', 'in-use', (x) => { x.set.entries = [x.entry, { ...x.entry, plaudId: 'p2', meetingId: 'm2' }]; }],
@@ -220,7 +220,30 @@ describe('the same conditions where they are checked twice, and what cannot be r
 describe('the line in the note', () => {
     it('is not part of the minutes that are shared', async () => {
         const { parseMeetingDocument } = await import('../src/services/meetingPipeline/meetingDocument');
-        const doc = (line: string) => parseMeetingDocument(`# Standup\n\n${line}## Summary\n\nDone.\n`, { kind: 'meeting', basename: 'Standup', myNames: [] });
-        expect(doc('Recording moved to the bin after filing. %%aio-recording-removed%%\n\n')).toEqual(doc(''));
+        const doc = (line: string) => parseMeetingDocument(`# Standup\n\n${line}## Actions\n\n- [ ] Send it ^a1\n`, { kind: 'meeting', basename: 'Standup', myNames: [] });
+        expect(doc('').ok).toBe(true);
+        expect(doc(`${REMOVED_LINE}\n\n`)).toEqual(doc(''));
+        // A line the person added to is their own text, and is reported as left out like any other
+        const own = doc(`${REMOVED_LINE} My own words.\n\n`);
+        expect(own.ok && own.value.leftOut.length).toBe(1);
+    });
+});
+
+describe('"Keep the recording" on the note', () => {
+    it('replaces whatever the property said before, and takes it off again', async () => {
+        const { setKeepRecording } = await import('../src/services/meetingPipeline/recordingCleanup/keepMark');
+        let text = '---\naio-keep-recording: false\n---\nBody\n';
+        const file = { path: NOTE, extension: 'md' };
+        vi.spyOn(await import('../src/services/filing/liveText'), 'readLive').mockImplementation(async () => text);
+        vi.spyOn(await import('../src/services/noteEdit/applyNoteEdit'), 'applyNoteEdit').mockImplementation(async (_p, target) => {
+            const r = target.kind === 'composite' ? target.recompute(text) : null;
+            if (r?.ok) text = r.value.content;
+            return { ok: true, value: undefined };
+        });
+        expect(await setKeepRecording({} as never, file as never, true)).toBe(true);
+        expect(text).toContain('aio-keep-recording: "true"');
+        expect(await setKeepRecording({} as never, file as never, false)).toBe(true);
+        expect(text).not.toContain('aio-keep-recording');
+        vi.restoreAllMocks();
     });
 });

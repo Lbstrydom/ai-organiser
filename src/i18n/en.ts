@@ -6438,12 +6438,12 @@ export const en: Translations = {
         noteUnchanged: "The recording is in the bin, but the note could not be changed and still shows it.",
         notRestored: "The recording could not be put back. Take it from the bin.",
         lineNotRestored: "The recording is back, but the note could not be changed.",
-        removedLine: "Recording moved to the bin after filing.",
         noRecording: "There is no recording to play. Name the speakers from what was said.",
         reasons: {
             'not-a-meeting': "this is not a meeting note",
             'no-recording': "it has no recording",
             'no-embed': "the note does not show it on a line of its own",
+            'no-summary': "the note has no minutes in it",
             'not-finished': "the meeting is not finished",
             'not-filed': "the note is not filed yet",
             'marked': "you chose to keep it",

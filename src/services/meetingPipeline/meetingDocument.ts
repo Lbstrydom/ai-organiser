@@ -3,6 +3,7 @@
  * belongs to Obsidian or to the pipeline taken out. Text that is not part of those sections is the person's own: it is left out of the
  * document and listed in `leftOut`, never dropped silently.
  */
+import { REMOVED_LINE } from './recordingCleanup/cleanup';
 import { toOrderOne } from './meetingNoteOrder';
 import { err, ok, type Result } from '../../core/result';
 import { AWAY_LINE, LAYOUT_KEY, NO_ACTIONS, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, VOICE_CLOSE, VOICE_OPEN, fenceCloses, fenceOpener, isActionsGuidance, isLevels, type Layout } from './meetingNoteFormat';
@@ -374,7 +375,7 @@ const HEAD_LINE = /^(?:\d{1,2} (?:January|February|March|April|May|June|July|Aug
 
 export function parseMeetingDocument(shown: string, p: { kind: 'meeting' | 'voice'; basename: string; myNames: readonly string[] }): Result<MeetingDocument> {
     // The line that stands where a binned recording was is the app's own note about the file, not part of the minutes
-    const text = toOrderOne(shown.replace(/^.*%%aio-recording-removed%%.*(?:\r?\n|$)/gm, ''), p.myNames);
+    const text = toOrderOne(shown.split('\n').filter((l) => l.trim() !== REMOVED_LINE).join('\n'), p.myNames);
     if (text.length > MAX_NOTE_CHARS) return err('meeting-word-too-long');
     const front = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
     const date = realDate(front ? /^recorded:[ \t]*["']?(\d{4}-\d{2}-\d{2})/m.exec(front[1])?.[1] : undefined);

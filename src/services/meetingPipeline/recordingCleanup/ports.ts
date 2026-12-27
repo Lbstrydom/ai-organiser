@@ -13,7 +13,7 @@ import { answerState, missingAnswers, nameNow } from '../people/meetingPeople';
 import { speakersKey, speakersToName } from '../people/namesForMeeting';
 import { isGenericSpeaker } from '../speakerLabels';
 import { distinctSpeakers, type TranscriptLine } from '../transcriptFile';
-import { REMOVED_MARKER, type CleanupPorts } from './cleanup';
+import type { CleanupPorts } from './cleanup';
 
 const EMBED_LINE = /^[ \t]*!\[\[([^\]|#]+)(?:\|[^\]]*)?\]\][ \t]*$/;
 
@@ -111,6 +111,5 @@ export function cleanupPorts(plugin: AIOrganiserPlugin): CleanupPorts {
                 return true;
             } catch { return false; }
         },
-        removedLine: () => `${plugin.t.recordingCleanup.removedLine} ${REMOVED_MARKER}`,
     };
 }

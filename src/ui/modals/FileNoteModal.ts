@@ -61,6 +61,7 @@ export class FileNoteModal extends Modal {
     private cleanups: Array<() => void> = [];
     private keepBox: HTMLInputElement | null = null;
     private keepWas = false;
+    private keepChoice: boolean | null = null;
     /** What the folder browser's current render owns (listeners, buttons): run and cleared before each redraw, so navigation never piles up in `cleanups`. */
     private browserCleanups: Array<() => void> = [];
     private browserButtons: HTMLButtonElement[] = [];
@@ -248,7 +249,9 @@ export class FileNoteModal extends Modal {
         const box = label.createEl('input', { type: 'checkbox' });
         const marked = fm?.[KEEP_PROPERTY];
         this.keepWas = marked !== undefined && marked !== false && marked !== 'false';
-        box.checked = this.keepWas;
+        // A redraw of the window keeps what was ticked
+        box.checked = this.keepChoice ?? this.keepWas;
+        this.cleanups.push(listen(box, 'change', () => { this.keepChoice = box.checked; }));
         label.createSpan({ text: this.plugin.t.recordingCleanup.keepTick });
         this.keepBox = box;
     }

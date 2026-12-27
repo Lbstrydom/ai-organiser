@@ -2,7 +2,7 @@
 import type { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../../main';
 import { err, ok } from '../../../core/result';
-import { insertFrontmatterKeys } from '../../../utils/frontmatterKeys';
+import { insertFrontmatterKeys, readFrontmatterRecord } from '../../../utils/frontmatterKeys';
 import { removePropertyChecked } from '../../../utils/frontmatterBlock';
 import { readLive } from '../../filing/liveText';
 import { applyNoteEdit } from '../../noteEdit/applyNoteEdit';
@@ -14,10 +14,12 @@ export async function setKeepRecording(plugin: AIOrganiserPlugin, file: TFile, k
         const done = await applyNoteEdit(plugin, {
             kind: 'composite', filePath: file.path, baseline: await readLive(plugin, file),
             recompute: (current) => {
-                if (!keep) { const r = removePropertyChecked(current, KEEP_PROPERTY); return r.ok ? ok({ content: r.value }) : err(r.error); }
-                const r = insertFrontmatterKeys(current, [[KEEP_PROPERTY, 'true']]);
-                if (r.ok) return ok({ content: r.value.text });
-                return r.error === 'frontmatter-key-exists' ? ok({ content: current }) : err(r.error);
+                // Whatever the property said before is replaced
+                const bare = readFrontmatterRecord(current)?.[KEEP_PROPERTY] === undefined ? ok(current) : removePropertyChecked(current, KEEP_PROPERTY);
+                if (!bare.ok) return err(bare.error);
+                if (!keep) return ok({ content: bare.value });
+                const r = insertFrontmatterKeys(bare.value, [[KEEP_PROPERTY, 'true']]);
+                return r.ok ? ok({ content: r.value.text }) : err(r.error);
             },
         }, { review: false });
         return done.ok;
