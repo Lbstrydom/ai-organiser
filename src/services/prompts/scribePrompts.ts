@@ -13,7 +13,8 @@ Transcribe ${what}. The picture was made on an e-ink tablet.
 ${kind === 'page' ? '- Leave out the printed page counter at the foot of the page, such as "3 of 22". A page number the person wrote stays.\n' : ''}- Write formulas as Obsidian maths: $...$ in a line, $$...$$ on their own.
 - Write a table as a Markdown table.
 - Do not describe a drawing or graph; write [drawing] where it stands, and transcribe the words and numbers written on it.
-- Where a word cannot be read, write [?]. Never guess.
+- Where a word cannot be read or you are not sure of it, write [?]. Never guess, and never invent a name or word to fill a gap: an unclear name is [?].
+- Words crossed out on the page: write ~~words~~. A crossed-out formula: write (crossed out: $...$), never ~~ around a formula.
 - If there is no writing at all, write [drawing] as the whole transcription, still followed by the last line ${SCRIBE_END}.
 </requirements>
 <output_format>

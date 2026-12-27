@@ -77,7 +77,7 @@ export function driveFileLink(id: string): string | null {
     return ID_PATTERN.test(id) ? `https://drive.google.com/file/d/${id}/view` : null;
 }
 
-function humanSize(size: number | null): string {
+export function humanSize(size: number | null): string {
     if (size === null || !Number.isFinite(size)) return '—';
     if (size < 1024) return `${size} B`;
     if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
@@ -85,10 +85,48 @@ function humanSize(size: number | null): string {
     return `${(size / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
-function shortType(mime: string): string {
-    if (mime.startsWith('application/vnd.google-apps.')) return mime.slice('application/vnd.google-apps.'.length);
-    const slash = mime.indexOf('/');
-    return slash === -1 ? mime : mime.slice(slash + 1);
+/** The words the type column needs that are not product names. */
+export interface TypeWords {
+    image: string;
+    video: string;
+    audio: string;
+    text: string;
+    shortcut: string;
+    file: string;
+}
+
+// A Map: the kind comes from Drive, and an object would answer 'constructor' with a function.
+const GOOGLE_TYPES = new Map<string, string>([
+    ['document', 'Google Docs'],
+    ['spreadsheet', 'Google Sheets'],
+    ['presentation', 'Google Slides'],
+    ['form', 'Google Forms'],
+    ['drawing', 'Google Drawings'],
+]);
+
+const NAMED_TYPES: ReadonlyArray<readonly [RegExp, string]> = [
+    [/^application\/pdf$/, 'PDF'],
+    [/wordprocessingml|^application\/(msword|vnd\.ms-word)/, 'Word'],
+    [/spreadsheetml|^application\/vnd\.ms-excel/, 'Excel'],
+    [/presentationml|^application\/vnd\.ms-powerpoint/, 'PowerPoint'],
+    [/^application\/(zip|x-zip|x-zip-compressed)$/, 'Zip'],
+    [/^text\/csv$/, 'CSV'],
+];
+
+/** A type name a person knows: the program, the kind of media, else the file name's ending. */
+export function fileTypeName(mime: string, fileName: string, words: TypeWords): string {
+    if (mime.startsWith('application/vnd.google-apps.')) {
+        const kind = mime.slice('application/vnd.google-apps.'.length);
+        return GOOGLE_TYPES.get(kind) ?? (kind === 'shortcut' ? words.shortcut : words.file);
+    }
+    const named = NAMED_TYPES.find(([pattern]) => pattern.test(mime));
+    if (named) return named[1];
+    if (mime.startsWith('image/')) return words.image;
+    if (mime.startsWith('video/')) return words.video;
+    if (mime.startsWith('audio/')) return words.audio;
+    if (mime.startsWith('text/')) return words.text;
+    const ending = /\.([A-Za-z0-9]{1,5})$/.exec(fileName);
+    return ending ? ending[1].toUpperCase() : words.file;
 }
 
 export const START_PREFIX = '<!-- aio:drive-inventory ';
@@ -111,6 +149,7 @@ export interface RenderLabels {
     size: string;
     modified: string;
     empty: string;
+    types: TypeWords;
 }
 
 /** Render the complete block, markers included. */
@@ -135,7 +174,7 @@ export function renderBlock(opts: {
             const label = escapeCell(f.path ? `${f.path}/${f.name}` : f.name);
             const link = driveFileLink(f.id);
             const name = link ? `[${label}](${link})` : label;
-            lines.push(`| ${name} | ${escapeCell(shortType(f.mimeType))} | ${humanSize(f.size)} | ${escapeCell(f.modifiedTime.slice(0, 10))} |`);
+            lines.push(`| ${name} | ${escapeCell(fileTypeName(f.mimeType, f.name, labels.types))} | ${humanSize(f.size)} | ${escapeCell(f.modifiedTime.slice(0, 10))} |`);
         }
     }
     lines.push(endMarker(pairId, folderId));

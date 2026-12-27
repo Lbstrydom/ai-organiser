@@ -2,9 +2,9 @@
  * Cloud folder inventory (F4): commands and the guided setup.
  *
  * The setup walks an ordinary user through four steps: choose the folders, set up the Google script
- * (with a ready-to-paste copy that already contains the secret and the approved folder), connect
- * (a "Test connection" that says what to do when it fails), and preview the hub note before anything
- * is written. The secret is stored the moment the user copies the script, because deploying Google
+ * (a ready-to-paste copy that already contains the secret and the approved folder, and the permissions
+ * file that limits it to file information), connect (a "Test connection" that says what to do when it
+ * fails), and preview the list before anything is written. The secret is stored the moment the user copies the script, because deploying Google
  * code cannot be undone by cancelling; reopening the setup reuses the same secret.
  */
 import { actionName } from '../core/actionRegistry';
@@ -26,11 +26,18 @@ import {
     inventoryConfigKey,
     makeLister,
     planPair,
+    renderLabels,
     refreshPair,
     testConnection,
     toTestResult,
     type RefreshDeps,
 } from '../services/cloudInventory/cloudInventoryService';
+import { fileTypeName, humanSize, sortedFiles } from '../services/cloudInventory/inventoryBlock';
+import { listingKey, startListingJob, type ListingJob } from '../services/cloudInventory/listingJob';
+import type { TreeListing } from '../services/cloudInventory/driveListClient';
+import { buildScriptManifest } from '../services/googleScript/manifest';
+import { ProgressReporter } from '../services/progress/progressReporter';
+import { addCopyButton } from '../ui/modals/PermissionFileModal';
 import { ConfirmationModal } from '../ui/modals/ConfirmationModal';
 import { GuidedSetupModal } from '../ui/modals/GuidedSetupModal';
 import { addFolderPicker } from '../ui/settings/components/FolderSuggest';
@@ -80,6 +87,46 @@ function detach(plugin: AIOrganiserPlugin, task: () => Promise<void>, onFail?: (
     });
 }
 
+// ─── Reading Drive ───────────────────────────────────────────────────────────
+
+/** How many files the preview shows. */
+const PREVIEW_ROWS = 20;
+
+function countsLine(plugin: AIOrganiserPlugin, folders: number, files: number): string {
+    return plugin.t.cloudInventory.readingProgress.replace('{folders}', String(folders)).replace('{files}', String(files));
+}
+
+/** Start reading one paired folder; the read can be watched and stopped. */
+function readFolder(plugin: AIOrganiserPlugin, secret: string, pair: CloudInventoryPair, scriptUrl: string): ListingJob {
+    return startListingJob(listingKey(scriptUrl, pair.driveFolderId), (signal, onProgress) =>
+        makeLister(plugin, secret, signal, scriptUrl, onProgress)(pair));
+}
+
+/** The one progress notice, with Cancel, for a run that reads several folders. */
+function startReading(plugin: AIOrganiserPlugin) {
+    const stop = new AbortController();
+    const reporter = new ProgressReporter<'reading'>({
+        plugin,
+        abortController: stop,
+        initialPhase: { key: 'reading', params: { folders: 0, files: 0 } },
+        resolvePhase: (p) => countsLine(plugin, Number(p.params?.folders ?? 0), Number(p.params?.files ?? 0)),
+    });
+    /** Follow a read in the notice, and stop it when Cancel is pressed. */
+    const follow = async (job: ListingJob): Promise<TreeListing> => {
+        const unwatch = job.watch((folders, files) => reporter.setPhase({ key: 'reading', params: { folders, files } }));
+        const cancel = (): void => job.cancel();
+        stop.signal.addEventListener('abort', cancel, { once: true });
+        if (stop.signal.aborted) cancel();
+        try {
+            return await job.result;
+        } finally {
+            unwatch();
+            stop.signal.removeEventListener('abort', cancel);
+        }
+    };
+    return { follow, stopped: () => stop.signal.aborted, end: () => reporter.succeed() };
+}
+
 // ─── Refresh / check ─────────────────────────────────────────────────────────
 
 function confirmAppend(plugin: AIOrganiserPlugin): (path: string) => Promise<boolean> {
@@ -100,7 +147,7 @@ function confirmAppend(plugin: AIOrganiserPlugin): (path: string) => Promise<boo
         });
 }
 
-async function buildDeps(plugin: AIOrganiserPlugin): Promise<Result<RefreshDeps>> {
+async function buildDeps(plugin: AIOrganiserPlugin): Promise<Result<RefreshDeps & { secret: string }>> {
     let secret: string | null = null;
     try {
         secret = await getInventorySecret(plugin);
@@ -110,11 +157,23 @@ async function buildDeps(plugin: AIOrganiserPlugin): Promise<Result<RefreshDeps>
     if (!secret) return err('no-secret');
     const v = validateScriptUrl(plugin.settings.cloudInventoryScriptUrl);
     if (!v.ok) return err(v.error);
-    return ok({ list: makeLister(plugin, secret), confirmAppend: confirmAppend(plugin) });
+    return ok({ secret, list: makeLister(plugin, secret), confirmAppend: confirmAppend(plugin) });
 }
 
-/** Refresh the pairs in `only` when given; otherwise the hub note being viewed, or every pair. */
-export async function runRefresh(plugin: AIOrganiserPlugin, only?: readonly string[]): Promise<boolean> {
+/**
+ * Refresh the pairs in `only` when given; otherwise the list note being viewed, or every pair.
+ * `handed` is a read the setup's preview already started: it is used when it still stands for the folder, else stopped.
+ */
+export async function runRefresh(plugin: AIOrganiserPlugin, only?: readonly string[], handed?: ListingJob): Promise<boolean> {
+    let adopted = false;
+    try {
+        return await refreshPairs(plugin, only, handed, () => { adopted = true; });
+    } finally {
+        if (!adopted) handed?.cancel();
+    }
+}
+
+async function refreshPairs(plugin: AIOrganiserPlugin, only: readonly string[] | undefined, handed: ListingJob | undefined, adopt: () => void): Promise<boolean> {
     const c = plugin.t.cloudInventory;
     const pairs = plugin.settings.cloudInventoryPairs;
     if (pairs.length === 0) { new Notice(c.noPairsNotice, 6000); return false; }
@@ -125,17 +184,32 @@ export async function runRefresh(plugin: AIOrganiserPlugin, only?: readonly stri
     const active = plugin.app.workspace.getActiveFile()?.path;
     const here = !only && active ? pairs.filter((p) => { const h = hubNotePath(p, plugin.settings.protectedFolders); return h.ok && h.value === active; }) : [];
     const targets = only ? pairs.filter((p) => only.includes(p.id)) : here.length > 0 ? here : pairs;
-    const working = new Notice(c.testing, 0);
+    const reading = startReading(plugin);
     const counts = { created: 0, updated: 0, unchanged: 0 };
     const seen = new Set<string>();
     try {
         for (const pair of targets) {
+            if (reading.stopped()) break;
             // Pairs that share a Drive folder are listed once per refresh.
             if (seen.has(pair.driveFolderId + pair.id)) continue;
             seen.add(pair.driveFolderId + pair.id);
-            const res = await refreshPair(plugin, pair, deps.value);
+            const res = await refreshPair(plugin, pair, {
+                confirmAppend: deps.value.confirmAppend,
+                stopped: reading.stopped,
+                list: () => {
+                    const url = plugin.settings.cloudInventoryScriptUrl;
+                    if (handed?.reusableFor(listingKey(url, pair.driveFolderId))) {
+                        adopt();
+                        return reading.follow(handed);
+                    }
+                    // Never two reads of this setup at once.
+                    handed?.cancel();
+                    return reading.follow(readFolder(plugin, deps.value.secret, pair, url));
+                },
+            });
             if (!res.ok) {
                 settled = false;
+                if (res.error === 'cancelled') break;
                 new Notice(
                     res.error === 'marker-conflict'
                         ? c.conflictNotice.replace('{path}', (() => { const h = hubNotePath(pair, plugin.settings.protectedFolders); return h.ok ? h.value : pair.vaultFolder; })())
@@ -150,11 +224,13 @@ export async function runRefresh(plugin: AIOrganiserPlugin, only?: readonly stri
             plugin.settings.cloudInventoryLastChecked[pair.id] = new Date().toISOString();
         }
     } finally {
-        working.hide();
+        reading.end();
     }
     await plugin.saveSettings();
+    // Stopped before anything was written: the progress notice has already said so.
+    if (reading.stopped() && counts.created + counts.updated === 0) return false;
     new Notice(c.refreshDone.replace('{created}', String(counts.created)).replace('{updated}', String(counts.updated)).replace('{unchanged}', String(counts.unchanged)), 6000);
-    return settled;
+    return settled && !reading.stopped();
 }
 
 export async function runCheck(plugin: AIOrganiserPlugin): Promise<void> {
@@ -163,13 +239,17 @@ export async function runCheck(plugin: AIOrganiserPlugin): Promise<void> {
     if (pairs.length === 0) { new Notice(c.noPairsNotice, 6000); return; }
     const deps = await buildDeps(plugin);
     if (!deps.ok) { new Notice(formatGuidance(describeError(plugin.t, deps.error)), 8000); return; }
-    const working = new Notice(c.testing, 0);
+    const reading = startReading(plugin);
     let changed = 0;
     let failed = 0;
     try {
         for (const pair of pairs) {
-            const res = await checkPair(plugin, pair, deps.value);
+            if (reading.stopped()) break;
+            const res = await checkPair(plugin, pair, {
+                list: () => reading.follow(readFolder(plugin, deps.value.secret, pair, plugin.settings.cloudInventoryScriptUrl)),
+            });
             if (!res.ok) {
+                if (res.error === 'cancelled') break;
                 failed++;
                 new Notice(`${c.refreshFailedFor.replace('{pair}', pair.label || pair.vaultFolder || pair.id)} ${formatGuidance(describeError(plugin.t, res.error))}`, 10000);
                 continue;
@@ -177,8 +257,9 @@ export async function runCheck(plugin: AIOrganiserPlugin): Promise<void> {
             if (res.value.changed) changed++;
         }
     } finally {
-        working.hide();
+        reading.end();
     }
+    if (reading.stopped()) return;
     // A check that could not read some pairs cannot say they are unchanged.
     if (failed > 0) {
         new Notice(c.checkIncomplete.replace('{failed}', String(failed)).replace('{total}', String(pairs.length)).replace('{changed}', String(changed)), 8000);
@@ -188,6 +269,36 @@ export async function runCheck(plugin: AIOrganiserPlugin): Promise<void> {
 }
 
 // ─── Guided setup ────────────────────────────────────────────────────────────
+
+/** A box for a link: it wraps, so the whole link can be read in a narrow window too. */
+function addLinkBox(el: HTMLElement, name: string, placeholder: string, value: string, onChange: (v: string) => void, desc?: string): void {
+    const row = new Setting(el).setClass('ai-organiser-setup-wide').setName(name);
+    if (desc) row.setDesc(desc);
+    row.addTextArea((tx) => {
+        tx.setPlaceholder(placeholder).setValue(value).onChange((v) => onChange(v.replace(/[\r\n]/g, '')));
+        tx.inputEl.rows = 3;
+        tx.inputEl.setAttribute('aria-label', name);
+    });
+}
+
+/** The first files of a listing as a table; file names are set as text, never as markup. */
+function renderPreviewTable(plugin: AIOrganiserPlugin, box: HTMLElement, listing: TreeListing): void {
+    const c = plugin.t.cloudInventory;
+    const files = sortedFiles(listing.files);
+    if (files.length === 0) { box.createDiv({ text: c.blockEmpty }); return; }
+    const words = renderLabels(plugin.t).types;
+    const table = box.createEl('table');
+    const head = table.createEl('thead').createEl('tr');
+    for (const title of [c.columnName, c.columnType, c.columnSize, c.columnModified]) head.createEl('th', { text: title });
+    const body = table.createEl('tbody');
+    for (const f of files.slice(0, PREVIEW_ROWS)) {
+        const row = body.createEl('tr');
+        for (const text of [f.path ? `${f.path}/${f.name}` : f.name, fileTypeName(f.mimeType, f.name, words), humanSize(f.size), f.modifiedTime.slice(0, 10)]) {
+            row.createEl('td', { text });
+        }
+    }
+    if (files.length > PREVIEW_ROWS) box.createDiv({ text: c.previewMore.replace('{count}', String(files.length - PREVIEW_ROWS)) });
+}
 
 export function openCloudInventorySetup(plugin: AIOrganiserPlugin, onDone?: () => void): void {
     const t = plugin.t;
@@ -201,8 +312,22 @@ export function openCloudInventorySetup(plugin: AIOrganiserPlugin, onDone?: () =
         driveFolderId: '',
         connection: null as ReturnType<typeof toTestResult> | null,
         connectionLine: c.notTested,
-        previewText: '',
         createNow: true,
+        /** The preview's read; Finish hands it to the first refresh */
+        job: null as ListingJob | null,
+        /** Counts up when a preview starts or its step is left, so a late start does nothing */
+        previewRun: 0,
+        /** Stops the preview's status line following its read */
+        unwatch: null as (() => void) | null,
+    };
+    const stopFollowing = (): void => {
+        draft.unwatch?.();
+        draft.unwatch = null;
+    };
+    const stopPreview = (): void => {
+        draft.previewRun++;
+        stopFollowing();
+        draft.job?.cancel();
     };
     const draftPair = (): CloudInventoryPair => ({
         id: 'draft',
@@ -225,12 +350,9 @@ export function openCloudInventorySetup(plugin: AIOrganiserPlugin, onDone?: () =
                     return ok(undefined);
                 },
                 render: (el) => {
-                    const vault = new Setting(el).setName(c.vaultFolderLabel).setDesc(c.vaultFolderHelp);
+                    const vault = new Setting(el).setClass('ai-organiser-setup-wide').setName(c.vaultFolderLabel).setDesc(c.vaultFolderHelp);
                     addFolderPicker(vault, plugin.app, () => draft.vaultFolder, (v) => { draft.vaultFolder = v.trim(); });
-                    new Setting(el).setName(c.driveLinkLabel).addText((tx) => {
-                        tx.setPlaceholder(c.driveLinkPlaceholder).setValue(draft.driveInput).onChange((v) => { draft.driveInput = v; });
-                        tx.inputEl.setAttribute('aria-label', c.driveLinkLabel);
-                    });
+                    addLinkBox(el, c.driveLinkLabel, c.driveLinkPlaceholder, draft.driveInput, (v) => { draft.driveInput = v; });
                     new Setting(el).setName(c.placementLabel).addDropdown((d) => d
                         .addOption('beside', c.placementBeside)
                         .addOption('inside', c.placementInside)
@@ -243,14 +365,21 @@ export function openCloudInventorySetup(plugin: AIOrganiserPlugin, onDone?: () =
                 title: c.stepScript,
                 render: (el) => {
                     el.createEl('p', { text: c.scriptIntro });
-                    for (const line of [c.scriptStep1, c.scriptStep2, c.scriptStep3, c.scriptStep4, c.scriptStep5]) el.createEl('p', { text: line });
-                    new Setting(el).addButton((b) => b.setButtonText(c.copyScript).setCta().onClick(() => {
-                        detach(plugin, async () => {
-                            const { secret, created } = await ensureInventorySecret(plugin);
-                            await navigator.clipboard.writeText(buildInventoryScript({ secret, rootFolderIds: roots() }));
-                            new Notice(c.scriptCopied + (created ? ` ${c.secretCreated}` : ''), 8000);
-                        });
-                    }));
+                    el.createEl('p', { text: c.scriptExisting });
+                    let number = 0;
+                    const step = (text: string): void => { el.createEl('p', { text: `${++number}. ${text}` }); };
+                    step(c.scriptStep1);
+                    step(c.scriptStep2);
+                    addCopyButton(el, t, c.copyScript, c.scriptCopied, async () => {
+                        const { secret, created } = await ensureInventorySecret(plugin);
+                        if (created) new Notice(c.secretCreated, 8000);
+                        return buildInventoryScript({ secret, rootFolderIds: roots() });
+                    }, true);
+                    step(c.permissionShow);
+                    step(c.permissionPaste);
+                    el.createEl('p', { text: c.permissionWhy });
+                    addCopyButton(el, t, c.copyPermissions, c.permissionsCopied, () => buildScriptManifest({ drive: true }), true);
+                    for (const line of [c.scriptStep3, c.scriptStep4, c.scriptStep5]) step(line);
                 },
             },
             {
@@ -261,10 +390,7 @@ export function openCloudInventorySetup(plugin: AIOrganiserPlugin, onDone?: () =
                     return v.ok ? ok(undefined) : err(v.error);
                 },
                 render: (el) => {
-                    new Setting(el).setName(c.scriptUrlName).setDesc(c.scriptUrlDesc).addText((tx) => {
-                        tx.setPlaceholder(c.scriptUrlName).setValue(draft.scriptUrl).onChange((v) => { draft.scriptUrl = v.trim(); });
-                        tx.inputEl.setAttribute('aria-label', c.scriptUrlName);
-                    });
+                    addLinkBox(el, c.scriptUrlName, c.scriptUrlName, draft.scriptUrl, (v) => { draft.scriptUrl = v.trim(); }, c.scriptUrlDesc);
                     const line = el.createDiv({ cls: 'setting-item-description', attr: { role: 'status' } });
                     line.setText(draft.connectionLine);
                     new Setting(el).addButton((b) => b.setButtonText(c.testConnection).onClick(() => {
@@ -292,28 +418,62 @@ export function openCloudInventorySetup(plugin: AIOrganiserPlugin, onDone?: () =
             {
                 id: 'preview',
                 title: c.stepPreview,
+                leave: () => {
+                    // A finished read is kept for Finish; a running one is stopped.
+                    stopPreview();
+                },
                 render: (el) => {
                     const where = hubNotePath(draftPair(), s.protectedFolders);
                     if (where.ok) el.createEl('p', { text: c.previewWhere.replace('{path}', where.value) });
-                    const box = el.createEl('pre', { cls: 'ai-organiser-inventory-preview' });
-                    box.setText(draft.previewText || '');
-                    new Setting(el).addButton((b) => b.setButtonText(c.previewButton).onClick(() => {
-                        detach(plugin, async () => {
-                            box.setText(c.previewLoading);
-                            const secret = await getInventorySecret(plugin);
-                            if (!secret) { box.setText(formatGuidance(describeError(t, 'no-secret'))); return; }
-                            const listing = await makeLister(plugin, secret, undefined, draft.scriptUrl)({ ...draftPair() });
-                            if (listing.status === 'failed') { box.setText(formatGuidance(describeError(t, listing.error ?? 'script-drive-error'))); return; }
-                            const planned = await planPair(plugin, draftPair(), listing, new Date().toISOString());
-                            if (!planned.ok) { box.setText(formatGuidance(describeError(t, planned.error))); return; }
-                            draft.previewText = planned.value.block.split('\n').slice(0, 24).join('\n');
-                            box.setText(draft.previewText);
-                        }, (message) => box.setText(message));
-                    }));
+                    const status = el.createDiv({ cls: 'setting-item-description', attr: { role: 'status' } });
+                    const box = el.createDiv({ cls: 'ai-organiser-inventory-preview' });
+                    let stopButton: HTMLElement | null = null;
+                    const reading = (on: boolean): void => { stopButton?.toggleClass('is-hidden', !on); };
+                    const say = (text: string): void => { status.setText(text); box.empty(); };
+                    const fail = (code: string): void => say(formatGuidance(describeError(t, code)));
+                    const show = async (job: ListingJob): Promise<void> => {
+                        const listing = await job.result;
+                        // Replaced by a newer preview: that one draws.
+                        if (draft.job !== job) return;
+                        reading(false);
+                        if (listing.status === 'failed') {
+                            if (listing.error === 'cancelled') say(c.readingStopped);
+                            else fail(listing.error ?? 'script-drive-error');
+                            return;
+                        }
+                        const planned = await planPair(plugin, draftPair(), listing, new Date().toISOString());
+                        if (!planned.ok) { fail(planned.error); return; }
+                        say(listing.status === 'truncated' ? c.blockTruncated : '');
+                        renderPreviewTable(plugin, box, listing);
+                    };
+                    new Setting(el)
+                        .addButton((b) => b.setButtonText(c.previewButton).onClick(() => {
+                            detach(plugin, async () => {
+                                stopPreview();
+                                const run = draft.previewRun;
+                                say(countsLine(plugin, 0, 0));
+                                const secret = await getInventorySecret(plugin);
+                                if (run !== draft.previewRun) return;
+                                if (!secret) { fail('no-secret'); return; }
+                                const job = readFolder(plugin, secret, draftPair(), draft.scriptUrl);
+                                draft.job = job;
+                                reading(true);
+                                draft.unwatch = job.watch((folders, files) => { if (draft.job === job && job.state() === 'running') status.setText(countsLine(plugin, folders, files)); });
+                                await show(job);
+                            }, say);
+                        }))
+                        .addButton((b) => {
+                            b.setButtonText(c.stopReading).onClick(() => { draft.job?.cancel(); reading(false); say(c.readingStopped); });
+                            stopButton = b.buttonEl;
+                            reading(false);
+                        });
+                    // Coming back to this step shows the read that is still good.
+                    if (draft.job?.reusableFor(listingKey(draft.scriptUrl, draft.driveFolderId))) void show(draft.job);
                     new Setting(el).setName(c.createHub).addToggle((tg) => tg.setValue(draft.createNow).onChange((v) => { draft.createNow = v; }));
                 },
             },
         ],
+        onCancel: stopPreview,
         onFinish: async (): Promise<Result<void>> => {
             const pair: CloudInventoryPair = { ...draftPair(), id: newPairId() };
             const existing = s.cloudInventoryPairs.find((p) => p.driveFolderId === pair.driveFolderId && p.vaultFolder === pair.vaultFolder);
@@ -325,11 +485,23 @@ export function openCloudInventorySetup(plugin: AIOrganiserPlugin, onDone?: () =
             const fresh = draft.connection && draft.connection.configHash === finalKey ? draft.connection : null;
             s.cloudInventoryLastTest = fresh ?? (s.cloudInventoryLastTest?.configHash === finalKey ? s.cloudInventoryLastTest : null);
             s.featureSetupCompletedAt['cloud-inventory'] = new Date().toISOString();
-            await plugin.saveSettings();
-            onDone?.();
-            if (draft.createNow) {
-                const mine = s.cloudInventoryPairs.find((p) => p.driveFolderId === pair.driveFolderId && p.vaultFolder === pair.vaultFolder);
-                if (mine) detach(plugin, async () => { await runRefresh(plugin, [mine.id]); });
+            // The read leaves the window before anything is awaited, so closing the window does not stop it.
+            const job = draft.job;
+            draft.job = null;
+            stopFollowing();
+            let taken = false;
+            try {
+                await plugin.saveSettings();
+                onDone?.();
+                if (draft.createNow) {
+                    const mine = s.cloudInventoryPairs.find((p) => p.driveFolderId === pair.driveFolderId && p.vaultFolder === pair.vaultFolder);
+                    if (mine) {
+                        taken = true;
+                        detach(plugin, async () => { await runRefresh(plugin, [mine.id], job ?? undefined); });
+                    }
+                }
+            } finally {
+                if (!taken) job?.cancel();
             }
             return ok(undefined);
         },

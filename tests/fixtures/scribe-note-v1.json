@@ -1,0 +1,45 @@
+{
+  "path": "Kindle/Plans.md",
+  "note": "---\ntitle: \"Plans\"\nsource: kindle-scribe\nkindle_notebook: notebook-aa\npages: 2\nlast_synced: 1970-01-01T00:00:00.000Z\ntags: []\n---\n\n# Plans\n\n<!-- aio:scribe 9751da3e03f2:013623ead430a26b -->\n## Page 1\n\n![[Kindle/attachments/Plans/9751da3e03f2.jpg]]\n\nMade-up words 1\n<!-- /aio:scribe -->\n\n<!-- aio:scribe 87cbeb4d739a:acf49855336813c5 -->\n## Page 2\n\n![[Kindle/attachments/Plans/87cbeb4d739a.jpg]]\n\nMade-up words 2\n<!-- /aio:scribe -->\n",
+  "record": {
+    "v": 1,
+    "sources": {
+      "notebook-aa": {
+        "kind": "notebook",
+        "title": "Plans",
+        "base": "Plans",
+        "notePath": "Kindle/Plans.md",
+        "newestMtime": 1,
+        "blocks": [
+          {
+            "fp": "013623ead430a26b",
+            "kind": "page",
+            "thumb": "//////8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "id": "9751da3e03f2",
+            "written": "040bf8804a397f550929085dd17e67eec064cc1d38098fd19e3587668fdedde3"
+          },
+          {
+            "fp": "acf49855336813c5",
+            "kind": "page",
+            "thumb": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD//////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "id": "87cbeb4d739a",
+            "written": "e14ea372a497524aab968dbba49d9b36448af15dd23798182eb2bf50055de424"
+          }
+        ]
+      }
+    },
+    "files": {
+      "12461bb29a194c83084e5780541d08339bf74d831bb1e5e1a10cda749ee6789a": {
+        "sourceId": "notebook-aa",
+        "name": "Plans.pdf",
+        "mtime": 1,
+        "ids": [
+          "9751da3e03f2",
+          "87cbeb4d739a"
+        ],
+        "complete": true
+      }
+    },
+    "readings": {}
+  }
+}

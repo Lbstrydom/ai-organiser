@@ -13,7 +13,7 @@ import { listFolder, readBounded, type ListedFile } from '../localFolder/sourceF
 import { deviceId } from '../operations/operationIndex';
 import { FIXED } from '../../core/fixedValues';
 import { createScribeAi, type ReadAgain, type ScribeAi } from './scribeAi';
-import { moveToBin, removable, systemTrash, type FolderFile } from './scribeCleanup';
+import { moveToBin, removable, sortCopies, systemTrash, type FolderFile, type KeptCopy } from './scribeCleanup';
 import { MAX_SCRIBE_BYTES, type ScribePictures } from './scribeDocument';
 import { scribeActive } from './scribeGate';
 import { onlyBlocks, planSource, runSource, titleOf, type ImportEnv, type PlanEnv, type ImportFile, type ImportReport, type NotePort, type SourcePlan } from './scribeImport';
@@ -37,6 +37,7 @@ export interface WaitingSource {
     /** In the note without a reading. */
     unread: number;
     pictures: number;
+    alreadyRead: number;
     hasNote: boolean;
     incomplete: boolean;
     /** A notebook of the same name that shares no page: the person says whether it is that one. */
@@ -46,6 +47,10 @@ export interface WaitingSource {
 export interface ScribeState {
     sources: WaitingSource[];
     tidy: FolderFile[];
+    /** Older copies that stay, and why. */
+    kept: KeptCopy[];
+    /** When the folder was last looked at. */
+    lookedAt: number | null;
     /** A stable code when the folder or the record cannot be used. */
     problem: string | null;
     /** PDFs in the folder that are not a Scribe export, or could not be read. */
@@ -54,7 +59,7 @@ export interface ScribeState {
     more: boolean;
 }
 
-const emptyState = (): ScribeState => ({ sources: [], tidy: [], problem: null, skipped: 0, more: false });
+const emptyState = (): ScribeState => ({ sources: [], tidy: [], kept: [], lookedAt: null, problem: null, skipped: 0, more: false });
 
 interface Known { sha: string; parsed: Parsed | null }
 
@@ -134,7 +139,7 @@ export class ScribeRuntime {
     }
 
     private publish(state: ScribeState): void {
-        const print = (s: ScribeState): string => JSON.stringify([s.sources.map((x) => [x.sourceId, x.fresh, x.unread, x.ask ? 1 : 0, x.files.map((f) => f.sha)]), s.tidy.map((f) => f.sha), s.problem, s.skipped]);
+        const print = (s: ScribeState): string => JSON.stringify([s.sources.map((x) => [x.sourceId, x.fresh, x.unread, x.pictures, x.alreadyRead, x.ask ? 1 : 0, x.files.map((f) => f.sha)]), s.tidy.map((f) => f.sha), s.kept.map((k) => [k.name, k.why]), s.problem, s.skipped]);
         const changed = print(state) !== print(this.state);
         this.state = state;
         if (!changed) return;
@@ -227,7 +232,12 @@ export class ScribeRuntime {
         state.sources = await this.group(folder, loaded.value);
         state.problem ??= this.problem;
         const after = await this.record.load();
-        if (after.ok) state.tidy = await removable(after.value, this.folder, this.noteContent, hashText);
+        if (after.ok) {
+            const copies = await sortCopies(after.value, this.folder, this.noteContent, hashText);
+            state.tidy = copies.offer;
+            state.kept = copies.kept;
+        }
+        state.lookedAt = Date.now();
         this.publish(state);
     }
 
@@ -279,7 +289,7 @@ export class ScribeRuntime {
             }
             out.push({
                 sourceId, kind: plan.value.kind, title: plan.value.title, files, fresh: plan.value.fresh, unread: plan.value.unread,
-                pictures: plan.value.pictures, hasNote: plan.value.notePath !== null, incomplete: plan.value.incomplete, ...(group.ask ? { ask: group.ask } : {}),
+                pictures: plan.value.pictures, alreadyRead: plan.value.alreadyRead, hasNote: plan.value.notePath !== null, incomplete: plan.value.incomplete, ...(group.ask ? { ask: group.ask } : {}),
             });
         }
         return out.sort((a, b) => a.title.localeCompare(b.title));
@@ -315,8 +325,13 @@ export class ScribeRuntime {
         return read.kind === 'read' && read.sha256 === sha ? ok(read.bytes) : err('scribe-file-changed');
     }
 
-    private env(read: ImportEnv['read'], open: Map<string, ScribePictures> = new Map()): ImportEnv {
+    /** The words the import itself writes into a note. */
+    private noteText(): ImportEnv['text'] {
         const t = this.plugin.t.scribe;
+        return { unread: t.unreadPage, declined: t.declinedPage, newReading: t.newReading, picture: t.pagePicture, openFull: t.openFull, aiRead: t.aiRead };
+    }
+
+    private env(read: ImportEnv['read'], open: Map<string, ScribePictures> = new Map()): ImportEnv {
         return {
             record: this.record, notes: this.notes, hash: hashText, read,
             pictures: async (sha) => {
@@ -330,13 +345,12 @@ export class ScribeRuntime {
                 return ok(opened.value.pictures);
             },
             style: this.plugin.settings.kindleHighlightStyle, cover: this.plugin.settings.kindleIncludeCoverImage,
-            now: () => Date.now(), text: { unread: t.unreadPage, declined: t.declinedPage, newReading: t.newReading },
+            now: () => Date.now(), text: this.noteText(),
         };
     }
 
     private planEnv(): PlanEnv {
-        const t = this.plugin.t.scribe;
-        return { record: this.record, notes: this.notes, hash: hashText, text: { unread: t.unreadPage, declined: t.declinedPage, newReading: t.newReading } };
+        return { record: this.record, notes: this.notes, hash: hashText, text: this.noteText() };
     }
 
     /** The note's text, also after the person has moved it. */
