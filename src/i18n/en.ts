@@ -6416,6 +6416,8 @@ export const en: Translations = {
         },
     },
     meetingNames: {
+        missingLine: '{count} speaker[s] [has|have] no name yet',
+        missingName: 'Name the speakers',
         title: "Name the speakers",
         opening: "Opening…",
         progress: "Names: {at} of {count}",

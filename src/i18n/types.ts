@@ -5564,6 +5564,8 @@ export interface Translations {
         };
     };
     meetingNames: {
+        missingLine: string;
+        missingName: string;
         title: string;
         opening: string;
         progress: string;

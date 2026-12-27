@@ -3,9 +3,8 @@
  * the summary yet, or an inbox note that looks like its own. Drawn in Reading view and Live Preview, never written. What it shows is worked
  * out after the note changed, never while drawing, and nothing is sent or read by a provider for it.
  */
-import { StateEffect, type EditorState, type Extension } from '@codemirror/state';
-import { Decoration, ViewPlugin, WidgetType, type DecorationSet, type EditorView, type ViewUpdate } from '@codemirror/view';
-import { debounce, editorInfoField, editorLivePreviewField, MarkdownView, Notice, Platform, type MarkdownPostProcessorContext } from 'obsidian';
+import { debounce, Notice, Platform } from 'obsidian';
+import { lineButton, openNotes, titleLineHost } from './editor/titleLine';
 import type AIOrganiserPlugin from '../main';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { filesNotUsed, leaveFilesOut } from '../services/meetingPipeline/join/meetingFiles';
@@ -20,13 +19,15 @@ import { logger } from '../utils/logger';
 import { openMeetingDocuments } from './modals/MeetingDocumentsModal';
 
 interface Waiting { files: string[]; /** Of these, in no note: they came later */ late: number; update: boolean; notes: Array<{ path: string; title: string }>; reads: string }
-const redraw = StateEffect.define<null>();
 const SETTLE_MS = 700;
-const TITLE = /^# \S/;
 
 export class MeetingFilesLine {
     private readonly waiting = new Map<string, Waiting>();
     private round = 0;
+    private readonly host = titleLineHost((path) => {
+        const w = this.waiting.get(path);
+        return w ? { key: JSON.stringify([path, w]), draw: (doc) => this.draw(doc, path, w) } : null;
+    }, 3);
     private readonly look = debounce(() => { void this.refresh(); }, SETTLE_MS, true);
 
     constructor(private readonly plugin: AIOrganiserPlugin) {}
@@ -35,8 +36,8 @@ export class MeetingFilesLine {
 
     register(): void {
         const { plugin } = this;
-        plugin.registerMarkdownPostProcessor((el, ctx) => this.inReading(el, ctx));
-        plugin.registerEditorExtension([this.extension()]);
+        plugin.registerMarkdownPostProcessor(this.host.inReading);
+        plugin.registerEditorExtension([this.host.extension]);
         const ask = (): void => { if (this.on() || this.waiting.size > 0) this.look(); };
         plugin.registerEvent(plugin.app.workspace.on('file-open', ask));
         plugin.registerEvent(plugin.app.metadataCache.on('resolve', ask));
@@ -47,7 +48,7 @@ export class MeetingFilesLine {
     /** Works out the lines of the open meeting notes; only a changed one is drawn again. */
     private async refresh(): Promise<void> {
         const round = ++this.round;
-        const views = this.plugin.app.workspace.getLeavesOfType('markdown').flatMap((l) => (l.view instanceof MarkdownView && l.view.file ? [l.view] : []));
+        const views = openNotes(this.plugin.app);
         try {
             const next = new Map<string, Waiting>();
             if (this.on()) {
@@ -70,10 +71,7 @@ export class MeetingFilesLine {
             const changed = views.filter((v) => { const p = v.file?.path ?? ''; return JSON.stringify(this.waiting.get(p)) !== JSON.stringify(next.get(p)); });
             this.waiting.clear();
             for (const [p, w] of next) this.waiting.set(p, w);
-            for (const view of changed) {
-                try { (view.editor as unknown as { cm?: EditorView }).cm?.dispatch({ effects: redraw.of(null) }); } catch { /* an editor mid-update: its next change draws it */ }
-                try { view.previewMode.rerender(true); } catch { /* not in Reading view */ }
-            }
+            for (const view of changed) this.host.redraw(view);
         } catch (e) { logger.warn('MeetingDocs', 'What waits for a meeting note could not be worked out', e); }
     }
 
@@ -82,15 +80,7 @@ export class MeetingFilesLine {
         const line = doc.createElement('span');
         line.className = 'ai-organiser-meeting-files-line';
         const say = (text: string, cls = ''): void => { const s = doc.createElement('span'); s.textContent = text; s.className = cls; line.appendChild(s); };
-        const button = (text: string, run: () => void): void => {
-            const b = doc.createElement('button');
-            b.type = 'button';
-            b.textContent = text;
-            // Neither the title nor the editor's cursor takes the click
-            b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
-            b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); run(); });
-            line.appendChild(b);
-        };
+        const button = (text: string, run: () => void): void => { line.appendChild(lineButton(doc, text, run)); };
         if (w.files.length > 0 || w.update) {
             const added = w.files.length - w.late;
             say([added > 0 ? plural(t.filesAdded, added) : '', w.late > 0 ? plural(t.cameLater, w.late) : ''].filter(Boolean).join(' ') || t.noteAdded);
@@ -111,44 +101,4 @@ export class MeetingFilesLine {
         this.look();
     }
 
-    private inReading(el: HTMLElement, ctx: MarkdownPostProcessorContext): void {
-        const w = this.waiting.get(ctx.sourcePath);
-        const title = w ? el.querySelector('h1') : null;
-        const info = title ? ctx.getSectionInfo(el) : null;
-        if (!w || !title || !info || info.lineStart !== titleLine(info.text.split('\n'))) return;
-        title.insertAdjacentElement('afterend', this.draw(el.ownerDocument, ctx.sourcePath, w));
-    }
-
-    private extension(): Extension {
-        const build = (state: EditorState): DecorationSet => {
-            const path = state.field(editorInfoField, false)?.file?.path;
-            const w = path !== undefined && state.field(editorLivePreviewField, false) === true ? this.waiting.get(path) : undefined;
-            const n = w ? titleLine(state.doc.iterLines()) : -1;
-            if (!w || path === undefined || n < 0) return Decoration.none;
-            const draw = (doc: Document): HTMLElement => this.draw(doc, path, w);
-            return Decoration.set([Decoration.widget({ widget: new LineWidget(JSON.stringify([path, w]), draw), side: 3 }).range(state.doc.line(n + 1).to)]);
-        };
-        return ViewPlugin.fromClass(class {
-            decorations: DecorationSet;
-            constructor(view: EditorView) { this.decorations = build(view.state); }
-            update(u: ViewUpdate): void {
-                if (u.docChanged || u.transactions.some((tr) => tr.effects.some((e) => e.is(redraw))) || u.startState.field(editorLivePreviewField, false) !== u.state.field(editorLivePreviewField, false)) this.decorations = build(u.state);
-            }
-        }, { decorations: (v) => v.decorations });
-    }
 }
-
-class LineWidget extends WidgetType {
-    constructor(private readonly key: string, private readonly make: (doc: Document) => HTMLElement) { super(); }
-    eq(other: WidgetType): boolean { return other instanceof LineWidget && other.key === this.key; }
-    toDOM(view: EditorView): HTMLElement { return this.make(view.dom.ownerDocument); }
-    ignoreEvent(): boolean { return true; }
-}
-
-/** 0-based line of the note's title: the first level-1 heading. */
-export function titleLine(lines: Iterable<string>): number {
-    let n = 0;
-    for (const line of lines) { if (TITLE.test(line)) return n; n++; }
-    return -1;
-}
-

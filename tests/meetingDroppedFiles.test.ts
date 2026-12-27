@@ -5,7 +5,7 @@ import { appRanges } from '../src/utils/embedLinks';
 import { OTHER_FILES_KEY, unusedFiles, withOtherFiles, type NoteLink } from '../src/services/meetingPipeline/join/fileStates';
 import { textSections } from '../src/services/meetingPipeline/meetingDocs/textReader';
 import { readDocument } from '../src/services/meetingPipeline/meetingDocs/documentReader';
-import { titleLine } from '../src/ui/meetingFilesLine';
+import { titleLine } from '../src/ui/editor/titleLine';
 
 const NOTE = '---\naio-meeting-id: x\naio-agenda: "[[In/agenda.docx]]"\naio-documents: ["[[In/deck.pptx]]", "[[Files/Picture (ab12cd).md]]"]\n---\n\n# Review\n';
 const embed = (path: string, inApp = false): NoteLink => ({ path, embed: true, inApp });
