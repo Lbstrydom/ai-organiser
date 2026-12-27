@@ -495,6 +495,7 @@ describe('how a new note reads', () => {
     it('says struck-through maths in words, and nothing else', () => {
         expect(crossedOutMaths('a ~~$r^2 - 3$~~ b ~~old word~~ ~~$5 and $6~~')).toBe('a (crossed out: $r^2 - 3$) b ~~old word~~ ~~$5 and $6~~');
         expect(crossedOutMaths(crossedOutMaths('~~$x$~~'))).toBe('(crossed out: $x$)');
+        expect(crossedOutMaths('`~~$x$~~` and ~~$y$~~\n```\n~~$z$~~\n```')).toBe('`~~$x$~~` and (crossed out: $y$)\n```\n~~$z$~~\n```');
     });
 });
 
@@ -519,6 +520,16 @@ describe('a note made by the version before', () => {
         expect(again.content).toContain('My own comment.');
         expect(again.content).toContain('# Plans');
         expect(again.content.split('Read by AI.')).toHaveLength(2);
+    });
+
+    it('says once that an AI read it, also after the block that said so is replaced', async () => {
+        const { w } = await load();
+        const pages = [{ id: 'p1', cells: range(0, 40) }, { id: 'p2', cells: range(400, 40) }];
+        const added = await w.run('notebook-aa', hashed(notebookDoc([...pages, p3]), 'Plans (1).pdf', 2));
+        expect(added.content.split('Read by AI.')).toHaveLength(2);
+        const more = await w.run('notebook-aa', hashed(notebookDoc([...pages, { id: 'p3b', cells: range(800, 90) }]), 'Plans (2).pdf', 3));
+        expect(more.content.split('Read by AI.')).toHaveLength(2);
+        expect(findBlocks(more.content)).toHaveLength(3);
     });
 
     it('the same pages shared again change nothing', async () => {

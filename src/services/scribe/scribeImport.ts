@@ -262,7 +262,7 @@ async function build(env: ImportEnv, plan: SourcePlan, notePath: string, signal:
             const unread = answers.some((a) => a === null);
             const words = declined > before ? env.text.declined : unread ? env.text.unread : answers.join(' ');
             const body = itemBody(item, '', env.style, links.join('\n\n'), words);
-            built.push({ task, unread, ai: answers.some((a) => a !== null), declined: declined - before, alsoIds: [], block: { marks: [mark], body, ...(item.chapter ? { chapter: item.chapter } : {}) } });
+            built.push({ task, unread, ai: !unread, declined: declined - before, alsoIds: [], block: { marks: [mark], body, ...(item.chapter ? { chapter: item.chapter } : {}) } });
             continue;
         }
 
@@ -334,9 +334,19 @@ async function updateNote(env: ImportEnv, plan: SourcePlan, path: string, built:
         return recorded.get(id)?.written === (await env.hash(text)) ? text : undefined;
     };
 
-    // A note that does not say yet that an AI read it says so inside the first new reading: nothing else of it changes.
+    // A note that will not say that an AI read it says so inside the first new reading: nothing else of it changes. A
+    // sentence in a block this run replaces whole goes with that block, so it does not count.
     const read = built.find((b) => b.ai);
-    if (read && !plan.content.includes(env.text.aiRead)) read.block.body += `\n\n*${env.text.aiRead}*`;
+    if (read) {
+        let staying = plan.content;
+        for (const b of built) {
+            const oldId = b.task.retry ? b.task.id : b.task.replaces?.id;
+            if (oldId === undefined || (await expectedOf(oldId)) === undefined) continue;
+            const old = findBlocks(staying).find((f) => f.marks.some((m) => m.id === oldId && !m.superseded));
+            if (old) staying = staying.slice(0, old.start) + staying.slice(old.end);
+        }
+        if (!staying.includes(env.text.aiRead)) read.block.body += `\n\n*${env.text.aiRead}*`;
+    }
 
     const updates: NoteUpdate[] = [];
     const numbers = newestExport && main.parsed.kind === 'notebook' ? new Map(plan.files[0].ids.map((id, i) => [id, i + 1])) : undefined;

@@ -188,7 +188,13 @@ export function continues(first: BookItem, next: BookItem): boolean {
 /** Maths struck through does not draw as struck: it is said in words. Only for a new AI answer, never the person's text. */
 export function crossedOutMaths(text: string): string {
     const maths = /(?:^|[^\\])(\${1,2})(?=\S)(?:\\.|[^$\\])*?[^\s$\\]\1(?!\d)/;
-    return text.split('\n').map((line) => line.replace(/~~((?:(?!~~)[^`])+?)~~/g, (whole, inner: string) => (maths.test(inner) ? `(crossed out: ${inner.trim()})` : whole))).join('\n');
+    const said = (part: string): string => part.replace(/~~((?:(?!~~)[^`])+?)~~/g, (whole, inner: string) => (maths.test(inner) ? `(crossed out: ${inner.trim()})` : whole));
+    let fenced = false;
+    return text.split('\n').map((line) => {
+        if (/^\s*(?:>\s*)*(?:```|~~~)/.test(line)) { fenced = !fenced; return line; }
+        // Code is shown as it was written: only the parts outside it are reworded.
+        return fenced ? line : line.split(/(`[^`]*`)/).map((part) => (part.startsWith('`') ? part : said(part))).join('');
+    }).join('\n');
 }
 
 const placeLabel = (item: BookItem): string => `${item.isLocation ? 'Location' : 'Page'} ${item.place}`;
