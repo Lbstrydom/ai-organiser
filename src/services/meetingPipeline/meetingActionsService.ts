@@ -3,6 +3,7 @@
  * device it is on; every device puts its own with the notes, see `decisionFiles.ts`), and send approved actions through the EXISTING sweep outbox (`commitReview` then `sendApproved`). No model call.
  * Nothing reaches Google Tasks unless the person ticks it and chooses Send.
  */
+import { readFrontmatterRecord, replaceFrontmatterScalar } from '../../utils/frontmatterKeys';
 import { meetingTaskListOn } from '../plaudImport/plaudGate';
 import { inListActions } from './meetingDocs/taskBlock';
 import { meetingActionsDestination, meetingWaitingDestination, somedayDestination } from './meetingDestination';
@@ -77,7 +78,13 @@ const TOOK_OVER = 'ai-organiser-actions-taken-over';
 
 const dayOf = (iso: string): string => iso.slice(0, 10);
 
-const sig = (lines: ReadonlyArray<{ heading: string; text: string; due?: string }>): string => lines.map((l) => `${l.heading}|${l.text}|${l.due ?? ''}`).join('\n');
+const sig = (lines: ReadonlyArray<{ heading: string; text: string; due?: string; ticked: boolean; blockId?: string }>): string => lines.map((l) => `${l.heading}|${l.text}|${l.due ?? ''}|${l.ticked}|${l.blockId ?? ''}`).join('\n');
+
+/** The mark as the note's text has it now: the properties Obsidian holds are read again only a moment after a write. */
+const statusIn = (text: string): string => {
+    const mark = readFrontmatterRecord(text)?.['aio-actions'];
+    return typeof mark === 'string' ? mark : '';
+};
 
 export class MeetingActionsService {
     readonly store: MeetingActionsLedgerStore;
@@ -263,7 +270,7 @@ export class MeetingActionsService {
             if (!hasMeetingClaim(text) || exclusionReason(file.path, text, policy) !== null) continue;
             const identity = isMeetingNote(text);
             const rec = typeof fm.recorded === 'string' ? dayOf(fm.recorded) : '';
-            found.push({ file, text, id: identity?.meetingId ?? null, voice: identity?.kind === 'voice', recorded: rec || dayOf(new Date(file.stat.ctime).toISOString()), status: typeof fm['aio-actions'] === 'string' ? fm['aio-actions'] : '', ...(relabels === undefined ? {} : { relabels }) });
+            found.push({ file, text, id: identity?.meetingId ?? null, voice: identity?.kind === 'voice', recorded: rec || dayOf(new Date(file.stat.ctime).toISOString()), status: statusIn(text), ...(relabels === undefined ? {} : { relabels }) });
         }
         const count = new Map<string, number>();
         for (const f of found) if (f.id) count.set(f.id, (count.get(f.id) ?? 0) + 1);
@@ -340,10 +347,15 @@ export class MeetingActionsService {
         await this.lookForUnseen(scanned);
         let ledger = this.store.get();
         for (const m of scanned) if (m.meetingId !== null && m.blocked === undefined) ledger = await this.healRelabels(m.meetingId, m.parsed.lines, ledger);
-        const model = await buildReviewModel(scanned, ledger, this.meetingTasks(), this.elsewhere);
+        const model = await buildReviewModel(scanned, ledger, this.meetingTasks(), this.elsewhere, this.decisionsMayBeMissing());
         if (this.reviewer() === 'this') await this.share();
-        await this.markReviewed(scanned, model);
+        await this.markNotes(scanned, model);
         return ok(model);
+    }
+
+    /** This computer does not hold the decisions, or took the review over without the other's: a `reviewed` note is taken at its word. */
+    private decisionsMayBeMissing(): boolean {
+        return this.reviewer() !== 'this' || this.files.unreadable > 0 || this.plugin.app.loadLocalStorage(TOOK_OVER) === true;
     }
 
     /** Notes with a raised row in an open window: `reviewed` waits until the window closes, or an Undo would leave an open action in a note that says it is done. */
@@ -355,34 +367,64 @@ export class MeetingActionsService {
         return this.open();
     }
 
-    /** `aio-actions: pending` becomes `reviewed` once nothing in the note waits for a decision (a plugin-owned key, value change only). */
-    private async markReviewed(scanned: readonly ScannedMeeting[], model: ReviewModel): Promise<void> {
+    /**
+     * The note's `aio-actions` follows the meeting: `reviewed` once it is done, `pending` again for a new or changed action. The waiting page
+     * and its counter read only this, so they list the meetings the window lists under "To review".
+     */
+    private async markNotes(scanned: readonly ScannedMeeting[], model: ReviewModel): Promise<void> {
         if (this.reviewer() !== 'this') return;
-        const open = new Map(model.meetings.map((m) => [m.notePath, m]));
+        const shown = new Map(model.meetings.map((m) => [m.notePath, m]));
         for (const m of scanned) {
-            if (m.actionsStatus !== 'pending' || m.meetingId === null || m.parsed.lines.length === 0 || this.held.has(m.notePath)) continue;
-            const shown = open.get(m.notePath);
-            if (shown && (shown.pending > 0 || shown.rows.some((r) => r.state === 'queued' || r.state === 'unknown'))) continue;
-            const file = this.plugin.app.vault.getAbstractFileByPath(m.notePath);
-            if (!(file instanceof TFile)) continue;
-            try {
-                const text = await this.plugin.app.vault.read(file);
-                const marked = await applyNoteEdit(this.plugin, {
-                    kind: 'composite', filePath: m.notePath, baseline: text,
-                    // Only the note as it was reviewed: an action added since the scan keeps it pending.
-                    recompute: (current) => {
-                        const now = actionsForWrite(current, this.myNames(), m.voice);
-                        if (!now.ok) return err(now.error);
-                        return /^aio-actions:\s*pending\s*$/m.test(current) && sig(now.value.lines) === sig(m.parsed.lines)
-                            ? ok({ content: current.replace(/^aio-actions:\s*pending\s*$/m, 'aio-actions: reviewed') }) : err('plaud-process-note-changed');
-                    },
-                }, { review: false });
-                // Best effort: the note stays pending and the next pass tries again, but a failed write is not silent.
-                if (!marked.ok) logger.debug('MeetingPipeline', `Could not mark ${m.notePath} reviewed (${marked.error})`);
-            } catch (e) {
-                logger.debug('MeetingPipeline', `Could not mark ${m.notePath} reviewed: ${String(e)}`);
-            }
+            if (m.meetingId === null || m.blocked !== undefined) continue;
+            // A meeting not listed has no action line at all, so nothing in it waits
+            const listed = shown.get(m.notePath);
+            const done = !listed || listed.done === true;
+            if (m.actionsStatus === 'pending' && done && !this.held.has(m.notePath)) await this.writeStatus(m, 'reviewed');
+            else if (m.actionsStatus === 'reviewed' && !done) await this.writeStatus(m, 'pending');
         }
+    }
+
+    /** A value change of a plugin-owned key, and only in the note as it was read: an action added since the scan leaves it as it is. */
+    private async writeStatus(m: ScannedMeeting, to: 'pending' | 'reviewed'): Promise<Result<void>> {
+        const file = this.plugin.app.vault.getAbstractFileByPath(m.notePath);
+        if (!(file instanceof TFile)) return err('plaud-process-note-changed');
+        const from = to === 'reviewed' ? 'pending' : 'reviewed';
+        try {
+            const text = await this.plugin.app.vault.read(file);
+            const marked = await applyNoteEdit(this.plugin, {
+                kind: 'composite', filePath: m.notePath, baseline: text,
+                recompute: (current) => {
+                    const now = actionsForWrite(current, this.myNames(), m.voice);
+                    if (!now.ok) return err(now.error);
+                    if (sig(now.value.lines) !== sig(m.parsed.lines)) return err('plaud-process-note-changed');
+                    // In the properties only: the same words further down the note are the person's
+                    const next = replaceFrontmatterScalar(current, 'aio-actions', (value) => value === from, to);
+                    return next.ok ? ok({ content: next.value }) : err('plaud-process-note-changed');
+                },
+            }, { review: false });
+            // Best effort: the next pass tries again, but a failed write is not silent.
+            if (!marked.ok) logger.debug('MeetingPipeline', `Could not mark ${m.notePath} ${to} (${marked.error})`);
+            return marked.ok ? ok(undefined) : err(marked.error);
+        } catch (e) {
+            logger.debug('MeetingPipeline', `Could not mark ${m.notePath} ${to}: ${String(e)}`);
+            return err('plaud-process-note-changed');
+        }
+    }
+
+    /**
+     * "Nothing to track here" on a meeting with only other people's actions, and its Undo: the note's mark alone, so their actions stay open
+     * on agendas and waiting lists.
+     */
+    setActionsStatus(notePath: string, to: 'pending' | 'reviewed'): Promise<Result<void>> {
+        return this.serial(async () => {
+            const no = this.mayNot();
+            if (no !== null) return err(no);
+            const m = (await this.scan()).find((x) => x.notePath === notePath);
+            if (!m || m.meetingId === null || m.blocked !== undefined) return err(ACTIONS_CHANGED);
+            // Asked of the note as it is now: an action of the person added since the window read it is not marked away
+            if (to === 'reviewed' && !(await buildReviewModel([m], this.store.get(), this.meetingTasks(), this.elsewhere)).meetings[0]?.unchosen) return err(STATUS_CHANGED);
+            return m.actionsStatus === to ? ok(undefined) : this.writeStatus(m, to);
+        });
     }
 
     /** The actions of a meeting the person has decided on, whatever came of it. */

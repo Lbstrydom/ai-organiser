@@ -3,6 +3,7 @@
  * ticked, edited, added, sent or held), they are still only the old reading's list, and a remade note takes the new reading's list
  * instead: actions and minutes then come from one reading, so the minutes repeat none of them. Anything else keeps the section as it is.
  */
+import { readFrontmatterRecord } from '../../utils/frontmatterKeys';
 import { err, ok, type Result } from '../../core/result';
 import { finalizeBrief } from './execBriefFinish';
 import { AWAY_LINE, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_OPEN, NO_ACTIONS, fencedLines, hasStoredBrief, isActionsGuidance, isLevels, renderNoteBody, withLayoutKey, type Layout, type NoteContent, type RenderOptions } from './meetingNoteFormat';
@@ -38,8 +39,10 @@ export function untouchedActions(note: string, myNames: readonly string[], decid
     // An information note with no section has no list to keep, whether or not an empty one was ever recorded
     const bare = layoutOf(note) === 'info' && sectionOf(note) === null && parseMeetingActions(note, myNames, false).lines.length === 0;
     if (written === null && !bare) return null;
-    const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(note)?.[1] ?? '';
-    if (!/^aio-actions:\s*pending\s*$/m.test(fm)) return null;
+    // A note that never had an action is marked `reviewed` with nothing for anyone to have decided: it is as untouched as a pending one
+    const none = (written?.length ?? 0) === 0 && parseMeetingActions(note, myNames, false).lines.length === 0;
+    const mark = readFrontmatterRecord(note)?.['aio-actions'];
+    if (mark !== 'pending' && !(none && mark === 'reviewed')) return null;
     const section = sectionOf(note);
     if (section === null || written === null) return bare && (written?.length ?? 0) === 0 ? '' : null;
     const parsed = parseMeetingActions(note, myNames, false);

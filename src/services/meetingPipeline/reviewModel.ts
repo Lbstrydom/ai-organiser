@@ -53,6 +53,10 @@ export interface ReviewMeeting {
     rows: ReviewRow[];
     /** Rows the person still has to decide */
     pending: number;
+    /** Nothing here waits for an answer: listed under Done */
+    done?: true;
+    /** Only other people are named and nothing was chosen yet: "Nothing to track here" marks the note, dismissing nothing */
+    unchosen?: true;
     needsId: boolean;
     /** Why none of its actions can be offered (a guidance code), shown in place of its rows */
     blocked?: string;
@@ -70,6 +74,38 @@ export const isPendingState = (s: RowState): boolean => s === 'open' || s === 'f
 /** An action line that is not ticked and not another person's waits for the person's decision; another person's is only tracked on request. */
 export const waitsForDecision = (line: { ticked: boolean; ownerKind: string }): boolean => !line.ticked && line.ownerKind !== 'other';
 
+/**
+ * Is this meeting's review still waiting, asked of the note's properties alone: the one answer for every surface that reads no note body (the
+ * waiting page, its counter, the menu). The review keeps the mark equal to its own "to review or done" ({@link ReviewMeeting.done}).
+ */
+export const actionsToReview = (frontmatter: Record<string, unknown>): boolean => frontmatter['aio-actions'] === 'pending';
+
+/**
+ * A meeting is to review or done, one rule. To review while a row waits for an answer (or is on its way and not yet known to have arrived),
+ * while its actions could not be read, or, with only other people named, until the person has chosen something (the note's `reviewed`).
+ * `trustReviewed`: where not every decision is known here, an action nothing is recorded for does not reopen a `reviewed` note.
+ */
+function standing(m: ScannedMeeting, rows: readonly ReviewRow[], ledger: MeetingActionsLedger, trustReviewed: boolean): Pick<ReviewMeeting, 'done' | 'unchosen'> {
+    const DONE = { done: true } as const;
+    const reviewed = m.actionsStatus === 'reviewed';
+    if (m.blocked !== undefined) return reviewed ? DONE : {};
+    const waiting = rows.filter((r) => isPendingState(r.state) || r.state === 'queued');
+    if (waiting.length > 0) return reviewed && trustReviewed && waiting.every((r) => r.state === 'open' && r.seen === undefined) ? DONE : {};
+    const chose = (blockId: string | undefined): boolean => {
+        const rev = m.meetingId !== null && blockId ? currentRevision(ledger, lineKey(m.meetingId, blockId)) : undefined;
+        return rev !== undefined && rev.code !== 'undone';
+    };
+    const unchosen = m.actionsStatus === 'pending' && rows.some((r) => r.state === 'other-person') && m.parsed.lines.every((l) => l.ownerKind === 'other' && !chose(l.blockId));
+    return unchosen ? { unchosen: true } : DONE;
+}
+
+/** Whose the actions still open in one meeting are, for its heading */
+export function openByOwner(rows: readonly ReviewRow[]): Record<OwnerKind, number> {
+    const out: Record<OwnerKind, number> = { mine: 0, other: 0, unassigned: 0 };
+    for (const r of rows) if (isPendingState(r.state) || r.state === 'queued' || r.state === 'other-person') out[r.ownerKind]++;
+    return out;
+}
+
 /** One meeting's rows as the window shows them: the person's own first, then those nobody was named for, then other people's. Note order within each. */
 export function groupRows(rows: readonly ReviewRow[]): Array<{ owner: OwnerKind; rows: ReviewRow[] }> {
     return (['mine', 'unassigned', 'other'] as const).map((owner) => ({ owner, rows: rows.filter((r) => r.ownerKind === owner) })).filter((g) => g.rows.length > 0);
@@ -84,12 +120,12 @@ function outboxState(task: ApprovedTask | undefined): { state: 'queued' | 'sent'
     return { state: 'queued' };
 }
 
-export async function buildReviewModel(meetings: readonly ScannedMeeting[], ledger: MeetingActionsLedger, tasks: readonly ApprovedTask[], elsewhere: (rev: Revision) => boolean = () => false): Promise<ReviewModel> {
+export async function buildReviewModel(meetings: readonly ScannedMeeting[], ledger: MeetingActionsLedger, tasks: readonly ApprovedTask[], elsewhere: (rev: Revision) => boolean = () => false, trustReviewed = false): Promise<ReviewModel> {
     const byExport = new Map(tasks.map((t) => [t.id, t]));
     const out: ReviewMeeting[] = [];
     for (const m of meetings) {
         if (m.blocked !== undefined) {
-            out.push({ notePath: m.notePath, title: m.title, recorded: m.recorded, meetingId: m.meetingId, rows: [], pending: 0, needsId: false, blocked: m.blocked });
+            out.push({ notePath: m.notePath, title: m.title, recorded: m.recorded, meetingId: m.meetingId, rows: [], pending: 0, needsId: false, blocked: m.blocked, ...standing(m, [], ledger, trustReviewed) });
             continue;
         }
         const rows: ReviewRow[] = [];
@@ -126,8 +162,9 @@ export async function buildReviewModel(meetings: readonly ScannedMeeting[], ledg
             rows.push({ ...base, state: 'open', selectable: true });
         }
         const pending = rows.filter((r) => isPendingState(r.state)).length;
-        if (rows.length === 0) continue;
-        out.push({ notePath: m.notePath, title: m.title, recorded: m.recorded, meetingId: m.meetingId, rows, pending, needsId: m.meetingId === null || rows.some((r) => r.state === 'needs-id'), ...(m.relabels ? { relabels: m.relabels } : {}) });
+        // A meeting whose actions are all decided has no rows left and is still listed, under Done
+        if (m.parsed.lines.length === 0) continue;
+        out.push({ notePath: m.notePath, title: m.title, recorded: m.recorded, meetingId: m.meetingId, rows, pending, ...standing(m, rows, ledger, trustReviewed), needsId: m.meetingId === null || rows.some((r) => r.state === 'needs-id'), ...(m.relabels ? { relabels: m.relabels } : {}) });
     }
     out.sort((a, b) => b.recorded.localeCompare(a.recorded) || a.title.localeCompare(b.title));
     return { meetings: out, pending: out.reduce((n, m) => n + m.pending, 0) };

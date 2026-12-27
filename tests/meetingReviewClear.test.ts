@@ -59,6 +59,8 @@ function world(fail = false) {
     return { modal, calls };
 }
 const groups = (): HTMLDetailsElement[] => Array.from(document.querySelectorAll<HTMLDetailsElement>('details.ai-organiser-meeting-group'));
+const doneFold = (): HTMLDetailsElement | null => document.querySelector('details.ai-organiser-meeting-done');
+const heading = (): string => document.querySelector('.ai-organiser-meeting-heading')!.textContent!;
 const button = (text: string, within: ParentNode = document): HTMLButtonElement => Array.from(within.querySelectorAll('button')).find((b) => b.textContent === text)!;
 const click = async (b: HTMLButtonElement): Promise<void> => { b.click(); await flush(20); };
 
@@ -71,17 +73,16 @@ describe('a meeting with nothing to track', () => {
         modal.open(); await flush(20);
         expect(groups()).toHaveLength(2);
         await click(button(t.nothingToTrack, groups()[0]));
-        expect(groups().map((g) => [g.querySelector('summary')!.textContent!.includes('Meeting 1'), g.open])).toEqual([[true, true]]);
-        expect(document.body.textContent).toContain(t.clearedLine.replace('{title}', 'Meeting 0'));
-        // The note is marked reviewed only once Undo is no longer offered
-        expect(calls.held).toEqual(['m0.md']);
-        expect(calls.released).toEqual([]);
+        expect(groups().map((g) => [g.querySelector('summary')!.textContent!.includes('Meeting 1'), g.open])).toEqual([[true, true], [false, false]]);
+        expect(heading()).toBe(t.toReviewHeading.replace('{count}', '1'));
+        expect(doneFold()!.open).toBe(false);
+        expect(doneFold()!.querySelector('summary')!.textContent).toBe(t.doneHeading.replace('{count}', '1'));
+        // At once: the window holds nothing back
+        expect(calls.held).toEqual([]);
         await click(button(t.clearedUndo));
         expect(groups()).toHaveLength(2);
         expect(groups()[0].open).toBe(true);
-        expect(document.querySelector('.ai-organiser-meeting-cleared')).toBeNull();
-        modal.close(); await flush(20);
-        expect(calls.released).toEqual([['m0.md']]);
+        expect(doneFold()).toBeNull();
     });
 
     it('stays on the list when it could not be saved', async () => {
@@ -89,7 +90,7 @@ describe('a meeting with nothing to track', () => {
         modal.open(); await flush(20);
         await click(button(t.nothingToTrack, groups()[0]));
         expect(groups()).toHaveLength(2);
-        expect(document.querySelector('.ai-organiser-meeting-cleared')).toBeNull();
+        expect(doneFold()).toBeNull();
     });
 
     it('an unassigned action can be ticked, and sending it records it as the person\'s own', async () => {

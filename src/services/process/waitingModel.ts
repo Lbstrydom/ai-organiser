@@ -7,6 +7,7 @@ import type { InboxCounts } from './inboxStrip';
 import { startsWithDate } from '../../utils/dateInTitle';
 import type { NamesRow, NamesState } from '../meetingPipeline/people/meetingNamesService';
 import { meetingIdentityOf } from '../meetingPipeline/meetingClaim';
+import { actionsToReview } from '../meetingPipeline/reviewModel';
 import { plural } from '../../utils/plural';
 import type { MeetingPlaceholders } from '../meetingPipeline/join/meetingHold';
 import type { Placeholder } from '../meetingPipeline/join/placeholders';
@@ -135,7 +136,7 @@ export function collectMeetingNotes<F extends FileRef>(files: readonly F[], fron
             meetingId: identity.meetingId,
             recorded: typeof fm.recorded === 'string' && fm.recorded !== '' ? fm.recorded : new Date(f.ctime).toISOString(),
             title: f.basename,
-            actionsPending: fm['aio-actions'] === 'pending',
+            actionsPending: actionsToReview(fm),
         });
     }
     return out;

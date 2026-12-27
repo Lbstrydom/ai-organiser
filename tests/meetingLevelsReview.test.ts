@@ -100,13 +100,13 @@ describe('ticks in levels', () => {
         await open(false);
         expect(ticked(0)).toEqual([true, false]);
     });
-    it('the own rows come first, the rest folded with its count, and the box says when only some are ticked', async () => {
+    it('the own rows come first, the rest folded, and the box says when only some are ticked', async () => {
         await open();
         const folds = Array.from(groups()[0].querySelectorAll<HTMLDetailsElement>('.ai-organiser-meeting-fold'));
-        expect(folds.map((f) => [f.querySelector('summary')!.textContent, f.open])).toEqual([['No owner yet (1)', false], ['For other people (1)', false]]);
+        expect(folds.map((f) => [f.querySelector('summary')!.textContent, f.open])).toEqual([['No owner', false], ['For others', false]]);
         expect(groups()[0].querySelector('ul')!.textContent).toContain('Order the hedge plants');
         set(rows(0)[1], true);
-        expect(folds[0].querySelector('summary')!.textContent).toBe('No owner yet (1) · 1 ticked');
+        expect(folds[0].querySelector('summary')!.textContent).toBe('No owner · 1 ticked');
     });
     it('Send with a tick folded out of sight opens it and sends nothing; the next press sends what was ticked', async () => {
         const sent: string[][] = [];

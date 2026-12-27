@@ -7,6 +7,7 @@
  * the note's view would say "open a note". Here such a command is judged on the note's own view,
  * and that view gets the focus before the command runs.
  */
+import { actionsToReview } from '../services/meetingPipeline/reviewModel';
 import type { App, CachedMetadata, TFile, WorkspaceLeaf } from 'obsidian';
 import { getNewsletterOutputFullPath, type AIOrganiserSettings } from '../core/settings';
 import type { ActionDef } from '../core/actionRegistry';
@@ -120,7 +121,7 @@ export function menuFactsOf(app: App, settings: AIOrganiserSettings, file: TFile
     if (meetingIdentityOf(frontmatter) !== null) {
         facts.add('meeting');
         if (known.namesWaiting) facts.add('names-waiting');
-        if (frontmatter['aio-actions'] === 'pending') facts.add('actions-pending');
+        if (actionsToReview(frontmatter)) facts.add('actions-pending');
     }
     if (frontmatter[FOR_MEETING_KEY] === true) facts.add('coming-meeting');
     if (parseEpisodeFrontmatter(frontmatter, file.path) !== null) facts.add('episode');
