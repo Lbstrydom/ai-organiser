@@ -185,15 +185,21 @@ export function continues(first: BookItem, next: BookItem): boolean {
         && !/[.!?…:;]["'”’)\]]*$/.test(first.text) && /^\p{Ll}/u.test(next.text);
 }
 
+/** Maths struck through does not draw as struck: it is said in words. Only for a new AI answer, never the person's text. */
+export function crossedOutMaths(text: string): string {
+    const maths = /(?:^|[^\\])(\${1,2})(?=\S)(?:\\.|[^$\\])*?[^\s$\\]\1(?!\d)/;
+    return text.split('\n').map((line) => line.replace(/~~((?:(?!~~)[^`])+?)~~/g, (whole, inner: string) => (maths.test(inner) ? `(crossed out: ${inner.trim()})` : whole))).join('\n');
+}
+
 const placeLabel = (item: BookItem): string => `${item.isLocation ? 'Location' : 'Page'} ${item.place}`;
 const quoted = (text: string): string => text.split('\n').map((l) => `> ${l}`).join('\n');
 
 /** The words of one item (or one joined passage) as they stand in the note. */
-export function itemBody(item: BookItem, text: string, style: KindleHighlightStyle, picture?: string, reading?: string): string {
+export function itemBody(item: BookItem, text: string, style: KindleHighlightStyle, pictures?: string, reading?: string): string {
     if (item.kind === 'bookmark') return `- Bookmark, ${placeLabel(item).toLowerCase()} (${item.date})`;
     if (item.kind === 'note') {
         const words = reading ?? item.text;
-        return [picture ? `![[${picture}]]` : '', `> [!note] ${placeLabel(item)}\n${quoted(words || '')}`].filter(Boolean).join('\n\n');
+        return [`> [!note] ${placeLabel(item)}\n${quoted(words || '')}`, pictures ?? ''].filter(Boolean).join('\n\n');
     }
     const page = Number(item.place);
     const whole = Number.isInteger(page);
@@ -203,5 +209,6 @@ export function itemBody(item: BookItem, text: string, style: KindleHighlightSty
     }, style);
 }
 
-export const pageBody = (number: number, picture: string, reading: string): string =>
-    [`## Page ${number}`, `![[${picture}]]`, reading].filter(Boolean).join('\n\n');
+/** The words first; the page's picture below them, folded away unless there are no words to show. */
+export const pageBody = (number: number, picture: string, reading: string, open: boolean, label: { picture: string; openFull: string }): string =>
+    [`## Page ${number}`, reading, `> [!quote]${open ? '+' : '-'} ${label.picture}\n> ![[${picture}]]\n> [[${picture}|${label.openFull}]]`].filter(Boolean).join('\n\n');

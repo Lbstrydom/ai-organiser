@@ -11,6 +11,7 @@ import { createConsentStaleWatch } from './services/meetingPipeline/meetingConse
 import { showGuidance } from './ui/utils/guidanceNotice';
 import { createLivePackRuntime, type LivePackRuntime } from './services/aiWorkspaces/livePackRuntime';
 import { createScribeRuntime, type ScribeRuntime } from './services/scribe/scribeRuntime';
+import { scribeMarkerLines } from './ui/editor/scribeMarkerLines';
 import { scribeActive } from './services/scribe/scribeGate';
 import { createClaudeImportRuntime, type ClaudeImportRuntime } from './services/claudeImport/importRuntime';
 import { LaterReturnJob } from './services/filing/laterReturn';
@@ -718,6 +719,15 @@ export default class AIOrganiserPlugin extends Plugin {
         return JSON.stringify([scribeActive(s), s.kindleScribeFolder, s.kindleScribeDeviceId, s.claudeImportAutoMinutes]);
     }
 
+    private scribeMarkersQuiet = false;
+
+    /** The Scribe import's marker lines are drawn small in the editor. Registered once, only for someone who has the import on. */
+    private quietScribeMarkers(): void {
+        if (this.scribeMarkersQuiet || !this.scribe) return;
+        this.scribeMarkersQuiet = true;
+        this.registerEditorExtension([scribeMarkerLines]);
+    }
+
     /** The Scribe switch and its folder act at once: no restart between choosing a Scribe and seeing what waits. */
     private syncScribe(): void {
         const key = this.scribeSettingsKey();
@@ -731,6 +741,7 @@ export default class AIOrganiserPlugin extends Plugin {
         }
         const created = this.scribe === null;
         this.scribe ??= createScribeRuntime(this);
+        this.quietScribeMarkers();
         if (!this.waitingStore) {
             this.waitingStore = startWaitingStore(this);
             this.setUpWaitingStatus();
@@ -1579,6 +1590,7 @@ export default class AIOrganiserPlugin extends Plugin {
         this.plaudImport = createPlaudRuntime(this);
         this.scribe = createScribeRuntime(this);
         this.scribeKey = this.scribeSettingsKey();
+        this.quietScribeMarkers();
         this.app.workspace.onLayoutReady(() => this.scribe?.start());
         this.laterReturn = new LaterReturnJob(this);
         this.laterReturn.setResync(() => this.syncedLater.apply(async () => migrateOldSettings(await this.loadData())));

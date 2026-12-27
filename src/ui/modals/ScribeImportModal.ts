@@ -2,18 +2,33 @@
  * The window of one book or notebook from the Kindle Scribe: what is new, what an AI would see, Import, and afterwards the
  * older copies that can go to the bin. Opened from the waiting page and from the Kindle window.
  */
-import { App, ButtonComponent, Modal, TFile } from 'obsidian';
+import { App, ButtonComponent, Modal, Notice, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { plural } from '../../utils/plural';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
+import { getKindleOutputFullPath } from '../../core/settings';
 import type { ImportReport } from '../../services/scribe/scribeImport';
 import type { WaitingSource } from '../../services/scribe/scribeRuntime';
 import type { ReadAgain } from '../../services/scribe/scribeAi';
+
+/** "Nothing new", with where the notes are. */
+export function nothingNewText(plugin: AIOrganiserPlugin): string {
+    const t = plugin.t.scribe;
+    const looked = plugin.scribe?.current().lookedAt;
+    if (!looked) return t.nothingNew;
+    const time = new Date(looked).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return t.nothingNewIn.replace('{folder}', getKindleOutputFullPath(plugin.settings)).replace('{time}', time);
+}
 
 /** The older copies and the question whether to move them. Draws nothing when there are none. */
 export function drawTidy(el: HTMLElement, plugin: AIOrganiserPlugin, redraw: (note: string) => void): void {
     const t = plugin.t.scribe;
     const files = plugin.scribe?.current().tidy ?? [];
+    const kept = plugin.scribe?.current().kept ?? [];
+    for (const [why, text] of [['changed', t.keptChanged], ['unread', t.keptUnread], ['incomplete', t.keptIncomplete]] as const) {
+        const n = kept.filter((k) => k.why === why).length;
+        if (n > 0) el.createEl('p', { text: plural(text, n), cls: 'setting-item-description' });
+    }
     if (files.length === 0) return;
     el.createEl('p', { text: plural(t.tidyQuestion, files.length) });
     const list = el.createEl('ul');
@@ -72,7 +87,7 @@ export class ScribeImportModal extends Modal {
 
     private async start(): Promise<void> {
         const source = this.source();
-        if (!source) { this.drawDone(this.sourceId === null ? '' : this.plugin.t.scribe.nothingNew); return; }
+        if (!source) { this.drawDone(this.sourceId === null ? '' : nothingNewText(this.plugin)); return; }
         if (source.ask) { this.drawAsk(source); return; }
         if (!this.chosen) {
             const others = await this.plugin.scribe?.others(source) ?? [];
@@ -123,6 +138,7 @@ export class ScribeImportModal extends Modal {
         el.createEl('p', { text: this.summary(source) });
         const who = await this.plugin.scribe?.ai.who();
         if (this.closed || !who) return;
+        if (source.alreadyRead > 0) el.createEl('p', { text: t.alreadyRead.replace('{read}', this.count(source, source.alreadyRead)) });
         el.createEl('p', { text: who.ready ? plural(t.willSend, source.pictures).replace('{company}', who.name) : who.need });
         if (source.incomplete) el.createEl('p', { text: t.incomplete, cls: 'setting-item-description' });
         const row = el.createDiv({ cls: 'ai-organiser-kindle-actions' });
@@ -132,6 +148,18 @@ export class ScribeImportModal extends Modal {
             go.setDisabled(true);
             void this.plugin.scribe?.ai.consent().then((yes) => (this.closed ? undefined : yes ? this.run(source) : this.close()));
         });
+    }
+
+    private count(source: WaitingSource, n: number): string {
+        const t = this.plugin.t.scribe;
+        return plural(source.kind === 'book' ? t.countPictures : t.countPages, n);
+    }
+
+    /** What a stopped import kept, from what the record holds now. */
+    private stoppedText(source: WaitingSource): string {
+        const now = this.plugin.scribe?.current().sources.find((s) => s.sourceId === source.sourceId);
+        if (!now) return formatGuidance(describeError(this.plugin.t, 'scribe-cancelled'));
+        return this.plugin.t.scribe.stopped.replace('{read}', this.count(now, now.alreadyRead)).replace('{left}', this.count(now, now.pictures));
     }
 
     private summary(source: WaitingSource): string {
@@ -154,7 +182,13 @@ export class ScribeImportModal extends Modal {
             status.setText(t.reading.replace('{done}', String(done)).replace('{total}', String(total)));
         }, this.into, again);
         this.abort = null;
-        if (this.closed || !result) return;
+        if (!result) return;
+        if (!result.ok && result.error === 'scribe-cancelled') {
+            if (this.closed) new Notice(this.stoppedText(source), 10000);
+            else this.drawProblem(source, result.error);
+            return;
+        }
+        if (this.closed) return;
         if (!result.ok) { this.drawProblem(source, result.error); return; }
         let note = '';
         if (this.plugin.settings.kindleScribeAutoTidy && (this.plugin.scribe?.current().tidy.length ?? 0) > 0) note = await tidyNow(this.plugin, this.plugin.scribe?.current().tidy.map((f) => f.sha) ?? []);
@@ -162,26 +196,32 @@ export class ScribeImportModal extends Modal {
         const other = !again && result.value.declined.length > 0 ? await this.plugin.scribe?.ai.other() : null;
         if (this.closed) return;
         const offer = other ? { source, again: { ai: other, blocks: result.value.declined, pictures: result.value.declinedPictures, unreadElsewhere: result.value.unread > 0 } } : undefined;
-        this.drawDone(note, result.value, offer);
+        this.drawDone(note, result.value, offer, source.kind);
     }
 
     private drawProblem(source: WaitingSource, code: string): void {
         const el = this.contentEl;
         el.empty();
         el.createEl('h4', { text: source.title });
-        el.createEl('p', { text: formatGuidance(describeError(this.plugin.t, code)) });
-        new ButtonComponent(el.createDiv({ cls: 'ai-organiser-kindle-actions' })).setButtonText(this.plugin.t.scribe.tryAgain)
+        const stopped = code === 'scribe-cancelled';
+        el.createEl('p', { text: stopped ? this.stoppedText(source) : formatGuidance(describeError(this.plugin.t, code)) });
+        new ButtonComponent(el.createDiv({ cls: 'ai-organiser-kindle-actions' })).setButtonText(stopped ? this.plugin.t.scribe.continueImport : this.plugin.t.scribe.tryAgain)
             .onClick(() => { void this.start(); });
     }
 
-    private drawDone(message: string, report?: ImportReport, offer?: { source: WaitingSource; again: ReadAgain }): void {
+    private drawDone(message: string, report?: ImportReport, offer?: { source: WaitingSource; again: ReadAgain }, kind: WaitingSource['kind'] = 'notebook'): void {
         const t = this.plugin.t.scribe;
         const el = this.contentEl;
         el.empty();
         if (report) {
             // A second try that was declined again added nothing: only the declined line is said.
             const made = report.added + (report.created ? 0 : report.updated);
-            if (made > 0 || report.declinedPictures === 0) el.createEl('p', { text: plural(report.created ? t.doneNew : t.donePages, made) });
+            const folder = report.notePath.slice(0, Math.max(0, report.notePath.lastIndexOf('/')));
+            const pages = kind === 'notebook';
+            const said = report.created ? (pages ? t.doneNewPages : t.doneNewItems)
+                : report.added === 0 ? (pages ? t.doneReadPages : t.doneReadItems) : (pages ? t.donePages : t.doneItems);
+            if (made > 0 || (report.created && report.declinedPictures === 0)) el.createEl('p', { text: plural(said, made).replace('{folder}', folder) });
+            else if (report.declinedPictures === 0 && report.unread === 0) el.createEl('p', { text: nothingNewText(this.plugin) });
             if (report.unread > 0) el.createEl('p', { text: plural(t.doneUnread, report.unread) });
             if (report.declinedPictures > 0) {
                 el.createEl('p', { text: plural(t.doneDeclined, report.declinedPictures) });
@@ -192,11 +232,11 @@ export class ScribeImportModal extends Modal {
             new ButtonComponent(el.createDiv({ cls: 'ai-organiser-kindle-actions' })).setButtonText(t.openNote).setCta().onClick(() => {
                 const file = this.app.vault.getAbstractFileByPath(report.notePath);
                 this.close();
-                if (file instanceof TFile) void this.app.workspace.getLeaf(false).openFile(file);
+                if (file instanceof TFile) void this.app.workspace.getLeaf(false).openFile(file, { state: { mode: 'preview' } });
             });
         }
         if (message) el.createEl('p', { text: message });
-        drawTidy(el, this.plugin, (note) => this.drawDone(note, report, offer));
+        drawTidy(el, this.plugin, (note) => this.drawDone(note, report, offer, kind));
     }
 
     private drawOther({ source, again }: { source: WaitingSource; again: ReadAgain }): void {

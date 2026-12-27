@@ -19,15 +19,25 @@ export interface FolderFile extends ListedFile { sha: string }
  * The copies that may be offered: read by this plugin and unchanged since, everything in them written to a note that still
  * holds it, and a newer copy of the same book or notebook imported and still in the folder. The newest is never offered.
  */
-export async function removable(record: ScribeRecord, folder: readonly FolderFile[], noteContent: (path: string, sourceId: string, kind: 'book' | 'notebook') => Promise<string | null>, hash: Hash): Promise<FolderFile[]> {
-    const out: FolderFile[] = [];
+export async function removable(record: ScribeRecord, folder: readonly FolderFile[], noteContent: NoteContent, hash: Hash): Promise<FolderFile[]> {
+    return (await sortCopies(record, folder, noteContent, hash)).offer;
+}
+
+type NoteContent = (path: string, sourceId: string, kind: 'book' | 'notebook') => Promise<string | null>;
+export interface KeptCopy { name: string; why: 'incomplete' | 'unread' | 'changed' }
+
+/** The older copies, split into those that may be offered and those that stay, with the reason. */
+export async function sortCopies(record: ScribeRecord, folder: readonly FolderFile[], noteContent: NoteContent, hash: Hash): Promise<{ offer: FolderFile[]; kept: KeptCopy[] }> {
+    const offer: FolderFile[] = [];
+    const kept: KeptCopy[] = [];
     const notes = new Map<string, Map<string, string> | null>();
     for (const file of folder) {
         const entry = record.files[file.sha];
         const source = entry ? record.sources[entry.sourceId] : undefined;
-        if (!entry || !source || !entry.complete || entry.ids.length === 0) continue;
+        if (!entry || !source) continue;
         const newer = folder.some((other) => other.sha !== file.sha && record.files[other.sha]?.sourceId === entry.sourceId && other.mtimeMs > file.mtimeMs);
         if (!newer) continue;
+        if (!entry.complete || entry.ids.length === 0) { kept.push({ name: file.name, why: 'incomplete' }); continue; }
         if (!notes.has(entry.sourceId)) {
             const content = await noteContent(source.notePath, entry.sourceId, source.kind);
             const texts = new Map<string, string>();
@@ -38,7 +48,7 @@ export async function removable(record: ScribeRecord, folder: readonly FolderFil
             notes.set(entry.sourceId, content === null ? null : texts);
         }
         const inNote = notes.get(entry.sourceId);
-        if (!inNote) continue;
+        if (!inNote) { kept.push({ name: file.name, why: 'changed' }); continue; }
         const blocks = new Map(source.blocks.map((b) => [b.id, b]));
         const safe = entry.ids.every((id) => {
             const block = blocks.get(id);
@@ -49,9 +59,10 @@ export async function removable(record: ScribeRecord, folder: readonly FolderFil
             // Emptied or edited text is no proof: the older copy stays.
             return !holder.unread && !holder.supersededBy && holder.written !== undefined && inNote.has(id) && inNote.get(holder.id) === holder.written;
         });
-        if (safe) out.push(file);
+        if (safe) offer.push(file);
+        else kept.push({ name: file.name, why: entry.ids.some((id) => blocks.get(id)?.unread) ? 'unread' : 'changed' });
     }
-    return out;
+    return { offer, kept };
 }
 
 export type Trash = (path: string) => Promise<void>;

@@ -12,7 +12,7 @@ import type { ScribePictures } from './scribeDocument';
 import type { BookItem, ParsedBook, ParsedNotebook } from './scribeParse';
 import { baseName, planFile, type Hash, type Planned } from './scribePlan';
 import {
-    applyUpdate, continues, findBlocks, itemBody, pageBody, renderBlock, safeReading, writtenText,
+    applyUpdate, continues, crossedOutMaths, findBlocks, itemBody, pageBody, renderBlock, safeReading, writtenText,
     type NoteBlock, type NoteUpdate,
 } from './scribeNote';
 import type { Block, RecordPort, ScribeRecord, Source } from './scribeRecord';
@@ -52,7 +52,7 @@ export interface ImportEnv {
     now(): number;
     /** A look at the folder, not the person's click: the note is not written. */
     looking?: boolean;
-    text: { unread: string; declined: string; newReading: string };
+    text: { unread: string; declined: string; newReading: string; picture: string; openFull: string; aiRead: string };
 }
 
 /** `text` lets a block written without a reading be told apart when the record is lost. */
@@ -98,6 +98,8 @@ export interface SourcePlan {
     present: Task[];
     /** Pictures that would be sent to the AI. */
     pictures: number;
+    /** Pictures an earlier, stopped run read: kept, not in the note yet, not sent again. */
+    alreadyRead: number;
     incomplete: boolean;
 }
 
@@ -108,10 +110,12 @@ const needsReading = (task: Task): boolean => {
     return item.kind === 'note' && item.ink.length > 0;
 };
 
-/** How many pictures of this block are still to be read: one per page, or per part of a handwritten note. */
+/** One picture per page, or per part of a handwritten note. */
+const partsOf = ({ file: { parsed }, candidate }: Task): number => (parsed.kind === 'notebook' ? 1 : parsed.items[candidate.index].ink.length);
+
+/** How many pictures of this block are still to be read. */
 function missingReadings(task: Task, readings: ScribeRecord['readings']): number {
-    const { parsed } = task.file;
-    const parts = parsed.kind === 'notebook' ? 1 : parsed.items[task.candidate.index].ink.length;
+    const parts = partsOf(task);
     let missing = 0;
     for (let n = 0; n < parts; n++) if (readings[n === 0 ? task.id : `${task.id}-${n}`] === undefined) missing++;
     return missing;
@@ -176,12 +180,13 @@ async function planSourceNow(env: PlanEnv, sourceId: string, files: readonly Imp
         fresh: tasks.filter((t) => !t.retry).length,
         unread: tasks.filter((t) => t.retry).length,
         pictures: tasks.filter((t) => needsReading(t)).reduce((n, t) => n + missingReadings(t, record.readings), 0),
+        alreadyRead: tasks.filter((t) => needsReading(t)).reduce((n, t) => n + partsOf(t) - missingReadings(t, record.readings), 0),
         incomplete: files.some((f) => !f.parsed.complete),
     });
 }
 
 /** Block body per task, or the joined passage for its first task. */
-interface Built { task: Task; block: NoteBlock; unread: boolean; declined?: number; alsoIds: Task[] }
+interface Built { task: Task; block: NoteBlock; unread: boolean; declined?: number; alsoIds: Task[]; /** Holds words an AI read. */ ai?: boolean }
 
 const COVER = (width: number, height: number): [number, number, number, number] => [width * 0.04, height - 262, width * 0.19, height - 44];
 
@@ -206,7 +211,7 @@ async function build(env: ImportEnv, plan: SourcePlan, notePath: string, signal:
             if (answer.error === 'scribe-declined') declined++;
             return answer.error === 'scribe-cancelled' ? err(answer.error) : ok(null);
         }
-        const safe = safeReading(answer.value);
+        const safe = crossedOutMaths(safeReading(answer.value));
         const saved = await env.record.change((r) => { r.readings[task.id] = safe; });
         if (!saved.ok) return err(saved.error);
         readings[task.id] = safe;
@@ -232,7 +237,7 @@ async function build(env: ImportEnv, plan: SourcePlan, notePath: string, signal:
             const stored = await env.notes.picture(notePath, `${task.id}.jpg`, bytes.value);
             if (!stored.ok) return stored;
             const why = declined > before ? env.text.declined : env.text.unread;
-            built.push({ task, unread: answer.value === null, declined: declined - before, alsoIds: [], block: { marks: [mark], body: pageBody(page.number, stored.value, answer.value ?? why) } });
+            built.push({ task, unread: answer.value === null, ai: !page.blank && answer.value !== null, declined: declined - before, alsoIds: [], block: { marks: [mark], body: pageBody(page.number, stored.value, answer.value ?? why, answer.value === null, env.text) } });
             continue;
         }
 
@@ -251,12 +256,13 @@ async function build(env: ImportEnv, plan: SourcePlan, notePath: string, signal:
                 answers.push(answer.value);
                 const stored = await env.notes.picture(notePath, `${task.id}-${n}.jpg`, bytes.value);
                 if (!stored.ok) return stored;
-                links.push(stored.value);
+                // Shown at the size it was written: the box is in the page's own units.
+                links.push(`![[${stored.value}|${Math.round(Math.min(700, box[2] - box[0]))}]]`);
             }
             const unread = answers.some((a) => a === null);
             const words = declined > before ? env.text.declined : unread ? env.text.unread : answers.join(' ');
-            const body = links.slice(0, -1).map((l) => `![[${l}]]\n\n`).join('') + itemBody(item, '', env.style, links[links.length - 1], words);
-            built.push({ task, unread, declined: declined - before, alsoIds: [], block: { marks: [mark], body, ...(item.chapter ? { chapter: item.chapter } : {}) } });
+            const body = itemBody(item, '', env.style, links.join('\n\n'), words);
+            built.push({ task, unread, ai: answers.some((a) => a !== null), declined: declined - before, alsoIds: [], block: { marks: [mark], body, ...(item.chapter ? { chapter: item.chapter } : {}) } });
             continue;
         }
 
@@ -282,7 +288,8 @@ async function newNote(env: ImportEnv, plan: SourcePlan, notePath: string, built
     if (parsed.kind === 'book') {
         const items = plan.tasks.length;
         parts.push(buildFrontmatter({ asin: parsed.asin, title: parsed.title, author: parsed.author, highlightCount: items, highlights: [] }));
-        parts.push(`# ${parsed.title}\n*by ${parsed.author}*\n`);
+        parts.push(`*by ${parsed.author}*\n`);
+        if (built.some((b) => b.ai)) parts.push(`*${env.text.aiRead}*\n`);
         if (env.cover) {
             const pictures = await env.pictures(main.sha);
             if (!pictures.ok) return pictures;
@@ -297,7 +304,7 @@ async function newNote(env: ImportEnv, plan: SourcePlan, notePath: string, built
         if (!built.some((b) => b.block.chapter)) parts.push('## Highlights\n');
     } else {
         parts.push(`---\ntitle: ${JSON.stringify(plan.title)}\nsource: kindle-scribe\nkindle_notebook: ${plan.sourceId}\npages: ${parsed.pages.length}\nlast_synced: ${new Date(env.now()).toISOString()}\ntags: []\n---\n`);
-        parts.push(`# ${plan.title}\n`);
+        if (built.some((b) => b.ai)) parts.push(`*${env.text.aiRead}*\n`);
     }
     // The blocks stand in the newest file's order; anything only an older copy had goes in by its own place.
     let content = parts.join('\n');
@@ -326,6 +333,10 @@ async function updateNote(env: ImportEnv, plan: SourcePlan, path: string, built:
         const text = writtenText(block.body);
         return recorded.get(id)?.written === (await env.hash(text)) ? text : undefined;
     };
+
+    // A note that does not say yet that an AI read it says so inside the first new reading: nothing else of it changes.
+    const read = built.find((b) => b.ai);
+    if (read && !plan.content.includes(env.text.aiRead)) read.block.body += `\n\n*${env.text.aiRead}*`;
 
     const updates: NoteUpdate[] = [];
     const numbers = newestExport && main.parsed.kind === 'notebook' ? new Map(plan.files[0].ids.map((id, i) => [id, i + 1])) : undefined;
