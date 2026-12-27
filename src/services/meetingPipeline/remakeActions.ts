@@ -40,7 +40,7 @@ export function untouchedActions(note: string, myNames: readonly string[], decid
     if (written === null && !bare) return null;
     const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(note)?.[1] ?? '';
     // A note that never had an action is marked `reviewed` with nothing for anyone to have decided: it is as untouched as a pending one
-    const none = written?.length === 0 && parseMeetingActions(note, myNames, false).lines.length === 0;
+    const none = (written?.length ?? 0) === 0 && parseMeetingActions(note, myNames, false).lines.length === 0;
     if (!(none ? /^aio-actions:\s*(pending|reviewed)\s*$/m : /^aio-actions:\s*pending\s*$/m).test(fm)) return null;
     const section = sectionOf(note);
     if (section === null || written === null) return bare && (written?.length ?? 0) === 0 ? '' : null;

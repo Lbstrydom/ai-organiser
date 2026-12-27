@@ -3,7 +3,7 @@
  * device it is on; every device puts its own with the notes, see `decisionFiles.ts`), and send approved actions through the EXISTING sweep outbox (`commitReview` then `sendApproved`). No model call.
  * Nothing reaches Google Tasks unless the person ticks it and chooses Send.
  */
-import { readFrontmatterRecord } from '../../utils/frontmatterKeys';
+import { readFrontmatterRecord, replaceFrontmatterScalar } from '../../utils/frontmatterKeys';
 import { meetingTaskListOn } from '../plaudImport/plaudGate';
 import { inListActions } from './meetingDocs/taskBlock';
 import { meetingActionsDestination, meetingWaitingDestination, somedayDestination } from './meetingDestination';
@@ -78,7 +78,7 @@ const TOOK_OVER = 'ai-organiser-actions-taken-over';
 
 const dayOf = (iso: string): string => iso.slice(0, 10);
 
-const sig = (lines: ReadonlyArray<{ heading: string; text: string; due?: string }>): string => lines.map((l) => `${l.heading}|${l.text}|${l.due ?? ''}`).join('\n');
+const sig = (lines: ReadonlyArray<{ heading: string; text: string; due?: string; ticked: boolean; blockId?: string }>): string => lines.map((l) => `${l.heading}|${l.text}|${l.due ?? ''}|${l.ticked}|${l.blockId ?? ''}`).join('\n');
 
 /** The mark as the note's text has it now: the properties Obsidian holds are read again only a moment after a write. */
 const statusIn = (text: string): string => {
@@ -388,7 +388,7 @@ export class MeetingActionsService {
     private async writeStatus(m: ScannedMeeting, to: 'pending' | 'reviewed'): Promise<Result<void>> {
         const file = this.plugin.app.vault.getAbstractFileByPath(m.notePath);
         if (!(file instanceof TFile)) return err('plaud-process-note-changed');
-        const from = to === 'reviewed' ? /^aio-actions:\s*pending\s*$/m : /^aio-actions:\s*reviewed\s*$/m;
+        const from = to === 'reviewed' ? 'pending' : 'reviewed';
         try {
             const text = await this.plugin.app.vault.read(file);
             const marked = await applyNoteEdit(this.plugin, {
@@ -396,8 +396,10 @@ export class MeetingActionsService {
                 recompute: (current) => {
                     const now = actionsForWrite(current, this.myNames(), m.voice);
                     if (!now.ok) return err(now.error);
-                    return from.test(current) && sig(now.value.lines) === sig(m.parsed.lines)
-                        ? ok({ content: current.replace(from, `aio-actions: ${to}`) }) : err('plaud-process-note-changed');
+                    if (sig(now.value.lines) !== sig(m.parsed.lines)) return err('plaud-process-note-changed');
+                    // In the properties only: the same words further down the note are the person's
+                    const next = replaceFrontmatterScalar(current, 'aio-actions', (value) => value === from, to);
+                    return next.ok ? ok({ content: next.value }) : err('plaud-process-note-changed');
                 },
             }, { review: false });
             // Best effort: the next pass tries again, but a failed write is not silent.

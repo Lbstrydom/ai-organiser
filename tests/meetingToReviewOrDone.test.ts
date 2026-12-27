@@ -45,6 +45,13 @@ function world(notes: Record<string, string>) {
         Object.fromEntries((/^---\n([\s\S]*?)\n---/.exec(texts.get(f.path) ?? '')?.[1] ?? '').split('\n').map((l) => l.split(': ') as [string, string]));
     // Obsidian reads a written note's properties again only a moment later
     let kept: Map<string, Record<string, string>> | null = null;
+    // An edit that arrives between the read for a mark and its write
+    let pendingEdit: { path: string; fn: (s: string) => string } | null = null;
+    const arrive = (path: string): void => {
+        if (pendingEdit?.path !== path) return;
+        texts.set(path, pendingEdit.fn(texts.get(path)!));
+        pendingEdit = null;
+    };
     let data: Record<string, unknown> = {};
     const stored = new Map<string, string>();
     const plugin = {
@@ -63,7 +70,7 @@ function world(notes: Record<string, string>) {
             vault: {
                 getMarkdownFiles: () => [...files.values()],
                 getAbstractFileByPath: (p: string) => files.get(p) ?? null,
-                read: async (f: TFile) => texts.get(f.path)!,
+                read: async (f: TFile) => { const text = texts.get(f.path)!; arrive(f.path); return text; },
                 cachedRead: async (f: TFile) => texts.get(f.path)!,
                 modify: async (f: TFile, text: string) => { texts.set(f.path, text); },
                 process: async (f: TFile, fn: (s: string) => string) => { texts.set(f.path, fn(texts.get(f.path)!)); return texts.get(f.path)!; },
@@ -88,7 +95,8 @@ function world(notes: Record<string, string>) {
     };
     // From this call on, the properties stay as they are now, whatever is written
     const holdProperties = (): void => { kept = null; kept = new Map([...files.values()].map((f) => [f.path, front(f)])); };
-    return { service, open, holdProperties, elsewhere, text: (p: string) => texts.get(p)!, edit: (p: string, fn: (s: string) => string) => texts.set(p, fn(texts.get(p)!)), decisions: () => data['meeting-actions'] as { entries: Record<string, unknown> } | undefined };
+    const beforeMark = (path: string, fn: (s: string) => string): void => { pendingEdit = { path, fn }; };
+    return { service, open, holdProperties, beforeMark, elsewhere, text: (p: string) => texts.get(p)!, edit: (p: string, fn: (s: string) => string) => texts.set(p, fn(texts.get(p)!)), decisions: () => data['meeting-actions'] as { entries: Record<string, unknown> } | undefined };
 }
 
 const toReview = (): string[] => Array.from(document.querySelectorAll('.ai-organiser-meeting-scroll > details.ai-organiser-meeting-group > summary')).map((s) => s.textContent!);
@@ -180,6 +188,23 @@ describe('a meeting is to review or done', { timeout: 30_000 }, () => {
         await flush(60);
         expect(toReview()).toHaveLength(1);
         expect(w.text('Theirs.md')).toContain('aio-actions: pending');
+    });
+
+    it('writes the mark in the properties only, however it is quoted there', async () => {
+        const body = 'aio-actions: pending';
+        const w = world({ 'Theirs.md': note(2, THEIRS).replace('aio-actions: pending', 'aio-actions: "pending"') + `\n${body}\n` });
+        await w.open();
+        await clear('Theirs');
+        expect(w.text('Theirs.md')).toMatch(/^---[\s\S]*?\naio-actions: reviewed\n[\s\S]*?---/);
+        expect(w.text('Theirs.md')).toContain(`\n${body}\n`);
+        expect(toReview()).toHaveLength(0);
+    });
+
+    it('does not mark a meeting done when a tick is taken away while the mark is being written', async () => {
+        const w = world({ 'Mine.md': note(1, ['### Owen', '- [x] Draft the plan ^aio-aaaaaa']) });
+        w.beforeMark('Mine.md', (s) => s.replace('- [x]', '- [ ]'));
+        await w.open();
+        expect(w.text('Mine.md')).toContain('aio-actions: pending');
     });
 
     it('returns for a new action of the person, and for a changed one', async () => {
