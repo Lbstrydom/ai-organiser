@@ -10,7 +10,7 @@ import { parseJsonWithRepair } from '../prompts/minutesPrompts';
 import { getModelOutputLimit, knownInputTokens } from '../tokenLimits';
 
 /** Why a whole reading gave nothing. `cancelled` is the person's, everything else is a failure. */
-export type WholeReadingFailure = 'too-long' | 'cut-off' | 'unreadable' | 'provider' | 'timeout' | 'cancelled';
+export type WholeReadingFailure = 'too-long' | 'cut-off' | 'unreadable' | 'provider' | 'timeout' | 'cancelled' | 'declined';
 
 export interface ModelRoom { windowTokens: number; maxOutputTokens: number }
 
@@ -177,8 +177,9 @@ export async function readWhole<T>(r: WholeReading<T>): Promise<Result<T>> {
         if (done.truncated) continue;
         if (!done.success || !done.content) {
             const failed = fail(Date.now() >= end ? 'timeout' : 'provider', maxTokens, done.error === undefined ? 'empty answer' : causeOf(done.error));
-            // Asking again is not a way past the service's filter.
-            if (think && !done.declined) continue;
+            // Asking again, here or in another way, is not a way past the service's filter.
+            if (done.declined) return fail('declined', maxTokens);
+            if (think) continue;
             return failed;
         }
         let decoded: Decoded<T>;

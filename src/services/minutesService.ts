@@ -707,6 +707,8 @@ export class MinutesService {
         });
         if (!read.ok) {
             if (read.error === 'cancelled') throw this.cancelled();
+            // The same words are not sent again in parts.
+            if (read.error === 'declined') throw new DeclinedError();
             logger.warn('Minutes', `The meeting was not read in one call (${read.error}); it is read in parts as before`);
             return null;
         }

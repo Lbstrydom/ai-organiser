@@ -505,3 +505,13 @@ describe('the minutes service', () => {
         expect(r.json.metadata.style).toBe('standard');
     });
 });
+
+describe('a reading the service declined', () => {
+    it.each(['adaptive', 'low'] as const)('%s thinking: is not sent again, and says declined', async (thinking) => {
+        let asked = 0;
+        const call: WholeCall = () => { asked++; return Promise.resolve({ success: false, declined: true, error: 'The AI service declined to answer this.' }); };
+        const result = await readWhole({ system: 'sys', user: 'usr', transcriptChars: 1_000, model: MODEL, call, decode: decodeWholeJson, thinking, label: 'test', budgetMs: 10_000 });
+        expect(result).toEqual({ ok: false, error: 'declined' });
+        expect(asked).toBe(1);
+    });
+});

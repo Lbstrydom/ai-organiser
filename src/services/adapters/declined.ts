@@ -8,7 +8,7 @@
  */
 
 const DECLINE_REASONS: ReadonlySet<string> = new Set([
-    'refusal', 'content_filter',
+    'refusal', 'content_filter', 'content_filtered', 'guardrail_intervened',
     'safety', 'recitation', 'blocklist', 'prohibited_content', 'spii', 'image_safety', 'image_prohibited_content', 'image_recitation',
 ]);
 
