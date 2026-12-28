@@ -1361,7 +1361,10 @@ export class ProcessingRuntime {
         const kept = await names.keepActionNames(entry.meetingId, answer, request.learned);
         if (!kept.ok) return kept;
         // Everything may be in the right place and already named: then only what the person said about it was to be kept.
-        if (request.moves.length === 0 && !(await this.labelsLeft(notePath))) return ok({});
+        // Decisions that cannot be read are not "nothing left to name": say why, and write nothing
+        const left = request.moves.length === 0 ? await this.namesLeft(notePath) : ok(true);
+        if (!left.ok) return err(left.error);
+        if (!left.value) return ok({});
         // As a remake: nothing of the meeting is written into a note that is kept out
         if (!this.notePathAllowed(notePath) || exclusionReason(notePath, parsed.lines.map((l) => l.text).join('\n'), meetingGuardPolicy(this.plugin)) !== null) return err('plaud-process-kept-out');
         const done = await this.writeNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, request });
@@ -1399,10 +1402,8 @@ export class ProcessingRuntime {
     }
 
     /** Put the saved names into a finished note that was named before: no name is typed again and no model is asked. */
-    async putNames(notePath: string): Promise<Result<{ bottomKept?: BottomKept }>> {
-        // Decisions that cannot be read are not "nothing left to name": say why, and write nothing
-        const left = await this.namesLeft(notePath);
-        return left.ok ? this.moveActions(notePath, { moves: [], learned: [] }) : err(left.error);
+    putNames(notePath: string): Promise<Result<{ bottomKept?: BottomKept }>> {
+        return this.moveActions(notePath, { moves: [], learned: [] });
     }
 
     /**

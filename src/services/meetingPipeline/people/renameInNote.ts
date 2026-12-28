@@ -80,10 +80,11 @@ export function renameText(text: string, renames: readonly Rename[]): string {
 }
 
 const wordGoesOn = /^[\p{L}\p{M}\p{N}]/u;
+const wordBefore = /[\p{L}\p{M}\p{N}]$/u;
 
 /** Whether the old name found at `at` is already part of the new one there ("Anna" inside "Anna Berg"), so it is not doubled */
 export function standsInFull(text: string, at: number, from: string, to: string): boolean {
-    for (let i = to.indexOf(from); i >= 0 && to !== from; i = to.indexOf(from, i + 1)) if (at >= i && text.startsWith(to, at - i) && !wordGoesOn.test(text.slice(at - i + to.length))) return true;
+    for (let i = to.indexOf(from); i >= 0 && to !== from; i = to.indexOf(from, i + 1)) if (at >= i && text.startsWith(to, at - i) && !wordBefore.test(text.slice(0, at - i)) && !wordGoesOn.test(text.slice(at - i + to.length))) return true;
     return false;
 }
 

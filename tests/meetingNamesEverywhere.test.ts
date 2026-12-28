@@ -131,6 +131,8 @@ describe('a saved name replaces Speaker N in the whole note', () => {
         const renames = [{ from: 'Anna', to: 'Anna Berg' }, { from: 'Lund', to: 'Bo Lund' }];
         expect(renameText('Anna Berg and Anna; Bo Lund and Lund', renames)).toBe('Anna Berg and Anna Berg; Bo Lund and Bo Lund');
         expect(renameText('Anna Bergman', renames)).toBe('Anna Berg Bergman');
+        expect(renameText('JoAnna Berg', renames)).toBe('JoAnna Berg');
+        expect(renameText('JoAnn Lee', [{ from: 'Lee', to: 'Ann Lee' }])).toBe('JoAnn Ann Lee');
         expect(relabelText('Anna Berg asks Anna', new Map([['Anna', 'Anna Berg']]))).toBe('Anna Berg asks Anna Berg');
     });
 
