@@ -20,7 +20,7 @@ This file gives AI coding agents the context they need to work in this repositor
 > *what-it-is / when-you-need-it / pointer* stub in [Feature Subsystems](#feature-subsystems).
 >
 > **Enforced.** `node scripts/.claude-skills/check-context-drift.mjs --strict` fails on
-> `ctx/oversized-agents-md` past **92 000 characters**. Condense a dossier into
+> `ctx/oversized-agents-md` past **79 000 characters**. Condense a dossier into
 > `docs/features/<domain>.md` instead of raising the cap. Raising it needs a justification
 > recorded in `.claude-context-allowlist.json`.
 
