@@ -48,4 +48,24 @@ describe('a written voice note with two speakers', () => {
         expect(r.names.list()).toEqual([]);
         expect(r.names.missing()).toEqual([]);
     });
+
+    it('is offered "Put names in" when a label is left, and takes the name to the end', async () => {
+        const c = importer();
+        const entry = await seedMeeting(c, 1, TWO_SPEAKERS, { kind: 'voice', });
+        c.files.set(entry.notePath, c.files.get(entry.notePath)!.replace('aio-note-type: meeting', 'aio-note-type: voice'));
+        const r = await go(c);
+        await rest(r);
+        const view = await r.names.open(idOf(1));
+        if (!view.ok) throw new Error(view.error);
+        await r.names.answer(idOf(1), 'named', { labels: [{ label: 'Speaker 1', person: { name: 'Anna Berg' } }, { label: 'Speaker 2', person: { name: 'Bo Lund' } }], present: [] }, view.value.basis);
+        expect((await r.names.rewrite(idOf(1))).ok).toBe(true);
+        await rest(r);
+        c.files.set(entry.notePath, c.files.get(entry.notePath)!.replace('Send the figures', 'Send Speaker 1 the figures'));
+        await r.names.lookForMissing();
+        expect(r.names.stale().map((x) => x.notePath)).toEqual([entry.notePath]);
+        expect((await r.processing.putNames(entry.notePath)).ok).toBe(true);
+        expect(c.files.get(entry.notePath)).toContain('Send Anna Berg the figures');
+        await r.names.lookForMissing();
+        expect(r.names.stale()).toEqual([]);
+    });
 });

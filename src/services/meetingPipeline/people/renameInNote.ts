@@ -11,6 +11,7 @@ import { isStoredExecBrief } from '../execBrief';
 import type { ExecBriefV1 } from '../execBriefShape';
 import { isGenericSpeaker } from '../speakerLabels';
 import type { FiledNames } from './relabelActions';
+import type { CorrectionRule } from '../transcriptCorrections';
 import { escapeRegExp } from '../../../utils/smallHelpers';
 
 export interface Rename { from: string; to: string }
@@ -28,7 +29,7 @@ const WORD_TOO = /^(?:january|february|march|april|may|june|july|august|septembe
 
 const firstWord = (name: string): string => name.trim().split(/\s+/)[0] ?? '';
 
-const wordIn = (word: string, name: string): boolean => new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escapeRegExp(word)}(?![\\p{L}\\p{M}\\p{N}])`, 'u').test(name);
+export const wordIn = (word: string, name: string): boolean => new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escapeRegExp(word)}(?![\\p{L}\\p{M}\\p{N}])`, 'u').test(name);
 
 /**
  * What changes, from the names the note was written with to the names now, by speaker label. A full name that changes its first word changes
@@ -112,15 +113,31 @@ export function renamedNote(note: string, renames: readonly Rename[], writeId: s
     return out;
 }
 
+/** A name without what only its writing differs in: accents, capitals, spaces and punctuation */
+const bare = (name: string): string => name.normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
+
+/**
+ * Whether `old` is surely the same person's name as `now`: written otherwise, or the person's own recorded correction ("John -> Jon") makes
+ * it so. Another name is no proof of anything: a label may have stood for somebody else when the meeting was named before.
+ */
+export function sameSpelt(old: string, now: string, rules: readonly CorrectionRule[]): boolean {
+    const corrected = rules.reduce((t, r) => t.replace(new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escapeRegExp(r.from)}(?![\\p{L}\\p{M}\\p{N}])`, 'giu'), () => r.to), old.normalize('NFC'));
+    return bare(old) === bare(now) || bare(corrected) === bare(now);
+}
+
+/** Who else was at the meeting, without a shorter writing of a speaker's own present name */
+export const othersThere = (there: readonly string[], speakers: readonly { name: string }[]): string[] =>
+    there.filter((n) => n.trim() !== '' && !isGenericSpeaker(n) && !speakers.some((s) => wordIn(n.trim(), s.name)));
+
 /**
  * The names speakers of this meeting had before, each with the name its speaker has now. One that could be somebody else's is left out,
  * and one that is part of the present name ("Anna" of "Anna Berg"), so that putting names in can be done again and changes nothing.
  */
-export function earlierNames(after: readonly { label: string; name: string }[], filed: FiledNames, present: readonly string[]): Map<string, string> {
+export function earlierNames(after: readonly { label: string; name: string }[], filed: FiledNames, present: readonly string[], rules: readonly CorrectionRule[]): Map<string, string> {
     const out = new Map<string, string>();
     for (const { label, name } of after) {
         for (const old of filed.find((f) => f.label === label)?.names ?? []) {
-            if (isGenericSpeaker(old) || old === name || isGenericSpeaker(name)) continue;
+            if (isGenericSpeaker(old) || old === name || isGenericSpeaker(name) || !sameSpelt(old, name, rules)) continue;
             const before = after.map((a) => (a.label === label ? { label, name: old } : a));
             // A name the present one only makes longer is not wrong: it stays as written, and nothing is offered for it
             for (const r of renamesOf(before, after, present) ?? []) if (!wordIn(r.from, r.to)) out.set(r.from, r.to);

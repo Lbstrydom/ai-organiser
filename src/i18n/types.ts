@@ -4595,7 +4595,7 @@ export interface Translations {
         meetingNoteElsewhere: string;
         meetingNoteMaking: string;
         meetingNoTranscript: string;
-        meetingLabelsLeft: string;
+        meetingLabelsLeft: string; putNamesRunning: string; putNamesNothing: string;
         transcriptLink: string;
         meetingSharedId: string;
         recordingsNew: string;

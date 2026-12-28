@@ -80,18 +80,15 @@ describe('a saved name replaces Speaker N in the whole note', () => {
         expect(await offered(r)).toEqual(['Send Bo Lund the figures']);
     });
 
-    it('follows a correction from one name to another', async () => {
+    it('a different name on the same label leaves the words that say the old one', async () => {
         const { c, r } = await unnamed();
         const before = sent(r);
         await save(r, 'Bo Lund', 'Anna Berg');
         await save(r, 'Carl Dahl', 'Anna Berg');
         const now = note(c);
-        expect(now).toContain('keep Carl Dahl updated');
-        expect(now).toContain('Send Carl Dahl the figures');
-        expect(now).toContain('[00:00] **Carl Dahl:** Good morning.');
-        expect(now).not.toContain('Bo Lund');
+        expect(now).toContain('Send Bo Lund the figures');
+        expect(now).toContain('keep Bo Lund updated');
         expect(sent(r).map((x) => (x as unknown[])[1])).toEqual(before.map((x) => (x as unknown[])[1]));
-        expect(await offered(r)).toEqual(['Send Carl Dahl the figures']);
     });
 
     it('a note named before this fix catches up with one call, without names typed again or a model asked', async () => {
@@ -167,7 +164,7 @@ describe('a saved name replaces Speaker N in the whole note', () => {
     });
 
     it.each([['Anna', 'Anna Berg'], ['Berg', 'Anna Berg'], ['Marie', 'Anne-Marie Berg'], ['Neil', "Sean O'Neil"]])('%s to %s is no earlier name to replace, and each way of replacing runs twice to the same text', (short, full) => {
-        const earlier = earlierNames([{ label: 'Speaker 1', name: full }], [{ label: 'Speaker 1', names: [short, full] }], []);
+        const earlier = earlierNames([{ label: 'Speaker 1', name: full }], [{ label: 'Speaker 1', names: [short, full] }], [], []);
         expect([...earlier]).toEqual([]);
         const text = `## Actions\n\n### ${short}\n- [ ] Ask ${short} and ${full} ^aio-abc123\n\n## Transcript\n\n${short}: Hello ${full}.\n`;
         const labels = [{ label: 'Speaker 1', name: full }];
@@ -178,6 +175,28 @@ describe('a saved name replaces Speaker N in the whole note', () => {
         expect(renameText(once, renames)).toBe(once);
         const talk = namedTalkCopy(text, new Map(renames.map((x) => [x.from, x.to])));
         expect(namedTalkCopy(talk, new Map(renames.map((x) => [x.from, x.to])))).toBe(talk);
+    });
+
+    it.each([['Jenna', 'Marco Rossi'], ['Lena', 'Roland'], ['Pia', 'Jan'], ['Jan', 'Jen']])('a label that stood for %s and now for %s: that is no earlier name, and no line about them changes', async (other, now) => {
+        const { c, r } = await unnamed();
+        await save(r, other, 'Cleo Dahl');
+        c.files.set(pathOf(c), note(c).replace('Send ' + other + ' the figures', 'Send Tom and ' + other + ' an example'));
+        await save(r, now, 'Cleo Dahl');
+        expect(note(c)).toContain('Send Tom and ' + other + ' an example');
+        expect(await r.processing.labelsLeft(pathOf(c))).toBe(false);
+        const before = note(c);
+        expect(await r.processing.putNames(pathOf(c))).toEqual(ok({ unchanged: true }));
+        expect(note(c)).toBe(before);
+    });
+
+    it('a spelling the person corrected is replaced, and not while somebody of that name is there', () => {
+        const labels = [{ label: 'Speaker 1', name: 'Jon Berg' }];
+        const filed = [{ label: 'Speaker 1', names: ['John Berg', 'Jon Berg'] }];
+        const rules = [{ from: 'John', to: 'Jon' }];
+        expect(earlierNames(labels, filed, [], []).size).toBe(0);
+        expect(earlierNames(labels, filed, [], rules).get('John Berg')).toBe('Jon Berg');
+        expect(earlierNames(labels, filed, ['John Ash'], rules).get('John')).toBeUndefined();
+        expect(earlierNames([{ label: 'Speaker 1', name: 'Zoë Mäkinen' }], [{ label: 'Speaker 1', names: ['Zoe Makinen'] }], [], []).get('Zoe Makinen')).toBe('Zoë Mäkinen');
     });
 
     it('unnamed steps get no owner from their words', async () => {
