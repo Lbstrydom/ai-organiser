@@ -67,14 +67,14 @@ export async function standingFor(plugin: AIOrganiserPlugin, file: TFile): Promi
     try { text = await plugin.app.vault.cachedRead(file); } catch { return { ...NONE, unknown: true }; }
     const identity = isMeetingNote(text);
     if (!identity) return NONE;
-    const parsed = actionsForWrite(text, plugin.settings.meetingMyNames ?? [], identity.kind === 'voice');
-    if (!parsed.ok) return { ...NONE, unknown: true };
-    const lines = parsed.value.lines.filter((l) => l.blockId);
     // Asked of what was handed over, not of the lines: a task keeps its link after its action has left the note
     const sentTasks = linksByPath(plugin.settings.sweepApprovals ?? [], file.path);
+    const parsed = actionsForWrite(text, plugin.settings.meetingMyNames ?? [], identity.kind === 'voice');
+    if (!parsed.ok) return { undecided: 0, sentTasks, unknown: true };
+    const lines = parsed.value.lines.filter((l) => l.blockId);
     if (lines.length === 0) return { undecided: 0, sentTasks };
     const status = await service.lineStatuses(identity.meetingId, lines);
-    if (!status.ok) return { ...NONE, unknown: true };
+    if (!status.ok) return { undecided: 0, sentTasks, unknown: true };
     let undecided = 0;
     for (const l of lines) {
         const st = status.value.get(l.blockId!);
