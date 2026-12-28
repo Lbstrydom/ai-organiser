@@ -4005,6 +4005,7 @@ export interface Translations {
     };
     setup: {
         statusNotSetUp: string;
+        statusNotFinished: string;
         statusReady: string;
         statusNeedsAttention: string;
         setUpButton: string;

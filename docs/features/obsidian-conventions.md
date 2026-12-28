@@ -107,6 +107,39 @@ await this.summarizationSection.display();  // Correct
 - **Inline controls**: place actions next to the items they affect (Gestalt proximity)
 - **Progressive disclosure**: collapse advanced options
 
+### Words: one per action
+
+| Word | Means |
+|---|---|
+| Cancel | leave a window, nothing done |
+| Close | leave a window that only shows |
+| Not now | decline an offer that may come back |
+| Skip | pass this one item; it comes back or stays undone |
+| Dismiss | this item needs nothing from me; off the list for good |
+| Remove | take from a list; the file or note stays |
+| Delete | the file or data goes |
+| Discard | throw away a draft or result not yet saved |
+| Hide | fold away on screen only |
+
+"Not mine", "Leave it out" and "Nothing to track here" stay: they say something else.
+
+A description says what its name does not. Keep every fact about sending, cost, deleting,
+consent and what cannot be undone. A failure message keeps what happened and what to do.
+
+### Icons
+
+| Where | Show |
+|---|---|
+| Menus, lists and main actions (Name, Review, File) | icon and word |
+| Buttons that answer a question (Save, Cancel, Dismiss, Skip) | word only |
+| Signs nearly everyone knows (close, search, settings, back, play) | icon only, with a tooltip and an accessible name |
+
+- One job, one icon, one word everywhere. The icon comes from the action registry; do not list icons a second time.
+- Same order everywhere: Name, Review, File.
+- One or two words, starting with the action, where that stays clear.
+- Phone and tablet have no hover: an icon alone is only for the last row. Any other icon-only button gets a word; if there is no room, raise it with the owner.
+- `setIcon()` before `setButtonText()` loses one of the two: check that both show.
+
 ## CSS Conventions
 
 - Use `ai-organiser-*` prefix for all CSS classes

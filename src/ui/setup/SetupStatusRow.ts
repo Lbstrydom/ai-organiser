@@ -19,6 +19,8 @@ export function statusLabel(t: Translations, state: SetupState): string {
 
 /** Status text with the reason appended when there is one. */
 export function statusText(t: Translations, evaluation: SetupEvaluation): string {
+    // "Not set up: Setup was not finished." says it twice.
+    if (evaluation.state !== 'ready' && evaluation.reason === 'incomplete') return t.setup.statusNotFinished;
     const base = statusLabel(t, evaluation.state);
     if (evaluation.state === 'ready' || !evaluation.reason) return base;
     return `${base}: ${t.setup.reasons[evaluation.reason]}`;
