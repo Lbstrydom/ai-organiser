@@ -67,15 +67,21 @@ describe('the Live Preview extension', () => {
         v.destroy();
     });
     it('keeps a mark hidden until the person has been in the note, also with the cursor on it', () => {
-        const v = editor(true);
         const at = NOTE.indexOf('<!-- aio-own-name');
-        const hidden = (): boolean => !v.contentDOM.textContent!.includes('aio-own-name');
-        v.focus();
-        v.dispatch({ selection: { anchor: at } });
-        expect(hidden()).toBe(true);
-        v.dispatch({ selection: { anchor: at + 1 }, userEvent: 'select' });
-        expect(hidden()).toBe(!v.hasFocus);
-        v.destroy();
+        // The editor says it has the focus without taking it in the DOM: happy-dom reports a selection change in the middle of an
+        // update, which a browser never does, and CodeMirror refuses that.
+        for (const userEvent of ['select', 'input']) {
+            const v = editor(true);
+            Object.defineProperty(v, 'hasFocus', { get: () => true });
+            const hidden = (): boolean => !v.contentDOM.textContent!.includes('aio-own-name');
+            v.dispatch({ selection: { anchor: at } });
+            expect(hidden()).toBe(true);
+            v.dispatch(userEvent === 'select'
+                ? { selection: { anchor: at + 1 }, userEvent }
+                : { changes: { from: at + 1, insert: ' ' }, selection: { anchor: at + 2 }, userEvent });
+            expect(hidden()).toBe(false);
+            v.destroy();
+        }
     });
     it('does nothing in source mode', () => {
         const v = editor(false);
