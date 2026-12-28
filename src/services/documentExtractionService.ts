@@ -167,17 +167,17 @@ export class DocumentExtractionService {
     }
 
     /** A PDF's text from bytes the caller holds (a file outside the vault). */
-    async extractPdfBytes(arrayBuffer: ArrayBuffer): Promise<DocumentExtractionResult> {
-        return this.pdfTextFrom(arrayBuffer);
+    async extractPdfBytes(arrayBuffer: ArrayBuffer, maxChars?: number): Promise<DocumentExtractionResult> {
+        return this.pdfTextFrom(arrayBuffer, maxChars);
     }
 
     /**
      * A PDF's text through Obsidian's own pdf.js (never officeparser, see officeParsing.ts),
      * falling back to basic byte extraction.
      */
-    private async pdfTextFrom(arrayBuffer: ArrayBuffer): Promise<DocumentExtractionResult> {
+    private async pdfTextFrom(arrayBuffer: ArrayBuffer, maxChars?: number): Promise<DocumentExtractionResult> {
         // A copy: pdf.js takes the buffer over, and the fallback still needs the bytes.
-        const read = await extractAllPdfText(new Uint8Array(arrayBuffer.slice(0)), loadPdfJs);
+        const read = await extractAllPdfText(new Uint8Array(arrayBuffer.slice(0)), loadPdfJs, maxChars);
         if (read.ok && read.value) {
             logger.debug('Core', `PDF extracted via pdf.js: ${read.value.length} chars`);
             return { success: true, text: read.value };
@@ -328,6 +328,11 @@ export class DocumentExtractionService {
             const ext = this.getExtensionFromUrl(url);
             onProgress?.('Extracting text...');
 
+            // By name or by content, before anything else: a PDF link may have no extension, or a wrong one.
+            if (ext === 'pdf' || startsAsPdf(response.arrayBuffer)) {
+                return await this.pdfTextFrom(response.arrayBuffer);
+            }
+
             if (ext === 'txt') {
                 const decoder = new TextDecoder('utf-8');
                 return { success: true, text: decoder.decode(response.arrayBuffer) };
@@ -341,11 +346,6 @@ export class DocumentExtractionService {
                     return { success: false, error: 'Complex RTF formatting not supported. Try saving as .docx or .txt.' };
                 }
                 return { success: true, text };
-            }
-
-            // By name or by content: a PDF link often has no extension.
-            if (ext === 'pdf' || startsAsPdf(response.arrayBuffer)) {
-                return await this.pdfTextFrom(response.arrayBuffer);
             }
 
             const officeParser = await this.loadOfficeParser();

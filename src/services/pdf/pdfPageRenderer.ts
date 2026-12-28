@@ -294,14 +294,18 @@ export async function loadPdfBytes(data: Uint8Array, deps: Omit<PdfRendererDeps,
     return lib ? openPdf(lib, data, full) : err('pdfjs-unavailable');
 }
 
-/** Every page's text with its lines kept, pages apart. pdf.js takes the buffer over. */
-export async function extractAllPdfText(data: Uint8Array, loadPdfJs: PdfRendererDeps['loadPdfJs']): Promise<Result<string>> {
+/** Every page's text with its lines kept, pages apart, reading no further than `maxChars`. pdf.js takes the buffer over. */
+export async function extractAllPdfText(data: Uint8Array, loadPdfJs: PdfRendererDeps['loadPdfJs'], maxChars = Infinity): Promise<Result<string>> {
     const handle = await loadPdfBytes(data, { loadPdfJs });
     if (!handle.ok) return handle;
     const h = handle.value;
     try {
         const parts: string[] = [];
-        for (let n = 1; n <= h.numPages; n++) parts.push(await h.getPageLines(n));
+        for (let n = 1, used = 0; n <= h.numPages && used < maxChars; n++) {
+            const text = await h.getPageLines(n);
+            parts.push(text);
+            used += text.length;
+        }
         return ok(parts.filter(Boolean).join('\n\n'));
     } catch (e) {
         return err(classifyLoadError(e));

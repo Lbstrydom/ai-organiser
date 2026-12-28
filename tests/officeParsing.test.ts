@@ -96,7 +96,7 @@ describe('PDF text', () => {
         expect(parseOffice).not.toHaveBeenCalled();
     });
 
-    it.each(['https://example.com/a.pdf', 'https://example.com/download?id=1'])('reads %s with pdf.js', async (url) => {
+    it.each(['https://example.com/a.pdf', 'https://example.com/download?id=1', 'https://example.com/report.txt'])('reads %s with pdf.js', async (url) => {
         pdfSays('linked herons');
         vi.mocked(requestUrl).mockResolvedValue({ arrayBuffer: bytes(PDF), headers: {} } as never);
         const result = await new DocumentExtractionService(new App()).extractFromUrl(url);

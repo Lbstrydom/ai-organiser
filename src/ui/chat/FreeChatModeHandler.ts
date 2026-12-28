@@ -737,7 +737,7 @@ export class FreeChatModeHandler implements ChatModeHandler {
             const ab: ArrayBuffer = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
             if (ext === 'pdf') {
                 this.documentService ??= new DocumentExtractionService(this.app);
-                const pdf = await this.documentService.extractPdfBytes(ab);
+                const pdf = await this.documentService.extractPdfBytes(ab, MAX_EXTERNAL_ATTACHMENT_CHARS);
                 return pdf.success ? ok((pdf.text ?? '').slice(0, MAX_EXTERNAL_ATTACHMENT_CHARS)) : err('attachment-read-failed');
             }
             const officeParser = await loadOfficeParser();
