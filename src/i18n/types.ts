@@ -5715,7 +5715,6 @@ export interface Translations {
         declinedOnes: string;
         presentDone: string;
         otherComputerWrites: string;
-        doneCount: string;
         statusToCheck: string;
         statusTip: string;
         nameThem: string;
@@ -5747,6 +5746,7 @@ export interface Translations {
         manyFiles: string;
         ignore: string;
         ignoreDesc: string;
+        savedUnchanged: string;
         saved: Record<'queued' | 'other-computer' | 'processing-off' | 'rewrite-offered' | 'done', string>;
         states: Record<'waiting' | 'two-answers' | 'answer-missing' | 'other-computer' | 'processing-off' | 'no-transcript' | 'rewrite' | 'without-names' | 'note-missing', string>;
     };
@@ -5859,6 +5859,7 @@ export interface Translations {
         nothingToTrackHint: string;
         openNote: string;
         clearedUndo: string;
+        movedToDone: string;
         noOwner: string;
         sendSelected: string;
         dismissSelected: string;

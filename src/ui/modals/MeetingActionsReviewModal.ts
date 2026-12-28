@@ -69,6 +69,8 @@ export class MeetingActionsReviewModal extends Modal {
     private readonly heldPaths = new Set<string>();
     /** Meetings the person said need no tracking, in this window, with what that dismissed: each can be undone until it closes. By note path. */
     private readonly cleared = new Map<string, Dismissed[]>();
+    /** Where the keyboard goes for a meeting after it was cleared, or brought back */
+    private readonly stands = new Map<string, HTMLElement>();
     /** The "Done" list at the bottom: closed until the person opens it */
     private doneOpen: boolean | null = null;
     /** The agenda of the people at each meeting, read after the window is drawn */
@@ -253,9 +255,12 @@ export class MeetingActionsReviewModal extends Modal {
 
     private render(): void {
         const t = this.plugin.t.meetingPipeline;
+        // Drawn again where the person was reading
+        const top = this.contentEl.querySelector('.ai-organiser-meeting-scroll')?.scrollTop ?? 0;
         this.contentEl.empty();
         this.raise.reset();
         this.drawn = [];
+        this.stands.clear();
         this.boxes.clear();
         this.opening.clear();
         this.footer = null;
@@ -284,7 +289,11 @@ export class MeetingActionsReviewModal extends Modal {
         const showDone = focus?.done === true && !this.cleared.has(focus.notePath);
         const first = focus && !focus.done ? focus.notePath : toReview[0]?.notePath;
         const inOrder = (list: ReviewMeeting[]): ReviewMeeting[] => [...list.filter((m) => m === focus), ...list.filter((m) => m !== focus)];
-        for (const m of inOrder(toReview)) this.renderMeeting(el, m, reviewer === 'this', m.notePath === first);
+        // One just cleared leaves a line where it stood, with its Undo
+        for (const m of inOrder(this.model.meetings.filter((m) => !m.done || this.cleared.has(m.notePath)))) {
+            if (m.done) this.renderCleared(el, m, reviewer === 'this');
+            else this.renderMeeting(el, m, reviewer === 'this', m.notePath === first);
+        }
         if (done.length > 0) {
             const fold = drawDoneFold(el, this.plugin.t, done.length, this.doneOpen ?? showDone, (open) => { this.doneOpen = open; });
             for (const m of inOrder(done)) this.renderMeeting(fold, m, reviewer === 'this', showDone && m === focus);
@@ -294,7 +303,21 @@ export class MeetingActionsReviewModal extends Modal {
             if (reviewer === 'this') this.renderChoices(this.contentEl);
             this.renderFooter(this.contentEl, reviewer === 'this');
         }
+        el.scrollTop = top;
         if (this.dropped) { this.dropped = false; (this.status as HTMLElement | null)?.setText(t.choiceDropped); }
+    }
+
+    /** A meeting cleared in this window: it counts as done, and Undo stays where the person was. */
+    private renderCleared(el: HTMLElement, m: ReviewMeeting, canAct: boolean): void {
+        const t = this.plugin.t.meetingPipeline;
+        const line = el.createDiv({ cls: 'ai-organiser-meeting-cleared' });
+        line.createSpan({ cls: 'ai-organiser-meeting-title', text: titleWithoutDay(m.title, m.recorded) });
+        line.createSpan({ cls: 'ai-organiser-meeting-count', text: t.movedToDone });
+        const cleared = this.cleared.get(m.notePath);
+        if (!canAct || !cleared) return;
+        const undo = line.createEl('button', { cls: 'clickable-icon ai-organiser-meeting-undo', text: t.clearedUndo });
+        undo.addEventListener('click', () => { void this.undoCleared(m.notePath, cleared); });
+        this.stands.set(m.notePath, undo);
     }
 
     /** One line for each button at the bottom, so nobody has to guess what it does */
@@ -354,11 +377,13 @@ export class MeetingActionsReviewModal extends Modal {
             // What it does is on the button's tooltip: it moves the meeting to Done in front of the person, with Undo
             const clear = bar.createEl('button', { text: t.nothingToTrack, attr: { 'aria-label': `${t.nothingToTrack}. ${t.nothingToTrackHint}` } });
             clear.addEventListener('click', () => { void this.clearMeeting(m, open); });
+            this.stands.set(m.notePath, clear);
         }
-        // A done meeting's Undo stands on its line; one that still has something to decide keeps it inside
-        if (canAct && cleared) {
-            const undo = (m.done ? summary : bar).createEl('button', { cls: 'clickable-icon ai-organiser-meeting-undo', text: t.clearedUndo });
+        // A meeting that still has something to decide keeps its Undo inside; a cleared one has it on its line above
+        if (canAct && cleared && !m.done) {
+            const undo = bar.createEl('button', { cls: 'clickable-icon ai-organiser-meeting-undo', text: t.clearedUndo });
             undo.addEventListener('click', (e) => { e.preventDefault(); void this.undoCleared(m.notePath, cleared); });
+            this.stands.set(m.notePath, undo);
         }
         bar.createEl('button', { cls: 'clickable-icon', text: t.openNote }).addEventListener('click', () => {
             void openExistingNote(this.app, m.notePath, this.plugin.t.process.noteMissing).then((opened) => { if (opened) this.close(); });
@@ -477,6 +502,7 @@ export class MeetingActionsReviewModal extends Modal {
             this.busy = false;
         }
         await this.refresh();
+        if (this.cleared.has(m.notePath)) this.stands.get(m.notePath)?.focus({ preventScroll: true });
         this.offerFiling([m.notePath]);
     }
 
@@ -501,6 +527,7 @@ export class MeetingActionsReviewModal extends Modal {
             this.busy = false;
         }
         await this.refresh();
+        if (!this.cleared.has(path)) this.stands.get(path)?.focus({ preventScroll: true });
     }
 
     private renderRow(list: HTMLElement, m: ReviewMeeting, row: ReviewRow, canAct: boolean): void {

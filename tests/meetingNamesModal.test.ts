@@ -49,6 +49,7 @@ import { playSample } from '../src/ui/components/playSample';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 import { TWO_SPEAKERS, computer, copy, launch, model, owner, resetModel, rest, seedMeeting, type Computer, importer, launcher, know } from './helpers/meetingNamesWorld';
 import { idOf } from './helpers/testUtils';
+import { mockNotices } from './mocks/obsidian';
 import type { Scope } from './mocks/obsidian';
 
 installObsidianDomShims();
@@ -1410,5 +1411,30 @@ describe('a name typed at the speaker', () => {
         const f = filter(w);
         expect([f.getAttribute('role'), f.getAttribute('aria-label'), f.getAttribute('aria-expanded')]).toEqual(['combobox', 'Name for Speaker 1', 'true']);
         expect(document.getElementById(f.getAttribute('aria-controls')!)?.getAttribute('role')).toBe('listbox');
+    });
+});
+
+describe('after Confirm something true is said, once', () => {
+    const confirmOne = async (processing: boolean): Promise<string[]> => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        const w = await show(c, r);
+        button(w, 'Skip') && speaker(w, 'Speaker 1');
+        type(w, 'Carl Dahl');
+        key(filter(w), 'Enter');
+        c.plugin.settings.plaudAutoProcess = processing;
+        mockNotices.length = 0;
+        button(w, 'Confirm').click();
+        await settle(r);
+        return [...mockNotices];
+    };
+
+    it('the summary is being made', async () => {
+        expect(await confirmOne(true)).toEqual([en.meetingNames.saved.queued]);
+    });
+
+    it('the summary waits for automatic processing', async () => {
+        expect(await confirmOne(false)).toEqual([en.meetingNames.saved['processing-off']]);
     });
 });

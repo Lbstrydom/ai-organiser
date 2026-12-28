@@ -3,6 +3,7 @@
  * device it is on; every device puts its own with the notes, see `decisionFiles.ts`), and send approved actions through the EXISTING sweep outbox (`commitReview` then `sendApproved`). No model call.
  * Nothing reaches Google Tasks unless the person ticks it and chooses Send.
  */
+import { findEditorForFile } from '../noteEdit/noteWritePort';
 import { readFrontmatterRecord, replaceFrontmatterScalar } from '../../utils/frontmatterKeys';
 import { meetingTaskListOn } from '../plaudImport/plaudGate';
 import { inListActions } from './meetingDocs/taskBlock';
@@ -278,13 +279,18 @@ export class MeetingActionsService {
             let text: string;
             // As it is before the text is read: an action moved meanwhile makes this reading an old one.
             const relabels = typeof fm['aio-meeting-id'] === 'string' ? this.relabels.get(fm['aio-meeting-id']) : undefined;
-            try { text = await vault.cachedRead(file); } catch { continue; }
+            try { text = this.openText(file) ?? await vault.cachedRead(file); } catch { continue; }
             const note = this.foundNote(file, fm, text, policy);
             if (note) found.push({ ...note, ...(relabels === undefined ? {} : { relabels }) });
         }
         const count = new Map<string, number>();
         for (const f of found) if (f.id) count.set(f.id, (count.get(f.id) ?? 0) + 1);
         return found.map((f) => this.scannedNote(f, f.id !== null && count.get(f.id) === 1));
+    }
+
+    /** An open note as it stands: what was just written there reaches the file only a moment later. */
+    private openText(file: TFile): string | undefined {
+        return this.plugin.app.workspace ? findEditorForFile(this.plugin.app, file)?.getValue() : undefined;
     }
 
     private foundNote(file: TFile, fm: Record<string, unknown>, text: string, policy: ReturnType<typeof meetingGuardPolicy>): FoundNote | null {
@@ -447,7 +453,7 @@ export class MeetingActionsService {
         if (!(file instanceof TFile)) return err('plaud-process-note-changed');
         const from = to === 'reviewed' ? 'pending' : 'reviewed';
         try {
-            const text = await this.plugin.app.vault.read(file);
+            const text = this.openText(file) ?? await this.plugin.app.vault.read(file);
             const marked = await applyNoteEdit(this.plugin, {
                 kind: 'composite', filePath: m.notePath, baseline: text,
                 recompute: (current) => {

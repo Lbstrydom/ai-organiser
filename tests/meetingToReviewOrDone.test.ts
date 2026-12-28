@@ -25,7 +25,7 @@ import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { MeetingActionsService } from '../src/services/meetingPipeline/meetingActionsService';
 import { buildSnapshot, collectMeetingNotes, meetingItems } from '../src/services/process/waitingModel';
 import { MeetingActionsReviewModal } from '../src/ui/modals/MeetingActionsReviewModal';
-import { createTFile, type TFile } from './mocks/obsidian';
+import { createTFile, MarkdownView, type TFile } from './mocks/obsidian';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 import { flush } from './helpers/testUtils';
 
@@ -52,6 +52,17 @@ function world(notes: Record<string, string>) {
         texts.set(path, pendingEdit.fn(texts.get(path)!));
         pendingEdit = null;
     };
+    const leaves: Array<{ view: MarkdownView }> = [];
+    // What the file still holds while an open note's editor is ahead of it
+    const behind = new Map<string, string>();
+    const openNote = (path: string): void => {
+        behind.set(path, texts.get(path)!);
+        const editor = {
+            getValue: () => texts.get(path)!, getCursor: () => 0, posToOffset: (o: number) => o, offsetToPos: (o: number) => o, getSelection: () => '', somethingSelected: () => false,
+            replaceRange: (text: string, a: number, b: number) => { const now = texts.get(path)!; texts.set(path, now.slice(0, a) + text + now.slice(b)); },
+        };
+        leaves.push({ view: Object.assign(new MarkdownView(), { file: files.get(path)!, editor }) });
+    };
     let data: Record<string, unknown> = {};
     const stored = new Map<string, string>();
     const plugin = {
@@ -65,13 +76,13 @@ function world(notes: Record<string, string>) {
         app: {
             loadLocalStorage: (key: string) => (key.includes('taken-over') ? null : DEVICE),
             saveLocalStorage: () => undefined,
-            workspace: { getLeavesOfType: () => [] },
+            workspace: { getLeavesOfType: () => leaves },
             metadataCache: { getFileCache: (f: TFile) => ({ frontmatter: kept?.get(f.path) ?? front(f) }) },
             vault: {
                 getMarkdownFiles: () => [...files.values()],
                 getAbstractFileByPath: (p: string) => files.get(p) ?? null,
-                read: async (f: TFile) => { const text = texts.get(f.path)!; arrive(f.path); return text; },
-                cachedRead: async (f: TFile) => texts.get(f.path)!,
+                read: async (f: TFile) => { const text = behind.get(f.path) ?? texts.get(f.path)!; arrive(f.path); return text; },
+                cachedRead: async (f: TFile) => behind.get(f.path) ?? texts.get(f.path)!,
                 modify: async (f: TFile, text: string) => { texts.set(f.path, text); },
                 process: async (f: TFile, fn: (s: string) => string) => { texts.set(f.path, fn(texts.get(f.path)!)); return texts.get(f.path)!; },
                 adapter: { exists: async (p: string) => stored.has(p), read: async (p: string) => stored.get(p) ?? '', append: async (p: string, s: string) => { stored.set(p, (stored.get(p) ?? '') + s); }, write: async (p: string, s: string) => { stored.set(p, s); }, mkdir: async () => undefined, list: async () => ({ files: [], folders: [] }) },
@@ -96,7 +107,7 @@ function world(notes: Record<string, string>) {
     // From this call on, the properties stay as they are now, whatever is written
     const holdProperties = (): void => { kept = null; kept = new Map([...files.values()].map((f) => [f.path, front(f)])); };
     const beforeMark = (path: string, fn: (s: string) => string): void => { pendingEdit = { path, fn }; };
-    return { service, open, holdProperties, beforeMark, elsewhere, text: (p: string) => texts.get(p)!, edit: (p: string, fn: (s: string) => string) => texts.set(p, fn(texts.get(p)!)), decisions: () => data['meeting-actions'] as { entries: Record<string, unknown> } | undefined };
+    return { service, open, openNote, holdProperties, beforeMark, elsewhere, text: (p: string) => texts.get(p)!, edit: (p: string, fn: (s: string) => string) => texts.set(p, fn(texts.get(p)!)), decisions: () => data['meeting-actions'] as { entries: Record<string, unknown> } | undefined };
 }
 
 const toReview = (): string[] => Array.from(document.querySelectorAll('.ai-organiser-meeting-scroll > details.ai-organiser-meeting-group > summary')).map((s) => s.textContent!);
@@ -160,7 +171,7 @@ describe('a meeting is to review or done', { timeout: 30_000 }, () => {
         await w.open();
         for (const title of ['Theirs', 'Mine']) {
             await clear(title);
-            button(t.clearedUndo, group(title))!.click(); await flush(60);
+            button(t.clearedUndo, document.querySelector<HTMLElement>('.ai-organiser-meeting-cleared')!)!.click(); await flush(60);
             expect(toReview()).toHaveLength(2);
             expect(w.elsewhere()).toEqual({ page: 2, counter: 2 });
         }
@@ -271,5 +282,31 @@ describe('what the note says of its own actions', () => {
     it('shows nothing for a meeting id two notes share', async () => {
         const w = world({ [path]: note(1, MINE), 'Meetings/Copy.md': note(1, MINE) });
         expect(await marks(w)).toBeNull();
+    });
+});
+
+describe('nothing to track here, with the meeting note open', { timeout: 30_000 }, () => {
+    const line = (): HTMLElement => document.querySelector<HTMLElement>('.ai-organiser-meeting-cleared')!;
+
+    it('leaves To review at once, and Undo stays where it was, with the keyboard on it', async () => {
+        const w = world(VAULT);
+        w.openNote('Theirs.md');
+        await w.open();
+        document.querySelector<HTMLElement>('.ai-organiser-meeting-scroll')!.scrollTop = 40;
+        await clear('Theirs');
+        expect(toReview()).toHaveLength(1);
+        expect(document.querySelector('.ai-organiser-meeting-heading')!.textContent).toBe(t.toReviewHeading.replace('{count}', '1'));
+        expect(w.text('Theirs.md')).toContain('aio-actions: reviewed');
+        expect(line().textContent).toContain('Theirs');
+        expect(line().textContent).toContain(t.movedToDone);
+        expect(document.activeElement).toBe(button(t.clearedUndo, line()));
+        expect(document.querySelector('.ai-organiser-meeting-scroll')!.scrollTop).toBe(40);
+
+        button(t.clearedUndo, line())!.click(); await flush(60);
+        expect(toReview()).toHaveLength(2);
+        expect(w.text('Theirs.md')).toContain('aio-actions: pending');
+        expect(line()).toBeNull();
+        expect(document.activeElement).toBe(button(t.nothingToTrack, group('Theirs')));
+        expect(document.querySelector('.ai-organiser-meeting-scroll')!.scrollTop).toBe(40);
     });
 });

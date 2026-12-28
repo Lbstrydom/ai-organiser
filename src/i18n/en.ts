@@ -6588,7 +6588,6 @@ export const en: Translations = {
         declinedOnes: "Declined: {names}. Tick all leaves them out.",
         presentDone: "Done",
         otherComputerWrites: "The summary is written on the computer that imports your recordings.",
-        doneCount: "Saved {count} meeting[s].",
         statusToCheck: "Names: {count} to check",
         statusTip: "Open the meetings that wait for names",
         nameThem: "Name them",
@@ -6620,6 +6619,7 @@ export const en: Translations = {
         manyFiles: "People are kept in many files. You can delete the conflict copies of these files in your sync app.",
         ignore: "Dismiss",
         ignoreDesc: "If you deleted the file yourself, choose Dismiss.",
+        savedUnchanged: "Saved. The note is unchanged.",
         saved: {
             "queued": "Saved. The summary is being made.",
             "other-computer": "Saved. The summary is written on the computer that imports your recordings, after it has received this.",
@@ -6748,6 +6748,7 @@ export const en: Translations = {
         nothingToTrackHint: "Moves this meeting to Done. Its actions stay in the note, and nothing is sent.",
         openNote: "Open",
         clearedUndo: "Undo",
+        movedToDone: "Moved to Done",
         noOwner: "No owner yet",
         sendSelected: "Send {count} to Google Tasks",
         dismissSelected: "Dismiss",
