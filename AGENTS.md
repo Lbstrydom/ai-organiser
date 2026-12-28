@@ -187,9 +187,6 @@ npm run build:quick
 # Type-check source AND tests (tsconfig.json). `build`, `test:all` and `precommit` run it;
 # run `npm run build` (or `npm run typecheck`) before pushing, not `build:quick` alone.
 npm run typecheck
-
-# Release PRs only, on the owner's go (see Version Management -> Releasing):
-# npm version <x.y.z> --no-git-tag-version bumps package.json, manifest.json, versions.json
 ```
 
 **Build Configuration**:
@@ -201,136 +198,39 @@ The build process uses esbuild to bundle `src/main.ts` into `main.js`. Productio
 
 ## Architecture Overview
 
-### Core Plugin Structure
+`src/main.ts` (`AIOrganiserPlugin`) owns the lifecycle, the tag operations and the plugin-scoped
+singletons `providerProfile`, `foregroundGate`, `embeddingQueue` and `embeddingCooldown`
+-> [azure-and-llm](docs/features/azure-and-llm.md).
 
-**Entry Point**: `src/main.ts` (`AIOrganiserPlugin` class)
-- Main plugin class extending Obsidian's `Plugin`
-- Manages lifecycle: settings loading, LLM service initialization, command registration
-- Handles tag operations: `analyzeAndTagNote()`, `showTagNetwork()`, batch processing
-- Central coordinator between services, UI, and Obsidian API
-- Owns the plugin-scoped singletons: `providerProfile`, `foregroundGate`, `embeddingQueue`, `embeddingCooldown` -> [platform](docs/features/platform.md)
-
-### Service Layer Architecture
-
-**LLM Services** (`src/services/`)
-- **Base abstractions**: `LLMService` interface defines contract for all providers
-- **Two service types**:
-  - `LocalLLMService`: Ollama, LM Studio, LocalAI, OpenAI-compatible endpoints
-  - `CloudLLMService`: Cloud providers (OpenAI, Claude, Gemini, Groq, Azure, etc.)
-- **Adapter pattern** (`src/services/adapters/`): Each cloud provider has its own adapter (e.g., `claudeAdapter.ts`, `geminiAdapter.ts`) handling API-specific formatting
-- **Prompt engineering** (`src/services/prompts/`): XML-structured prompts optimized for Claude/GPT
-
-**Key service flow**:
-1. Plugin calls `llmService.analyzeTags(content, candidateTags, mode, maxTags, language)`
-2. Service builds prompt via `buildTagPrompt()` with mode-specific instructions
-3. For cloud: Adapter formats request -> calls API -> parses response
-4. Returns `LLMResponse` with `suggestedTags` and `matchedExistingTags`
-
-Azure routing, request pacing, prompt caching and the fail-closed provider profile all
-sit on this layer -> [azure-and-llm](docs/features/azure-and-llm.md).
-
-### Provider Registries
-
-**LLM Provider Registry** (`src/services/adapters/providerRegistry.ts`):
-- `ALL_ADAPTERS`: List of all supported adapter types
-- `PROVIDER_DEFAULT_MODEL`: Default model per provider
-- `PROVIDER_ENDPOINT`: Default API endpoint per provider
-- `buildProviderOptions(t)`: Generate dropdown options from translations
-
-**Embedding Provider Registry** (`src/services/embeddings/embeddingRegistry.ts`):
-- `EMBEDDING_DEFAULT_MODEL`: Default model per embedding provider
-- `EMBEDDING_MODELS`: Available models per provider
-- `getEmbeddingModelOptions(provider)`: UI-friendly labeled options
-
-**Model catalog** (`src/core/modelCatalog.ts`): capabilities, defaults and aliases SSOT.
-Embedding cross-dimension aliasing is forbidden — it would invalidate vector indexes.
-
-### Settings & Configuration
-
-**Settings schema** (`src/core/settings.ts`): the `AIOrganiserSettings` interface.
-Settings UI is split into modular sections under `src/ui/settings/`, each extending
-`BaseSettingSection`. The settings are a first page and one page per place: which page holds a
-feature or a section is in `src/core/settingsPlaces.ts` only. The map is
-in [platform](docs/features/platform.md#settings-ui-map).
-
-**Settings persistence**: Loaded in `loadSettings()`, saved via `saveSettings()`, triggers service reinitialization.
-
-**Settings migration** (`src/core/settings.ts`):
-- `migrateOldSettings()`: pure function migrating stored settings to the current schema
-- Called from `loadSettings()` in `main.ts` — every migration in one testable function
-- Migrations must be **order-safe** and idempotent; a guarded one-shot marker
-  (e.g. `thinkingDefaultOffV1`) is how a default flip preserves a deliberate opt-in
-
-### Internationalization (i18n)
-
-**Translation system** (`src/i18n/`):
-- **English only** (`en.ts`). The i18n system stays (typed `t.*` access), but the Simplified-Chinese locale was retired 2026-06 — the EN/ZH parity maintenance burden outweighed its use. `migrateOldSettings` coerces any stored `interfaceLanguage: 'zh-cn'` -> `'en'`.
-- Type-safe translations via the `Translations` interface
-- Access translations: `this.t.settings.someKey` or `plugin.t.messages.someMessage`
-- Interface language change requires Obsidian restart
-- Re-adding a locale later = add a `Translations` impl + an entry in `src/i18n/index.ts`
-
-**Adding new i18n strings**: add to the `Translations` interface in `types.ts` ->
-implement in `en.ts` -> reference as `t.section.key`.
-
-### Tag Utilities & Operations
-
-**Core utilities** (`src/utils/tagUtils.ts`):
-- `TagUtils.formatTags()`: Sanitizes tags (removes prefixes, enforces kebab-case)
-- `TagUtils.updateNoteTags()`: Modifies frontmatter YAML, handles merge vs replace
-- `TagUtils.getAllTags()`: Extracts all tags from vault frontmatter
-- `TagUtils.getTagsFromFile()`: Reads predefined tags from markdown file
-
-**Tag formatting rules**:
-- Remove `#` prefix and malformed prefixes (`tag:`, `matchedExistingTags-`, etc.)
-- Convert to kebab-case (spaces/special chars -> hyphens)
-- Preserve `/` for nested tags (e.g., `science/biology`)
-
-### RAG & Semantic Search
-
-- **Vector store** (`src/services/vector/`): `SimpleVectorStore` (exact search in memory) behind an
-  `IVectorStore` interface, kept on disk in small parts by `IndexFiles`; chunk-based indexing with configurable size and overlap.
-- **RAG service** (`src/services/ragService.ts`): `getRelatedNotes()`,
-  `retrieveContext()`, `buildRAGPrompt()`, `formatSources()`.
-- **Embedding services** (`src/services/embeddings/`): `IEmbeddingService` with
-  `generateEmbedding()` / `batchGenerateEmbeddings()` / `maxBatchSize`, implemented by
-  OpenAI, Ollama, Gemini, Cohere, Voyage AI and a zero-setup local ONNX fallback.
-  `createEmbeddingServiceFromSettings()` handles API-key inheritance.
-- **Claude/Anthropic has no embeddings API** — use Voyage AI instead.
-- **All indexing goes through the plugin-scoped cap-1 `embeddingQueue`**, never
-  directly at the service -> [platform](docs/features/platform.md).
-
-Search UI, the related-notes sidebar view and the visual (page-image) lane are detailed
-in [chat-and-rag](docs/features/chat-and-rag.md).
-
-### Tag Network Visualization
-
-**Implementation** (`src/ui/views/TagNetworkView.ts`): a custom Obsidian `ItemView`
-with search filtering, hover tooltips and node dragging; network data built by
-`TagNetworkManager` (`src/utils/tagNetworkUtils.ts`). **D3 is bundled as submodules,
-never CDN-loaded** — see [Known Constraints](#known-constraints).
+- **LLM services** (`src/services/`): every provider is reached through the `LLMService` interface, by
+  `LocalLLMService` or `CloudLLMService`. Each cloud provider has an adapter in
+  `src/services/adapters/`; prompts are in `src/services/prompts/`. Azure routing, request pacing,
+  prompt caching and the fail-closed provider profile sit on this layer.
+- **Registries**: `adapters/providerRegistry.ts` (adapters, default models, endpoints),
+  `embeddings/embeddingRegistry.ts`, and `src/core/modelCatalog.ts` (the one source for capabilities,
+  defaults and aliases). Embedding cross-dimension aliasing is forbidden, because it would invalidate
+  vector indexes.
+- **Settings** (`src/core/settings.ts`): the sections in `src/ui/settings/` extend `BaseSettingSection`.
+  Which page holds a feature or a section is in `src/core/settingsPlaces.ts` only
+  -> [platform](docs/features/platform.md#settings-ui-map).
+- **Settings migration**: `migrateOldSettings()` (`src/core/settings.ts`) is one pure function. Migrations must be **order-safe**
+  and idempotent; a guarded one-shot marker (e.g. `thinkingDefaultOffV1`) is how a default flip
+  preserves a deliberate opt-in.
+- **Strings** (`src/i18n/`): English only, typed. Add to the `Translations` interface in `types.ts`,
+  implement in `en.ts`, use as `t.section.key`.
+- **Tags** (`src/utils/tagUtils.ts`): every tag a model returns goes through `TagUtils.formatTags()`,
+  since models return malformed tags. `/` is kept for nested tags.
+- **Search** (`src/services/ragService.ts`, `vector/`, `embeddings/`): **all indexing goes through the
+  plugin-scoped cap-1 `embeddingQueue`**, never directly at the service. The local ONNX fallback runs
+  only after consent (`enableLocalOnnxEmbeddings`). Claude has no embeddings API; use Voyage AI.
+  -> [chat-and-rag](docs/features/chat-and-rag.md)
+- **Tag network** (`src/ui/views/TagNetworkView.ts`): D3 is bundled as submodules, never CDN-loaded.
 
 ## Command Registration
 
-Commands are registered per feature in `src/commands/` (one registrar per file, gated through `REGISTER_BY_FEATURE`). Representative files:
-
-| File | Commands |
-|---|---|
-| `generateCommands.ts` / `clearCommands.ts` | Tag generation and clearing for note / folder / vault |
-| `summarizeCommands.ts` | URL, PDF, YouTube and audio summarization + audio recording |
-| `translateCommands.ts` | Note, selection and multi-source translation |
-| `smartNoteCommands.ts` | Improve note, find resources, diagrams, mermaid chat |
-| `integrationCommands.ts` | Keep for later, and working in what was kept |
-| `minutesCommands.ts` / `transcribeCommands.ts` | Meeting minutes + Word export; transcribe-only |
-| `canvasCommands.ts` | Investigation, context and cluster boards |
-| `chatCommands.ts` | Highlight chat, presentation commands |
-| `flashcardCommands.ts` | Flashcard export (Anki / Brainscape) |
-| `digitisationCommands.ts` / `sketchCommands.ts` | Image digitisation; built-in sketch pad |
-| `kindleCommands.ts` / `newsletterCommands.ts` | Kindle sync; newsletter fetch + audio regen |
-| `embedScanCommands.ts` / `quickPeekCommands.ts` | Vault hygiene scan; fast source triage |
-| `webReaderCommands.ts` / `migrationCommands.ts` / `dashboardCommands.ts` | Article triage; Bases migration and dashboards |
-| `utilityCommands.ts` | Collect tags, tag network |
-| `oneDriveLinkCommands.ts` | Insert / refresh links to local OneDrive files |
+One registrar per file in `src/commands/`, called from `src/commands/index.ts`. A feature's registrar
+runs only while the feature is on (`REGISTER_BY_FEATURE`, or the feature's own check), so a disabled
+feature leaks no command into the native palette.
 
 ```typescript
 plugin.addCommand({
@@ -341,21 +241,19 @@ plugin.addCommand({
 });
 ```
 
-All commands use i18n names and a contextual Lucide icon, and every registrar is gated
-by its feature (`REGISTER_BY_FEATURE`) so a disabled feature leaks no command into the
-native palette.
+- **Every public command is one entry in the action registry** (`src/core/actionRegistry.ts`), or is
+  listed in `HIDDEN_COMMANDS`. Its name comes from `actionName`. A `daily` action also declares `menu`:
+  a group and a `scope`, or `'search-only'`. `tests/actionRegistry.test.ts` fails otherwise.
+- **`scope` is a safety contract**: a menu item runs on the clicked thing or is not shown, so never mark
+  an action that reads the open note `global`.
+- **Right-click items are contributions**: a feature calls `addMenuProvider` (`src/ui/pluginMenu.ts`, the
+  only menu-event handler), never `menu.addItem` on its own event. The menu shows five rows per kind of
+  note (`src/core/noteKind.ts`).
+- **Every action stands in an entry** of `src/core/actionEntries.ts`, under one of the eight places of
+  `src/core/settingsPlaces.ts`. `CommandPickerModal` only draws. Actions of an off feature open
+  activation, never run.
 
-**Every public command is one entry in the action registry** (`src/core/actionRegistry.ts`):
-its label (Ctrl+P names come from `actionName`), owning feature, stage, `kind` (daily /
-setup / tool), requirement and platform. A command that is neither an action nor in
-`HIDDEN_COMMANDS` fails `tests/actionRegistry.test.ts`. **The full window shows eight places**, the same
-as the settings (`core/settingsPlaces.ts`), with one row for each job: `core/actionEntries.ts` says which actions stand
-together, and an action in no entry fails `tests/actionEntries.test.ts`. Its data and rules are in `src/ui/fullWindow/`;
-`CommandPickerModal` only draws. The workflow stages (`core/workflowStages.ts`) stay the class of features and actions
-(`tests/crossSurfaceTaxonomy.test.ts`). Actions of an off feature open activation, never run. **Right-click items are contributions**: a feature calls `addMenuProvider` (`src/ui/pluginMenu.ts`, the only menu-event handler), never `menu.addItem` on its own event. **The right-click menu is short** (five rows per kind of note from `src/core/noteKind.ts`, the rest behind its last row): every `daily` action declares `menu` in the
-registry (a group and a `scope`, or `'search-only'`). `scope` is a safety contract, an item runs on the
-clicked thing or is not shown, so never mark an action that reads the open note `global`. Adding an action:
-[platform](docs/features/platform.md#command-picker-architecture).
+Adding an action: [platform](docs/features/platform.md#command-picker-architecture).
 
 ## Feature Subsystems
 
@@ -376,7 +274,7 @@ Repo-wide rules that bind *every* subsystem are in
 | Per-slide polish | All-or-nothing selective refine of chosen slides | Changing refine validation or the polish selector |
 | Reliability fixes | Brand re-render, busy guard, storyline rebuild command | Debugging a wedged deck lock or a stale brand toggle |
 | Side-rail workspace | Canvas-dominant layout, filmstrip, mobile bottom sheet | Changing slides-mode layout or thumbnails |
-| Sanitizer (DOMPurify) | The trust boundary for LLM-generated slide HTML | Adding CSS or markup to a slide renderer — **see the CSSOM longhand rule below** |
+| Sanitizer (DOMPurify) | The trust boundary for LLM-generated slide HTML | Adding CSS or markup to a slide renderer — **see the CSSOM longhand rule under [Cross-Cutting Invariants](#cross-cutting-invariants)** |
 | Brand fidelity | Vault brand pack -> export theme, safe areas, font embedding | Changing PPTX/DOCX theming or brand asset handling |
 
 ### [Azure Providers & LLM Plumbing](docs/features/azure-and-llm.md)
@@ -409,11 +307,11 @@ Repo-wide rules that bind *every* subsystem are in
 | Web reader | Bulk URL triage into notes ready for summarization | Changing article triage |
 | Quick peek | One-paragraph triage of embedded sources with action cards | Changing fast triage |
 | Kindle sync | Clippings import + Amazon cloud sync over `requestUrl` | Changing highlight import or auth |
-| Kindle Scribe import | Default-off: PDFs shared to a Drive or OneDrive folder become one note per book or notebook, additions only, AI after a click, older copies to the bin only when proven safe | Touching `services/scribe/`, the note markers or anything that moves a file |
+| Kindle Scribe import | Default-off: PDFs shared from a Scribe become one note per book or notebook, additions only; older copies go to the bin only when proven safe | Touching `services/scribe/`, the note markers or anything that moves a file |
 | Newsletter digest | Apps Script fetch -> triage -> daily brief + optional podcast | Changing fetch, brief generation, or the scheduler |
 | Newsletter story memory | Consumption-aware cross-day recall + local-news fairness, so a running story compresses instead of repeating | Changing recall, the story ledger, the brief prompt, or listen tracking |
-| Newsletter read signal | Opt-in second consumption channel (explicit command, Reading-view read-through): the written brief stops retelling prior-day stories the reader read; credit by content hash, brief prompt untouched, audio and catch-up read-blind | Touching read credit, the recall join, the detector, or anything that could let reading suppress audio |
-| Newsletter catch-up audio | Elective audio: one synthesised episode since the last audio (modes `on-demand` default / `smart-daily` / `daily` = the original pipeline, byte-identical); the episode note IS the coverage record, "heard" is a durable ack not the 7-day watermark | Touching newsletter audio, coverage, the episode note, the operation record, or the Newsletters picker group |
+| Newsletter read signal | Opt-in: the written brief stops retelling stories the reader already read. **Reading never suppresses audio** | Touching read credit, the recall join or the detector |
+| Newsletter catch-up audio | One episode for everything since the last one. Mode `daily` is the original pipeline, **byte-identical**; the episode note is the coverage record | Touching newsletter audio, coverage, the episode note, the operation record, or the Newsletters picker group |
 
 ### [Chat, Attachments & Semantic Retrieval](docs/features/chat-and-rag.md)
 
@@ -435,7 +333,7 @@ Repo-wide rules that bind *every* subsystem are in
 | Attachment helper | Canvas-aware scan, large-file and duplicate views, suggest-a-home, safe trash (extends Find embeds) | Changing trash eligibility or the results modal |
 | Setup kit | Guided setup modal, status row, folder list editor, friendly errors, shared by every opt-in feature | Adding a feature that needs first-run setup |
 | Agent index | Deterministic, privacy-scoped JSONL note index for AI coding tools (no LLM, no network), signed recoverable publication, pasteable agent instructions | Changing the index projection, scope rules or publication |
-| Excalidraw drawings | `toModelText` (`src/utils/excalidrawContent.ts`) keeps a drawing note's words and drops its compressed blob wherever note text feeds a model or index; never applied to text that is written back; no integration with the plugin (decision recorded) | Adding a reader of note text for a model or index, or touching drawing files |
+| Excalidraw drawings | `toModelText` (`src/utils/excalidrawContent.ts`) keeps a drawing's words and drops its compressed blob. **Never apply it to text that is written back** | Adding a reader of note text for a model or index, or touching drawing files |
 
 ### [Drive Folder Inventory](docs/features/cloud-inventory.md)
 
@@ -451,19 +349,23 @@ Repo-wide rules that bind *every* subsystem are in
 |---|---|---|
 | Inbox sweep | Pre-LLM fail-closed exclusion guard, evidence-verified extraction, review-first approval, durable outbox and owned report sections | Changing what may reach the model, the prompt, or the commit order |
 | Google Tasks export | One-way, idempotent export of approved tasks through the user's own script locked to one list | Changing the script template, the export batches or the setup bootstrap |
-| Help me file notes | Default-off filing of inbox notes (`noteFilingOn`): one core shared with the sweep's filing, the window with at most three suggested folders and Undo, **Add to a note** (two notes written with a record and recovery, `addToNote.ts`; what counts as handled is `handledNote.ts` only), `aio-later` (rule in `laterDate.ts`), links by meeting id, meeting records that follow a move | Touching `moveCore`, `fileNote`, `followMove`, the set-aside rule or the task link (**off must stay byte-identical**) |
+| Help me file notes | Default-off filing of inbox notes (`noteFilingOn`), **Add to a note**, `aio-later` dates (rule in `laterDate.ts`) and links by meeting id. What counts as handled is in `handledNote.ts` only. **Off must stay byte-identical** | Touching `moveCore`, `fileNote`, `addToNote`, `followMove`, the set-aside rule or the task link |
 
 ### [Weekly Rhythm](docs/features/weekly-rhythm.md)
 
 | Subsystem | What it is | Read it when |
 |---|---|---|
-| Return dates (Bring back on), agenda services | One default-off switch `weeklyRhythm` (`weeklyRhythmOn`, same inbox condition as filing): `aio-later` counts on any note, a **Back today** group on the waiting page, a filed note keeps a future date, `bring-back-on` command and window, optional Later folder (`laterFolder`, one owning computer, `bringBackNow`) and Feeds folder (`feedsFolder`); `laterOn` = filing or rhythm; off must stay byte-identical. Agenda services: person notes found by one exact name (`personNotes`), one topic line in the note's Agenda section through `applyNoteEdit` (`raiseTopic`, Undo, **closing a window makes its raises final**), the report reader and the `Waiting for <name>:` form, which every reader of `Waiting:` must take too. Windows: **Raise with…** in both review windows (`RaiseHost`; the window owns the Undo order). `aio-attendees` (`attendeeLinks`): four events only, confirmed names with one exact note, never at start or in the background; `toModelText` removes it, Last met is drawn and never written **Weekly review** (`weekly-review`, a mode of the waiting page): six steps over the same readers (`weeklyReviewModel`/`weeklyReviewService`/`weeklyReviewSteps`), a failed source says so with Try again and is never an empty list, the walk writes nothing. **Open from last time** (`aio-same-meeting`, `aio-taken-off`): what the last note of a recurring meeting left open, drawn on its notes and on the waiting page; series only by a click, silence never closes a point. | Touching `aio-later` readers, the Back today group, `takeLater`'s `keepFuture`, anything that decides whether a return date counts, a person's note or its topics, or a reader of a waiting line |
+| Return dates (Bring back on) | Default-off switch `weeklyRhythm` (`weeklyRhythmOn`): `aio-later` counts on any note. **A new reader of `aio-later` asks `laterOn`, never `noteFilingOn` alone.** **Off must stay byte-identical** | Touching a reader of `aio-later`, `takeLater`'s `keepFuture`, the Later or Feeds folder, or what decides whether a return date counts |
+| Agenda topics | Topics raised on a person's note, with Undo. **Closing a window makes its raises final. Every reader of `Waiting:` must also take `Waiting for <name>:`** | Touching a person's note, `raiseTopic`, `RaiseHost`, or a reader of a waiting line |
+| Attendee links | `aio-attendees` is written on four events only, **never at start or in the background**; Last met is drawn, never written | Touching `attendeeLinks` |
+| Weekly review | Six steps over the same readers. It writes nothing, and **a failed source says so and is never an empty list** | Touching `weeklyReview*` |
+| Open from last time | What a recurring meeting left open. A series is linked only by a click, and **silence never closes a point** | Touching `aio-same-meeting` or `aio-taken-off` |
 
 ### [Capture Inbox](docs/features/capture-inbox.md)
 
 | Subsystem | What it is | Read it when |
 |---|---|---|
-| Capture inbox | The Clarify step before the sweep: reading of captures already in the inbox folders (attached audio always transcribed), review-first, the original changed only by the user's choice (insertion at Accept, including a task section for tasks found in a recording or image, and one status-value change for Mark as processed) and never moved, a plain note organised without any write to it, the user's text kept as typed, held captures kept out of the sweep, one inbox and one privacy policy shared with the sweep | Changing what reaches a provider, the journal, the Accept write, task detection, `sweepRunPolicy`, or the shared setup steps |
+| Capture inbox | Reads the captures already in the inbox folders, review-first. **An original changes only by the user's choice and is never moved**; held captures stay out of the sweep; one inbox and one privacy policy shared with the sweep | Changing what reaches a provider, the journal, the Accept write, task detection, `sweepRunPolicy`, or the shared setup steps |
 
 ### [Vault Upkeep](docs/features/vault-upkeep.md)
 
@@ -475,39 +377,43 @@ Repo-wide rules that bind *every* subsystem are in
 
 | Subsystem | What it is | Read it when |
 |---|---|---|
-| Connect an AI app | Guides for Claude Desktop, Codex and command-line agents that state what each route enforces (connecting the whole vault as a folder is unscoped and acts without asking); a chat-project vault map built from the index scope; a generated Claude plugin package (skills plus the connector); the plugin never edits another app's config | Changing a guide, a snippet, the export, or any claim about what is enforced |
-| Read-only connector | A dependency-free local MCP server (both protocol eras) that serves only notes inside the index scope; scope read per request and fail-closed; revocation published and verified; `.mcpb` bundle for Claude Desktop, file plus TOML for Codex; opt-in, default-off save-back tools that create new files only in the Import from Claude source folder, and ask-first confirmations (a gate that restricts something already offered moves under a NEW scope key) | Touching the server source (**mirror any change to `isInIndexScope`**), the scope publisher, containment, or the bundle |
+| Connect an AI app | Guides that state what each route enforces (**a whole vault connected as a folder is unscoped and acts without asking**), a chat-project vault map, and a generated Claude plugin package. **The plugin never edits another app's config** | Changing a guide, a snippet, the export, or any claim about what is enforced |
+| Read-only connector | A local MCP server that serves only notes inside the index scope, read per request and fail-closed. The save-back tools are default-off and only create new files. **A gate that restricts something already offered moves under a new scope key** | Touching the server source (**mirror any change to `isInIndexScope`**), the scope publisher, containment, or the bundle |
 
 ### [AI Workspaces](docs/features/ai-workspaces.md)
 
 | Subsystem | What it is | Read it when |
 |---|---|---|
-| AI workspaces | Default-deny sharing allow-list (`aiShareFolders`), a per-project workspace record and owned block, deterministic instructions and a dated context pack; a preview bound to a snapshot (hashes + policy revision) stands before any copy or write; the plugin sends nothing. Opt-in desktop **live pack**: approved notes only, rewritten in place into one Drive for desktop file outside the vault, durable revocation to a stub | Changing what may be shared, the pack or instructions bytes, the preview binding, the live pack writer or its consent, or the `## Handoff` contract |
+| AI workspaces | Default-deny sharing (`aiShareFolders`), instructions and a context pack behind a preview bound to a snapshot. **The plugin sends nothing.** The opt-in live pack rewrites one Drive for desktop file outside the vault | Changing what may be shared, the pack or instructions bytes, the preview binding, the live pack writer or its consent, or the `## Handoff` contract |
 
 ### [Import from Claude](docs/features/claude-import.md)
 
 | Subsystem | What it is | Read it when |
 |---|---|---|
-| Claude importer | Desktop-only, default-off copy of new .md/.txt files from a Google Drive for desktop folder (an untrusted mailbox, read only) into a vault inbox folder; byte-identical copies, sha256 dedup with a write-ahead record, fail-closed admission, hand-backs routed to the existing review only for exactly one known, unprotected project; one instructions line while on | Touching the source reader, the admission rules, the write-ahead record, hand-back routing, or the instructions line (**off must stay byte-identical**) |
+| Claude importer | Desktop-only, default-off copy of new .md/.txt files from a Drive for desktop folder (untrusted, read only) into a vault inbox folder; byte-identical copies, fail-closed admission | Touching the source reader, the admission rules, the write-ahead record, hand-back routing, or the instructions line (**off must stay byte-identical**) |
 
 ### [Import Plaud Meetings](docs/features/plaud-import.md)
 
 | Subsystem | What it is | Read it when |
 |---|---|---|
-| Plaud importer | Desktop-only, default-off picker over the user's own Plaud CLI (`recent`, `transcript`, and `audio` in the opt-in audio mode; no shell): imports the raw transcript into the inbox with `source: plaud`, `plaud-id`, `recorded`, or ("Import as audio", default off, the transcript path byte-identical) the recording's audio, whose short-lived signed link is a secret never stored or logged, for the capture inbox to transcribe with the user's own provider; a ledger skips what was imported, linked or hidden; write-ahead intents with cautious recovery; no LLM provider. A guided setup window is the only code that may run `npm install -g @plaud-ai/cli` or `plaud login` (explicit click only, a closed command set in `plaudSetup.ts` that no scheduled path imports); the connector `PlaudCliPort` stays list, transcript and audio | Touching the CLI runner or its supervisor, the setup window, the transcript grammar, the record or its recovery, or anything that writes an imported note |
-| Link to an inbox note | A transcript file plus an owned `<!-- aio:plaud -->` block inserted through `applyNoteEdit`; the capture inbox reads the file as a `transcript` attachment (audio-attach pattern, no provider call) so tasks reach the sweep exactly once; every capture change is gated on a validated transcript and byte-identical otherwise | Touching `transcriptRoots`, `segmented`, `usableText`/`spokenTasks` options, the Accept refusal while off, or link eligibility |
+| Plaud importer | Desktop-only, default-off import through the user's own Plaud CLI (no shell, no LLM provider). **The signed audio link is a secret, never stored or logged. Only the setup window may install the CLI or sign in, on a click** (closed command set in `plaudSetup.ts`, imported by no scheduled path; `PlaudCliPort` stays list, transcript and audio) | Touching the CLI runner or its supervisor, the setup window, the transcript grammar, the record or its recovery, or anything that writes an imported note |
+| Link to an inbox note | A transcript file plus an owned `<!-- aio:plaud -->` block, read by the capture inbox as an attachment so tasks reach the sweep exactly once | Touching `transcriptRoots`, `segmented`, `usableText`/`spokenTasks` options, the Accept refusal while off, or link eligibility |
 
 ### [Meeting and Voice-note Pipeline](docs/features/meeting-pipeline.md)
 
 | Subsystem | What it is | Read it when |
 |---|---|---|
-| Plaud meeting pipeline | Opt-in, consent-bound processing of imported recordings (and, behind `meetingTranscriptImport`, Teams/Zoom/Meet transcript exports, which skip transcription, and, behind `meetingInboxEnabled`, files put in one synced meeting inbox folder) into meeting and voice notes (`aio-meeting-id` claim, journal, glance cards, Actions with block ids), a scheduled list-only check, **Review meeting actions** on every device through the sweep outbox (revisioned ledger, one decision file per device, an export id made from meeting, action and send so nothing is sent twice), and **Share this meeting…** (a short version checked line by line, then copied or saved as Word); **Add to this meeting** (`meetingDocuments`: one window for files, attendee pictures and the note made during the meeting, which is **held from every inbox reader** (`heldForMeeting`) until one click joins it; ticked extracts from slides and documents, the summary never sees them; with `meetingTaskList` also a team's shared task list compared with the talk, **whose rows never become actions**), **Add a call transcript to this meeting** (`meetingAddTranscript`: the Teams, Zoom or Meet transcript of a recorded call, compared locally, kept in its own `(added)` file; the recording's transcript never changes), **Read the whole meeting at once** (`meetingReadWhole`: minutes and actions from one call, with the words behind each looked up in code), **Update this meeting note** (`meetingNoteChanges`: one window for quick changes and the remake; one box, checked cards per change, action edits through the ledger lock, the rest into a "My notes" file; never changes a Google task), **Notes in levels** (`meetingLevelsLayout`: a short page with folded topics, a second check of the transcript, an information-meeting layout; nothing generated stands without the talk), **Full or brief by part** (`meetingPartCoverage`: in that window a Full / Brief switch per part of the meeting, kept in the note's `aio-parts`; code applies it, no model hears it; the remake reuses the last reading), optional wait for speaker names before the summary, with people files (one per computer, combined on reading, no sync service assumed); default off, off byte-identical | Touching consent or egress, the journal, the note writer, the claim seams in the capture inbox and sweep (**both key-based**), the actions ledger, the meeting-only outbox fields, or people files (**a new reader of vault files must leave them and the decision files out**: `tests/peopleFileReaders.test.ts`) |
+| Meeting pipeline | Opt-in, consent-bound processing of recordings, transcript exports (`meetingTranscriptImport`) and one meeting inbox folder (`meetingInboxEnabled`) into meeting and voice notes. **Off must stay byte-identical** | Touching consent or egress, the journal, the note writer, or the claim seams in the capture inbox and sweep (**both key-based**) |
+| Review and share | Actions reviewed on any device and sent through the sweep outbox; **nothing is sent twice** (revisioned ledger, one decision file per device) | Touching the actions ledger, the meeting-only outbox fields, or Share this meeting |
+| Add to this meeting | Files, pictures, the person's own note, a call transcript, a shared task list. **A new reader of inbox notes must ask `heldForMeeting` and leave those notes out. Rows of a shared task list never become actions. The recording's transcript never changes** | Touching `meetingDocuments`, `meetingTaskList` or `meetingAddTranscript` |
+| Update this meeting note | Quick changes, the remake, topic levels, and Full / Brief per part. **Nothing generated stands without the talk, and a Google task is never changed** | Touching `meetingNoteChanges`, `meetingReadWhole`, `meetingLevelsLayout` or `meetingPartCoverage` |
+| People files | One per computer, combined on reading, no sync service assumed. **A new reader of vault files must leave them and the decision files out** (`tests/peopleFileReaders.test.ts`) | Touching speaker names, the wait for names before the summary (`meetingNamesFirst`), or adding a reader of vault files |
 
 ### [Projects, Operations and the Google Script Row](docs/features/projects.md)
 
 | Subsystem | What it is | Read it when |
 |---|---|---|
-| Project service | The only code that knows what a project is: `aio-id` / `aio-role` identity, adopt an existing note by one reviewed insertion, duplicate detection, one source-to-project resolver, the shared `paraRoots` setting (validated only) and the shared project picker | Touching project identity, adding a project consumer (**add it to `projectServiceActive` and `operationIndexActive`, once**), or any code that needs "which project is this" |
+| Project service | The only code that knows what a project is: `aio-id` / `aio-role` identity, duplicates, the source-to-project resolver, `paraRoots`, the shared picker | Touching project identity, adding a project consumer (**add it to `projectServiceActive` and `operationIndexActive`, once**), or any code that needs "which project is this" |
 | Operation index | Per-operation summary files reconciled with the authoritative domain journals; cross-device blocking and an explicit take-over; lazy storage | Adding a long-running operation that should show up as interrupted, or touching the cross-device rules |
 | Google script row | `normaliseModulePing` capability checks (legacy v1 gets its v1 capabilities) and one status row in Integrations | Adding a script module or a feature that needs a script capability |
 
@@ -537,58 +443,19 @@ Repo-wide rules that bind *every* subsystem are in
 
 ## Important Implementation Patterns
 
-### Modal Naming Convention
-- Modal files: `[Feature]Modal.ts` in `src/ui/modals/`
-- Class names: `[Feature]Modal` extending Obsidian's `Modal`
-
-### Prompt Engineering Standards
-
-All prompts use XML-style structure:
-```
-<task>What to do</task>
-<requirements>Constraints and rules</requirements>
-<output_format>Expected format with examples</output_format>
-```
-
-Keep this structure for every new prompt so prompts stay consistent across providers and parseable.
-
-### Claude Adaptive Thinking
-
-**Claude adaptive thinking** (`claudeAdapter.ts`, capability checks in `modelCapabilities.ts`): Opus and Sonnet from 4.6 support adaptive thinking (`claudeSupportsAdaptiveThinking`; Haiku excluded). The `claudeThinkingMode` setting (`standard` default | `adaptive`) controls it: in adaptive mode `applyThinkingParams()` sends `thinking: { type: 'adaptive' }` and raises `max_tokens` to at least 64000. Models that think when `thinking` is omitted (Opus and Sonnet 5.x, Haiku 5.5: `claudeThinksByDefault`) get `output_config.effort: 'low'` and a 4096 `max_tokens` floor on a standard-mode request (`claudeAlwaysThinkingParams`), because thinking shares `max_tokens`; `thinking: { type: 'disabled' }` is never sent (it is a 400 on Opus 5.5 and Sonnet 5.5). No Claude request sends `temperature` / `top_p` / `top_k`: Claude rejects them, and OpenAI-shaped builders drop them for a Claude model id (`isClaudeModelId`). `parseResponseContent()` skips thinking blocks; `parseStreamingChunk()` skips `thinking_delta` events.
-
-### Tag Sanitization Pipeline
-
-Sanitize every LLM output, since models return malformed tags:
-1. Extract tags from response (handle JSON, markdown, plain text)
-2. Apply `formatTags()` to strip malformed prefixes
-3. Normalize to kebab-case
-4. Remove duplicates and empty strings
-
-### Frontmatter Handling
-
-Read frontmatter through `metadataCache`. Commands write through `applyNoteEdit`; only the low-level helpers in `src/utils/` (e.g. `TagUtils.updateNoteTags`) call `vault.modify()` directly:
-- Parse YAML with `js-yaml` library
-- Preserve non-tag frontmatter fields
-- Handle edge cases: no frontmatter, malformed YAML, empty tags
-
-### Error Handling
-
-- `TagOperationResult` is the legacy outcome type of the tag operations in `main.ts`; new code returns `Result<T>` (see Cross-Cutting Invariants)
-- Show user-friendly notices via `Notice` class
-- **Logging**: Use `logger.debug('Tag', msg)` / `logger.warn()` / `logger.error()` from `src/utils/logger.ts` — never use `console.log` directly. Debug/warn output is suppressed unless `debugMode` is enabled; errors always log.
-- Graceful degradation: a failed operation returns `Result.err` with a stable code, never a throw past the service boundary
-
-### RAG Integration Patterns
-
-**Semantic Search Enablement**:
-- Check `plugin.settings.enableSemanticSearch` before RAG operations, so a disabled feature does no work
-- Verify `plugin.vectorStore` exists before calling RAG methods
-- Provide graceful fallback if RAG unavailable
-
-**API Key Inheritance Chain** (`getEmbeddingApiKey`, SecretStorage first, then the settings):
-1. The search key (`embeddingApiKey`)
-2. A key of the search company (`providerSettings[provider]?.apiKey`)
-3. The main key, only when the main AI is that same company. Never one company's key for another; without a key nothing is sent
+- **Modals**: `src/ui/modals/_conventions.md` has the lifecycle pattern; clean up events with `listen()` (`src/ui/utils/domUtils.ts`).
+- **Prompts**: XML-style sections (`<task>`, `<requirements>`, `<output_format>`) in every new prompt.
+- **Claude thinking**: Claude from generation 5 thinks even when `thinking` is omitted, and that shares
+  `max_tokens`. Never send Claude `thinking: { type: 'disabled' }`, `temperature`, `top_p` or `top_k`.
+  The adapters handle both: in standard mode they ask for low effort instead (`claudeAlwaysThinkingParams`) -> [azure-and-llm](docs/features/azure-and-llm.md#claude-adaptive-thinking).
+- **Frontmatter**: read through `metadataCache`. Commands write through `applyNoteEdit`; only the low-level
+  helpers in `src/utils/` (e.g. `TagUtils.updateNoteTags`) call `vault.modify()`. Preserve the other fields.
+- **Semantic search**: check `isFeatureEnabled(settings, 'semantic-search')` and that `plugin.vectorStore`
+  exists, and work without it. `settings.enableSemanticSearch` is the old switch, kept only for migration.
+- **Keys** (`src/services/apiKeyHelpers.ts`): `getEmbeddingApiKey` takes the search key, then a key of the
+  search company, then the main key only when the main AI is that same company. Never one company's key
+  for another; without a key nothing is sent.
+- `TagOperationResult` is the legacy outcome type of the tag operations in `main.ts`; new code returns `Result<T>`.
 
 
 ## Testing Approach
@@ -616,49 +483,11 @@ New cloud providers require:
 4. Update settings UI dropdown
 5. The adapter is automatically covered by `tests/adapterConformance.test.ts` (registry-driven — no test file edits needed). See [docs/adapter-conformance-contract.md](docs/adapter-conformance-contract.md) for the full derived contract.
 
-### Command Pattern
-Commands are isolated in `src/commands/` by category. New commands follow pattern:
-```typescript
-plugin.addCommand({
-    id: 'unique-command-id',
-    name: plugin.t.commands.commandName,
-    icon: 'lucide-icon-name',
-    callback: async () => { /* implementation */ }
-});
-```
-
-## Critical Files for Modifications
-
-- **Adding features**: Start with `src/main.ts` to understand plugin flow
-- **Prompt changes**: Edit `src/services/prompts/` (tagPrompts, summaryPrompts, structuredPrompts)
-- **UI modifications**: `src/ui/settings/AIOrganiserSettingTab.ts` and section files
-- **New LLM providers**: `src/services/adapters/` and update `cloudService.ts`
-- **Tag processing logic**: `src/utils/tagUtils.ts`
-- **Note writes**: `src/services/noteEdit/applyNoteEdit.ts` — the only sanctioned write seam for commands (ESLint-enforced); `src/utils/editorUtils.ts` holds the low-level helpers it builds on
-- **Integration prompts**: `src/services/prompts/integrationPrompts.ts`
-- **RAG features**: `src/services/ragService.ts`, `src/services/vector/vectorStoreService.ts`
-- **Semantic views**: `src/ui/views/RelatedNotesView.ts`
-- **Bases integration**: `src/utils/frontmatterUtils.ts`, `src/services/migrationService.ts`, `src/services/dashboardService.ts`
-- **Metadata handling**: `src/core/constants.ts`, `src/utils/responseParser.ts`
-- **Translations**: `src/i18n/en.ts` (English-only; zh-cn retired 2026-06)
-- **Logging**: `src/utils/logger.ts` — centralised Logger singleton (use `logger.debug/warn/error('Tag', msg)`)
-- **Result type**: `src/core/result.ts` — `Result<T>` discriminated union for service boundaries
-- **Event cleanup helper**: `src/ui/utils/domUtils.ts` — `listen()` helper for modal event listener cleanup
-- **Modal conventions**: `src/ui/modals/_conventions.md` — standard lifecycle pattern for modals
-- **API key resolution**: `src/services/apiKeyHelpers.ts` — `resolveSpecialistProvider()` + per-feature wrappers (pass `useMainKeyFallback: false` for a provider with no main-LLM equivalent)
-- **Feature gating**: `src/core/features.ts` + `src/services/featureService.ts` — `isFeatureEnabled()` is the SSOT
-- **Subsystem depth**: [`docs/features/`](docs/features/) — read the relevant file before changing a subsystem
-
-
 ## Known Constraints
 
 - Obsidian API externals must match platform version (defined in `esbuild.config.mjs`)
-- TypeScript compilation is strict mode with ES2020 target
-- D3.js is **bundled** as submodules (`d3-selection`/`d3-force`/`d3-drag`/`d3-zoom`) for the tag-network view — not CDN-loaded. Obsidian's review bot blocks remote `<script>` injection, so don't reintroduce a CDN `<script>` loader (or a `heic2any`-style runtime script fetch). See "Obsidian community-review compliance".
-- Interface language change requires Obsidian restart (output languages do not)
-- Tag formatting preserves `/` for nested tags but converts other special chars to hyphens
-- Claude/Anthropic has no embeddings API (use Voyage AI instead)
-- URL detection may include trailing punctuation (e.g., `https://example.com.` includes the period) - documented limitation in tests
+- TypeScript compilation is strict mode with ES2022 target
+- The source detector keeps a full stop that ends a sentence as part of the URL (pinned in `tests/sourceDetection.test.ts`)
 
 
 ## Obsidian Conventions
@@ -684,7 +513,7 @@ releases, never by a local deploy.
 
 | Doc | What it covers |
 |---|---|
-| [docs/architecture-map.md](docs/architecture-map.md) | Generated symbol index — start here to find an existing symbol before writing a new one |
+| [docs/architecture-map.md](docs/architecture-map.md) | Generated symbol index for finding an existing symbol before writing a new one. It can be weeks old: a symbol that is missing from it may still exist, so search the code too |
 | [docs/adapter-conformance-contract.md](docs/adapter-conformance-contract.md) | The contract every LLM adapter is tested against |
 | [docs/build-invariants.md](docs/build-invariants.md) | What `scripts/verify-build.mjs` checks, and why each check exists |
 | [docs/brand-setup.md](docs/brand-setup.md) | User guide for the vault brand pack |
