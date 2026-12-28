@@ -72,9 +72,9 @@ so treat them as more than style.
   `src/utils/logger.ts`; debug and warn are suppressed unless `debugMode` is on, so user consoles stay quiet.
 
 **Writes and egress**
-- **Every command note-write goes through `applyNoteEdit`** — ESLint-enforced in the
-  command layer, where a direct `editor.setValue` / `replaceRange` / `vault.modify` is a
-  lint error. After any wait (an AI, a window) hold the note and use `writeResult`: a tab keeps its editor when another note is opened in it. -> [content-pipeline](docs/features/content-pipeline.md)
+- **Every command note-write goes through `applyNoteEdit`**, in every file of `src/commands/`, checked by a tool or not: never a direct
+  `editor.setValue` / `replaceRange` / `vault.modify`. ESLint catches it only in the six command files listed in `eslint.config.mjs` and in
+  `src/services/multiSource/`. After any wait (an AI, a window) hold the note and use `writeResult`: a tab keeps its editor when another note is opened in it. -> [content-pipeline](docs/features/content-pipeline.md)
 - **Outbound HTTP uses Obsidian's `requestUrl`** (via `abortableRequestUrl` where
   cancellation matters). Native `fetch` is only for SSE streaming, which `requestUrl`
   cannot do.
@@ -146,7 +146,7 @@ The plugin is distributed through the Obsidian community store, which reads `man
 
 **Config**: `eslint.config.mjs` using `eslint-plugin-obsidianmd` with `recommendedWithLocalesEn` — matches the exact config the Obsidian review bot runs on PR submissions.
 
-**Full bot rules reference**: [docs/obsidian-review-bot.md](docs/obsidian-review-bot.md)
+**Full bot rules reference**: `docs/obsidian-review-bot.md`, in the main checkout only (gitignored, so a worktree or a fresh clone lacks it).
 
 Run `npm run lint` before submitting PRs. Key rules:
 - `sentence-case` + `sentence-case-locale-module` — every UI string and i18n value is sentence case
@@ -161,14 +161,14 @@ The precommit script runs lint + full test suite: `npm run precommit`.
 
 ## Obsidian community-review compliance
 
-The plugin is GPL-3.0 and passes the community review bot's automated scan with **zero blocking errors** (1.0.19). These invariants have to hold after every change:
+The plugin is GPL-3.0 and must pass the community review bot's automated scan with **zero blocking errors**. These invariants have to hold after every change:
 
 - **`minAppVersion` is `1.11.4`** (manifest.json + versions.json) — the newest Obsidian API the code uses is `SecretStorage` (v1.11.4). The `obsidianmd/no-unsupported-api` ESLint rule is enabled (`eslint.config.mjs`) and reads `minAppVersion`; using an API newer than it is a lint error. If you adopt a newer API, bump `minAppVersion` to the version the rule reports.
 - **No remote `<script>` injection.** Obsidian's bot flags `document.createElement("script")` (with or without `src`) as "dynamic script injection" — a blocking error. D3 is bundled (not CDN); the old `heic2any` CDN loader was removed. Don't bring either back, because the bot blocks the release.
-- **The dead `setImmediate` `<script>` polyfill is neutralised at build time.** `jszip` (via `docx`/`pptxgenjs`) bundles an IE-era `setImmediate` polyfill that does `createElement("script")` (empty, no `src`, dead in Electron). The `neutralizeSetImmediateScriptPolyfill` esbuild plugin (`esbuild.config.mjs`) swaps it to `createElement("span")` **per-occurrence**, only at sites within 60 chars of the polyfill's `onreadystatechange` signature — so a genuine script-with-`src` loader (now or in a future dep) is left intact. Verify with `grep -c 'createElement("script")' main.js`; the count is `0`. If a dependency legitimately creates a script element, the proximity guard protects it, so leave the swap narrow.
+- **No `createElement("script")` may be left in `main.js`**, including from a library. Release 1.0.28 was rejected for one inside jsPDF. Two esbuild plugins rewrite the known ones (`neutralizeSetImmediateScriptPolyfill` for jszip, `neutralizeJspdfPdfObjectLoader` for jsPDF), and `scripts/verify-build.mjs` fails the build if any is left. Leave both rewrites narrow, so that a script loader a new library really needs shows up as a failure instead of being changed silently -> [build-invariants](docs/build-invariants.md).
 - **Release attestation**: `.github/workflows/release.yml` builds via `npm ci` (needs `.npmrc` `legacy-peer-deps=true`) + `actions/attest-build-provenance`. Tag pushes (no `v` prefix) trigger it.
 - **Disclosed, accepted warnings** (non-blocking): >5 MB bundle (single-file + local ONNX + export suite), `fs`/`child_process` (FFmpeg, desktop-gated), `eval`/`new Function` (bundled-dep polyfills), opt-in newsletter `setInterval`, transitive vuln deps (xlsx/jspdf/dompurify/@xmldom/protobufjs/ws).
-- **Build-artifact-level invariants** (bundle content, version-file sync) are mechanically enforced by `scripts/verify-build.mjs`, run automatically inside `esbuild.config.mjs`'s production path (before the local auto-deploy step, so a failing check blocks deploy) on every `build`/`build:quick`; also available standalone via `npm run verify:build`. See [docs/build-invariants.md](docs/build-invariants.md) for what each check verifies, why, and the commit where it was learned.
+- **Build-artifact-level invariants** (bundle content, version-file sync) are checked by `scripts/verify-build.mjs` on every `build` and `build:quick`, and by `npm run verify:build`. What each check guards and why: [docs/build-invariants.md](docs/build-invariants.md).
 
 <!-- agents-md:kernel-end -->
 
