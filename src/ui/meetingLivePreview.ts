@@ -4,7 +4,7 @@
  */
 import { Decoration, ViewPlugin, WidgetType, type DecorationSet, type EditorView, type ViewUpdate } from '@codemirror/view';
 import type { Range } from '@codemirror/state';
-import { editorLivePreviewField } from 'obsidian';
+import { editorInfoField, editorLivePreviewField } from 'obsidian';
 import { hasMeetingClaim } from '../services/meetingPipeline/meetingClaim';
 import { isMarkerLine } from '../utils/diffDisplay';
 import { isMeetingFrontmatter, meetingFieldLabel } from './meetingFieldsPostProcessor';
@@ -92,10 +92,13 @@ class FieldLabel extends WidgetType {
 const markerLine = Decoration.line({ class: 'ai-organiser-meeting-marker-line' });
 const nothing = Decoration.replace({});
 
-/** The lines the cursor or a selection touches, while the editor has the focus. */
-function activeLines(view: EditorView): Set<number> {
+/**
+ * The lines the cursor or a selection touches, while the editor has the focus and the person has been in the note: a note that opens
+ * with its cursor on a mark does not show it.
+ */
+function activeLines(view: EditorView, touched: boolean): Set<number> {
     const lines = new Set<number>();
-    if (!view.hasFocus) return lines;
+    if (!touched || !view.hasFocus) return lines;
     for (const r of view.state.selection.ranges) {
         const last = view.state.doc.lineAt(r.to).number;
         for (let n = view.state.doc.lineAt(r.from).number; n <= last; n++) lines.add(n);
@@ -103,12 +106,12 @@ function activeLines(view: EditorView): Set<number> {
     return lines;
 }
 
-function build(view: EditorView): DecorationSet {
+function build(view: EditorView, touched: boolean): DecorationSet {
     const doc = view.state.doc;
     // Cheap first: only Live Preview, and only a note that opens with properties, is read at all.
     if (view.state.field(editorLivePreviewField, false) !== true || doc.line(1).text.trim() !== '---') return Decoration.none;
     const decorations: Range<Decoration>[] = [];
-    for (const r of meetingHiddenRanges(doc.toString(), activeLines(view))) {
+    for (const r of meetingHiddenRanges(doc.toString(), activeLines(view, touched))) {
         if (!view.visibleRanges.some((v) => r.from <= v.to && r.to >= v.from)) continue;
         if (r.kind === 'marker' && r.whole) decorations.push(markerLine.range(doc.lineAt(r.from).from));
         const deco = r.kind === 'field' ? Decoration.replace({ widget: new FieldLabel(r.label) }) : nothing;
@@ -121,10 +124,17 @@ export function meetingLivePreviewExtension() {
     return ViewPlugin.fromClass(
         class {
             decorations: DecorationSet;
-            constructor(view: EditorView) { this.decorations = build(view); }
+            /** The person has clicked, moved or typed in this note */
+            private touched = false;
+            private path: string | undefined;
+            constructor(view: EditorView) { this.path = view.state.field(editorInfoField, false)?.file?.path; this.decorations = build(view, false); }
             update(u: ViewUpdate): void {
+                const path = u.state.field(editorInfoField, false)?.file?.path;
+                // A tab keeps its editor when another note is opened in it
+                if (path !== this.path) { this.path = path; this.touched = false; }
+                else if (u.transactions.some((tr) => tr.isUserEvent('select') || tr.isUserEvent('input') || tr.isUserEvent('delete'))) this.touched = true;
                 const modeChanged = u.startState.field(editorLivePreviewField, false) !== u.state.field(editorLivePreviewField, false);
-                if (u.docChanged || u.selectionSet || u.viewportChanged || u.focusChanged || modeChanged) this.decorations = build(u.view);
+                if (u.docChanged || u.selectionSet || u.viewportChanged || u.focusChanged || modeChanged) this.decorations = build(u.view, this.touched);
             }
         },
         { decorations: (v) => v.decorations },

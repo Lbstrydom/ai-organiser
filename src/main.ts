@@ -31,7 +31,9 @@ import { isInsideOrEqual, normalisePath } from './core/protectedPaths';
 import { meetingLivePreviewExtension } from './ui/meetingLivePreview';
 import { MeetingFilesLine } from './ui/meetingFilesLine';
 import { registerNamesMissingLine } from './ui/namesMissingLine';
-import { meetingActionsButtonExtension, meetingActionsButtonPostProcessor, type ActionsButtonDeps } from './ui/meetingActionsButton';
+import { meetingActionsButtonExtension, meetingActionsButtonPostProcessor, refreshActionButtons, type ActionsButtonDeps } from './ui/meetingActionsButton';
+import { ActionMarks } from './ui/meetingActionMarks';
+import { markWords } from './ui/meetingActionMarkView';
 import { plaudImportActive } from './services/plaudImport/plaudGate';
 import { noteFilingOn } from './services/filing/filingGate';
 import { inInboxFolder, openFileNote } from './commands/filingCommands';
@@ -1603,7 +1605,15 @@ export default class AIOrganiserPlugin extends Plugin {
         this.waitingStore = startWaitingStore(this);
         this.setUpWaitingStatus();
         this.registerMarkdownPostProcessor(meetingFieldsPostProcessor);
+        const actionMarks = new ActionMarks({
+            load: (path, text) => this.meetingActions?.marksFor(path, text) ?? Promise.resolve(null),
+            changed: () => refreshActionButtons(this.app),
+        });
+        this.meetingActions?.onChange(() => actionMarks.invalidate());
+        // Decisions made on another device arrive as files, with no signal of their own
+        this.registerEvent(this.app.workspace.on('file-open', () => actionMarks.invalidate()));
         const actionsButton: ActionsButtonDeps = {
+            marks: { cache: actionMarks, words: () => markWords(this.t) },
             active: () => plaudImportActive(this.settings) && this.meetingActions !== null,
             label: () => this.t.meetingPipeline.reviewButton,
             open: (path) => { void import('./commands/plaudImportCommands').then((m) => m.reviewMeetingActions(this, path)).catch((e: unknown) => this.menuDeps().onError(e)); },

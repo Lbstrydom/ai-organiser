@@ -3,6 +3,7 @@ export const JOB_ICONS = {
     summarize: 'file-text',
     meetingNote: 'clipboard-list',
     reviewActions: 'list-checks',
+    reviewed: 'check',
     nameSpeakers: 'users',
     transcribe: 'audio-lines',
     record: 'mic',

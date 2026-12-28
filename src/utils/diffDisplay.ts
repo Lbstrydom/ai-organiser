@@ -5,7 +5,7 @@
 import type { DiffLine, DiffStats } from './mermaidDiff';
 
 /** A line that is only a marker of the plugin: an `aio:` comment, or an `aio-` property line. */
-export const isMarkerLine = (content: string): boolean => /^\s*<!--\s*\/?aio:[^]*-->\s*$/.test(content) || /^\s*["']?aio-[\w-]+["']?\s*:/.test(content);
+export const isMarkerLine = (content: string): boolean => /^\s*<!--\s*\/?aio(?::|-own-name )[^]*-->\s*$/.test(content) || /^\s*["']?aio-[\w-]+["']?\s*:/.test(content);
 
 export type DiffRow = { kind: 'line'; line: DiffLine } | { kind: 'fold'; n: number };
 
