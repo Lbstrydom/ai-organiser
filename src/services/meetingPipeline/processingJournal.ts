@@ -255,7 +255,7 @@ function decodeEntry(raw: unknown): JournalEntry | null {
         ...(source ? { source } : {}),
         ...(inbox ? { inbox } : {}),
         ...(raw.namesLine === true ? { namesLine: true as const } : {}),
-        ...(raw.again === 'stub' || raw.again === 'made' ? { again: raw.again as 'stub' | 'made' } : {}),
+        ...(raw.again === 'stub' || raw.again === 'made' ? { again: raw.again } : {}),
         ...(Number.isInteger(raw.maxSpeakers) && (raw.maxSpeakers as number) >= AZURE_SPEECH_MAX_SPEAKERS_MIN && (raw.maxSpeakers as number) <= AZURE_SPEECH_MAX_SPEAKERS_MAX ? { maxSpeakers: raw.maxSpeakers as number } : {}),
     };
 }

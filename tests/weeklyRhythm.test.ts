@@ -180,7 +180,7 @@ describe('a filed note comes back', () => {
         const id = '3f2b8a4e-1c6d-4e5f-9a7b-0c1d2e3f4a5b';
         const meeting = { 'aio-meeting-id': id, 'aio-note-type': 'meeting', 'aio-actions': 'pending', 'aio-later': '2026-12-10' };
         const settings = { weeklyRhythm: true, featureFlags: { 'plaud-import': true }, plaudAutoCheck: true };
-        const withRuntime = (notes: Array<[string, Record<string, unknown>]>) => ({ ...plugin(settings, notes), plaudImport: { checkStatus: () => ({ at: 1, newCount: 0, code: null, state: 'idle' }), subscribe: () => () => undefined, names: { isStarted: () => true, missing: () => [], list: () => [] }, processing: { entries: () => [] } } });
+        const withRuntime = (notes: Array<[string, Record<string, unknown>]>) => ({ ...plugin(settings, notes), plaudImport: { checkStatus: () => ({ at: 1, newCount: 0, code: null, state: 'idle' }), subscribe: () => () => undefined, names: { isStarted: () => true, missing: () => [], stale: () => [], list: () => [] }, processing: { entries: () => [] } } });
         vi.useFakeTimers();
         vi.setSystemTime(NOW);
         const undecided = await readWaiting(withRuntime([['Meetings/m.md', meeting]]) as never);

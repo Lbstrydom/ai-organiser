@@ -49,7 +49,10 @@ export async function carryDecided(read: readonly MeetingAction[], decided: read
                 break search;
             }
         }
-        const { due: _was, evidence: _evidence, why: _why, ...rest } = found;
+        const rest: MeetingAction = { ...found };
+        delete rest.due;
+        delete rest.evidence;
+        delete rest.why;
         actions[at] = { ...rest, text: revision.text, owner, ...(due === undefined ? {} : { due }) };
         old[at] = blockId.replace(/^aio-/, '');
     }
