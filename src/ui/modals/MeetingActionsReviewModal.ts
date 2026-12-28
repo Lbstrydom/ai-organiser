@@ -35,6 +35,10 @@ import { earlierMeetingRows } from '../../services/rhythm/earlierMeetings';
 import { LinkEarlierMeetingsModal } from './LinkEarlierMeetingsModal';
 import { ConfirmationModal } from './ConfirmationModal';
 import { openExistingNote, openLinkedNote } from '../utils/openExistingNote';
+import { openMeetingNames } from './MeetingNamesModal';
+import { inInboxFolder, openFileNote } from '../../commands/filingCommands';
+import { noteFilingOn } from '../../services/filing/filingGate';
+import { noticeWithAction } from '../../utils/noticeUtils';
 
 /** Meetings whose agendas are read together; the first batch is what opening waits for, the others follow */
 const AGENDA_BATCH = 20;
@@ -72,6 +76,8 @@ export class MeetingActionsReviewModal extends Modal {
     private closed = false;
     /** This device is not connected to the person's Google script: nothing can be sent from it */
     private noSecret = false;
+    /** Meetings, by note path, in which someone who speaks has no name yet: an owner there may be wrong, so nothing is ticked beforehand */
+    private unnamed = new Set<string>();
     private refreshRun = 0;
     private agendaRun = 0;
 
@@ -125,7 +131,10 @@ export class MeetingActionsReviewModal extends Modal {
             // Nobody has claimed review yet, so no other device can conflict: the first window to open on this one claims it, with no extra step.
             if (res.ok && this.service.reviewer() === 'none') { await this.service.claimReviewer(); res = await this.service.open(); }
             const noSecret = this.service.canSend() && !(await this.service.hasSecret());
+            const names = this.plugin.plaudImport?.names;
+            if (names) await names.lookForMissing();
             if (old()) return;
+            this.unnamed = new Set(res.ok && names ? res.value.meetings.filter((m) => names.namesWaitFor(m.notePath)).map((m) => m.notePath) : []);
             this.noSecret = noSecret;
             if (res.ok) {
                 this.model = res.value; this.error = null;
@@ -216,7 +225,7 @@ export class MeetingActionsReviewModal extends Modal {
     private autoTick(m: ReviewMeeting, open: boolean): boolean {
         let changed = false;
         for (const r of m.rows) {
-            const add = open && r.ownerKind === 'mine' && r.state === 'open' && r.selectable && r.key !== '' && !this.ticked.has(r.key) && !this.declined.has(r.key);
+            const add = open && !this.unnamed.has(m.notePath) && r.ownerKind === 'mine' && r.state === 'open' && r.selectable && r.key !== '' && !this.ticked.has(r.key) && !this.declined.has(r.key);
             const remove = !open && this.autoTicked.has(r.key);
             if (!add && !remove) continue;
             if (add) { this.ticked.add(r.key); this.autoTicked.add(r.key); } else { this.ticked.delete(r.key); this.autoTicked.delete(r.key); }
@@ -356,6 +365,16 @@ export class MeetingActionsReviewModal extends Modal {
         });
         // A note whose actions could not be read says why, and what to do, instead of showing no rows
         if (m.blocked) details.createEl('p', { cls: 'ai-organiser-meeting-error', text: m.blocked === 'meeting-note-layout-unclear' ? t.noteUnclear : formatGuidance(describeError(this.plugin.t, m.blocked)) });
+        const meetingId = m.meetingId;
+        if (canAct && meetingId && this.unnamed.has(m.notePath) && m.rows.some((r) => r.state === 'open')) {
+            const line = details.createDiv({ cls: 'ai-organiser-meeting-names-first' });
+            line.createSpan({ text: t.namesFirst });
+            line.createEl('button', { cls: 'mod-cta', text: this.plugin.t.meetingNames.missingName }).addEventListener('click', () => {
+                // The names window offers the way back here. With a project chosen and not sent, this window stays under it.
+                if (!this.choices.hasProject()) this.close();
+                openMeetingNames(this.plugin, meetingId);
+            });
+        }
         const groups = groupRows(m.rows);
         // Folded only below something that is the person's: a meeting without that has nothing to put first.
         const own = groups[0]?.owner === 'mine';
@@ -456,6 +475,15 @@ export class MeetingActionsReviewModal extends Modal {
             this.busy = false;
         }
         await this.refresh();
+        this.offerFiling([m.notePath]);
+    }
+
+    /** Names, then actions, then filing: a meeting with nothing left to decide, still in the inbox, is offered for filing. */
+    private offerFiling(paths: readonly string[]): void {
+        if (this.closed || !noteFilingOn(this.plugin.settings)) return;
+        const path = paths.find((p) => this.model?.meetings.some((m) => m.notePath === p && m.done) && !this.unnamed.has(p) && inInboxFolder(this.plugin, p));
+        if (path === undefined) return;
+        noticeWithAction(this.plugin.t.meetingPipeline.reviewedFile, this.plugin.t.filing.fileButton, () => { this.close(); openFileNote(this.plugin, path); });
     }
 
     private async undoCleared(path: string, done: readonly Dismissed[]): Promise<void> {
@@ -643,5 +671,6 @@ export class MeetingActionsReviewModal extends Modal {
             this.busy = false;
         }
         await this.refresh();
+        this.offerFiling([...new Set(sel.map((x) => x.meeting.notePath))]);
     }
 }

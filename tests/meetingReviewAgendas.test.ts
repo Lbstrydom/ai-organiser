@@ -31,12 +31,12 @@ const MEETING = (n: number): string => `${String(n).padStart(8, '0')}-2222-4333-
 
 let w: World;
 
-function setup(count: number) {
+function setup(count: number, unnamed = false) {
     const meetings: ReviewMeeting[] = Array.from({ length: count }, (_, n) => ({ notePath: `0 Inbox/Meeting ${n}.md`, title: `Plan ${n}`, recorded: '2026-12-18', meetingId: MEETING(n), rows: [row(`k${n}`, `Agree the budget ${n}`, 'open', 'mine')], pending: 1, needsId: false }));
     const model: ReviewModel = { meetings, pending: count };
     const service = { open: async () => ok(structuredClone(model)), reviewer: () => 'this', claimReviewer: async () => undefined, canSend: () => false, hasSecret: async () => true, files: { unreadable: 0, unshared: null }, holdReviewed: () => undefined, releaseReviewed: async () => ok(model) };
     const base = w.plugin({ weeklyRhythm: true, featureFlags: { 'inbox-sweep': true }, meetingMyNames: ['Owen'] }) as Record<string, unknown>;
-    const plugin = { ...base, plaudImport: { names: { presentNames: () => ['Anna Berg'] } } };
+    const plugin = { ...base, plaudImport: { names: { presentNames: () => ['Anna Berg'], lookForMissing: async () => {}, namesWaitFor: () => unnamed } } };
     const modal = new MeetingActionsReviewModal({} as never, plugin as never, service as never);
     modal.open();
     return modal;
@@ -81,5 +81,23 @@ describe('the agendas of the meetings', () => {
         expect(document.activeElement).toBe(focused);
         expect(picker).not.toBeNull();
         expect(document.body.contains(picker)).toBe(true);
+    });
+});
+
+describe('a meeting whose speakers have no name', () => {
+    const box = (): HTMLInputElement | null => document.querySelector('.ai-organiser-meeting-row input[type="checkbox"]');
+
+    it('says so with a button, and ticks nothing beforehand', async () => {
+        setup(1, true);
+        await flush(25);
+        expect(document.querySelector('.ai-organiser-meeting-names-first')?.textContent).toContain(en.meetingPipeline.namesFirst);
+        expect(box()?.checked).toBe(false);
+    });
+
+    it('once named, ticks the own actions and says nothing', async () => {
+        setup(1);
+        await flush(25);
+        expect(document.querySelector('.ai-organiser-meeting-names-first')).toBeNull();
+        expect(box()?.checked).toBe(true);
     });
 });
