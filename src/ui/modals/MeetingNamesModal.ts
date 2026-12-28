@@ -646,16 +646,17 @@ export class MeetingNamesModal extends Modal {
         clearDraft(this.draftPorts(), v.meetingId);
         saveInvite(this.app, v.meetingId, noInvite());
         const plan = this.planned(v, names, this.choices());
+        let writing = r.next !== 'done';
         if (r.next === 'rewrite-offered') this.rewrite(v.meetingId, plan, false, r.summaryToo === true);
         // The same names, but actions that still stand under another one: only those are moved.
-        else if (r.next === 'done' && plan && (plan.moves.length > 0 || (plan.learned.length > 0 && this.headings.size + this.actionOf.size > 0))) this.rewrite(v.meetingId, plan, true);
+        else if (r.next === 'done' && plan && (plan.moves.length > 0 || (plan.learned.length > 0 && this.headings.size + this.actionOf.size > 0))) { writing = true; this.rewrite(v.meetingId, plan, true); }
         else void this.cleanRecording(v.meetingId);
         this.saved = r.corrected ? this.sayCorrected(r.corrected) : this.t.saved[r.next];
         if (r.corrected) jobNotice('nameSpeakers', this.saved, 9000);
         this.doubles = (this.added?.evidence.sources.length ?? 0) > 0 ? this.names.doublesOf(v.meetingId).filter((d) => !this.twoPeople.has(`${d.from.id} ${d.into.id}`)) : [];
         this.view = null;
         // Not while the note is being written: that message offers the review when it is done.
-        if (r.next === 'done') this.offer = await this.actionsToReview(v.meetingId);
+        if (!writing) this.offer = await this.actionsToReview(v.meetingId);
         if (this.closed) return;
         if (this.doubles.length === 0 && !this.offer) { this.next(this.saved); return; }
         // The next step says it itself
@@ -679,6 +680,8 @@ export class MeetingNamesModal extends Modal {
         const path = this.names.notePathOf(id);
         if (!service || path === null) return null;
         const model = await service.open();
+        // No button then: the counter and the waiting page still list the meeting
+        if (!model.ok) logger.warn('MeetingPipeline', `The actions could not be read for the next step (${model.error})`);
         const meeting = model.ok ? model.value.meetings.find((m) => m.notePath === path) : undefined;
         const count = meeting?.rows.filter((row) => row.state === 'open' && row.ownerKind !== 'other').length ?? 0;
         return meeting && count > 0 ? { path, title: meeting.title, count } : null;

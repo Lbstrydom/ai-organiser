@@ -226,7 +226,7 @@ export class MeetingActionsReviewModal extends Modal {
         let changed = false;
         for (const r of m.rows) {
             const add = open && !this.unnamed.has(m.notePath) && r.ownerKind === 'mine' && r.state === 'open' && r.selectable && r.key !== '' && !this.ticked.has(r.key) && !this.declined.has(r.key);
-            const remove = !open && this.autoTicked.has(r.key);
+            const remove = (!open || this.unnamed.has(m.notePath)) && this.autoTicked.has(r.key);
             if (!add && !remove) continue;
             if (add) { this.ticked.add(r.key); this.autoTicked.add(r.key); } else { this.ticked.delete(r.key); this.autoTicked.delete(r.key); }
             const box = this.boxes.get(r.key);
