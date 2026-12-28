@@ -87,6 +87,12 @@ describe('officeparser guard', () => {
 });
 
 describe('PDF text', () => {
+    it('fails an external PDF that pdf.js cannot read, without byte-scraping it', async () => {
+        getDocument.mockImplementation(() => ({ promise: Promise.reject(new Error('encrypted')) }));
+        const result = await new DocumentExtractionService(new App()).extractPdfBytes(bytes(`${PDF} (stream noise)`));
+        expect(result.success).toBe(false);
+    });
+
     it('reads a vault PDF with pdf.js, not officeparser', async () => {
         pdfSays('purple herons');
         const app = new App();

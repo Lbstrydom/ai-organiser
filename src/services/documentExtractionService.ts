@@ -166,16 +166,16 @@ export class DocumentExtractionService {
         }
     }
 
-    /** A PDF's text from bytes the caller holds (a file outside the vault). */
+    /** A PDF's text from bytes the caller holds (a file outside the vault). No byte fallback: unparsed bytes are never the content. */
     async extractPdfBytes(arrayBuffer: ArrayBuffer, maxChars?: number): Promise<DocumentExtractionResult> {
-        return this.pdfTextFrom(arrayBuffer, maxChars);
+        return this.pdfTextFrom(arrayBuffer, maxChars, false);
     }
 
     /**
      * A PDF's text through Obsidian's own pdf.js (never officeparser, see officeParsing.ts),
      * falling back to basic byte extraction.
      */
-    private async pdfTextFrom(arrayBuffer: ArrayBuffer, maxChars?: number): Promise<DocumentExtractionResult> {
+    private async pdfTextFrom(arrayBuffer: ArrayBuffer, maxChars?: number, byteFallback = true): Promise<DocumentExtractionResult> {
         // A copy: pdf.js takes the buffer over, and the fallback still needs the bytes.
         const read = await extractAllPdfText(new Uint8Array(arrayBuffer.slice(0)), loadPdfJs, maxChars);
         if (read.ok && read.value) {
@@ -184,7 +184,7 @@ export class DocumentExtractionService {
         }
         logger.warn('Core', `pdf.js gave no text: ${read.ok ? 'empty' : read.error}`);
 
-        const text = this.extractTextFromPdfBytes(arrayBuffer);
+        const text = byteFallback ? this.extractTextFromPdfBytes(arrayBuffer) : '';
         if (text && text.trim().length > 0) {
             logger.debug('Core', `PDF extracted via byte fallback: ${text.length} chars`);
             return { success: true, text };
