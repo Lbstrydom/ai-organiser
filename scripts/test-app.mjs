@@ -3,7 +3,7 @@
  * See .claude/skills/run-test-app/SKILL.md.
  *
  *   node scripts/test-app.mjs start            test vault + own user-data folder, plugin loaded
- *   node scripts/test-app.mjs shot [command]   screenshots at computer and phone width
+ *   node scripts/test-app.mjs shot [command] [note]   pictures at computer and phone width
  *   node scripts/test-app.mjs stop             closes only the instance `start` opened
  *
  * Everything lives in one folder under the OS temp folder, one per checkout. Nothing is read
@@ -80,6 +80,10 @@ function newestMtime(dir) {
     return newest;
 }
 
+export function builtSha(root) {
+    return BUILT.map((file) => sha(join(root, file))).join(':');
+}
+
 /** Why the build in `root` must not be tested, or null. */
 export function buildProblem(root, loadedSha = null) {
     const main = join(root, 'main.js');
@@ -87,8 +91,8 @@ export function buildProblem(root, loadedSha = null) {
     if (newestMtime(join(root, 'src')) > statSync(main).mtimeMs) {
         return 'src/ is newer than main.js. Run: npm run build:quick';
     }
-    if (loadedSha && sha(main) !== loadedSha) {
-        return 'main.js changed after the test app started, so it still runs the old code. Run: stop, then start.';
+    if (loadedSha && builtSha(root) !== loadedSha) {
+        return 'main.js, styles.css or manifest.json changed after the test app started, so it still runs the old copy. Run: stop, then start.';
     }
     return null;
 }
@@ -161,7 +165,7 @@ async function start() {
     if (ownProcessIds(processes(), profile).length > 0) {
         throw new Error('The test app of this checkout is already running. Run: stop, then start.');
     }
-    rmSync(dir, { recursive: true, force: true });
+    for (const old of [profile, vault]) rmSync(old, { recursive: true, force: true }); // screenshots are kept
 
     const plugin = join(vault, '.obsidian', 'plugins', PLUGIN_ID);
     mkdirSync(plugin, { recursive: true });
@@ -180,7 +184,7 @@ async function start() {
 
     spawn(obsidianExe(), [`--user-data-dir=${profile}`, '--remote-debugging-port=0', ...LAUNCH_FLAGS],
         { detached: true, stdio: 'ignore' }).unref();
-    writeFileSync(join(dir, 'state.json'), JSON.stringify({ mainSha: sha(join(ROOT, 'main.js')) }));
+    writeFileSync(join(dir, 'state.json'), JSON.stringify({ builtSha: builtSha(ROOT) }));
 
     const { browser, page } = await connect(dir);
     try {
@@ -206,9 +210,9 @@ async function start() {
     }
 }
 
-async function shot(command = DEFAULT_COMMAND) {
+async function shot(command = DEFAULT_COMMAND, note = null) {
     const dir = runDir();
-    const problem = buildProblem(ROOT, readState(dir).mainSha);
+    const problem = buildProblem(ROOT, readState(dir).builtSha);
     if (problem) throw new Error(problem);
     const shots = join(dir, 'shots');
     mkdirSync(shots, { recursive: true });
@@ -216,13 +220,21 @@ async function shot(command = DEFAULT_COMMAND) {
     const { browser, page } = await connect(dir);
     try {
         const cdp = await page.context().newCDPSession(page);
+        if (note) {
+            const opened = await page.evaluate(async (path) => {
+                const file = globalThis.app.vault.getAbstractFileByPath(path);
+                if (file) await globalThis.app.workspace.getLeaf(false).openFile(file);
+                return Boolean(file);
+            }, note);
+            if (!opened) throw new Error(`No such note in the test vault: ${note}`);
+        }
         for (const [label, width, height] of SIZES) {
             await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
             for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
             const ran = await page.evaluate((id) => Boolean(globalThis.app.commands.executeCommandById(id)), command);
             if (!ran) throw new Error(`Command did not run: ${command}`);
             await sleep(1500);
-            const file = join(shots, `${label}.png`);
+            const file = join(shots, `${command.split(':').pop()}-${label}.png`);
             await page.screenshot({ path: file });
             console.log(file);
         }
@@ -247,10 +259,10 @@ async function stop() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-    const [verb, arg] = process.argv.slice(2);
-    const run = { start, shot: () => shot(arg), stop }[verb];
+    const [verb, ...args] = process.argv.slice(2);
+    const run = { start, shot: () => shot(...args), stop }[verb];
     if (!run) {
-        console.error('Usage: node scripts/test-app.mjs start | shot [command-id] | stop');
+        console.error('Usage: node scripts/test-app.mjs start | shot [command-id] [note] | stop');
         process.exit(2);
     }
     run().then(() => process.exit(0), (err) => {

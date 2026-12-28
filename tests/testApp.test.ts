@@ -1,9 +1,8 @@
-import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildProblem, newestAsar, ownProcessIds, runDir } from '../scripts/test-app.mjs';
+import { buildProblem, builtSha, newestAsar, ownProcessIds, runDir } from '../scripts/test-app.mjs';
 
 describe('test app helper', () => {
     it('ends only processes that name its own user-data folder', () => {
@@ -46,8 +45,12 @@ describe('test app helper', () => {
             expect(buildProblem(root)).toContain('newer than main.js');
             at('main.js', 2000);
             expect(buildProblem(root)).toBeNull();
-            expect(buildProblem(root, createHash('sha256').update('built').digest('hex'))).toBeNull();
-            expect(buildProblem(root, 'another build')).toContain('old code');
+            writeFileSync(join(root, 'styles.css'), 'a {}');
+            writeFileSync(join(root, 'manifest.json'), '{}');
+            const loaded = builtSha(root);
+            expect(buildProblem(root, loaded)).toBeNull();
+            writeFileSync(join(root, 'styles.css'), 'b {}');
+            expect(buildProblem(root, loaded)).toContain('old copy');
         });
     });
 });

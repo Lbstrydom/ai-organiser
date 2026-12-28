@@ -7,4 +7,5 @@ export function vaultRegistry(vaultPath: string, now?: number): {
     updateDisabled: boolean;
 };
 export function ownProcessIds(processes: { processId: number; commandLine?: string | null }[], profile: string): number[];
+export function builtSha(root: string): string;
 export function buildProblem(root: string, loadedSha?: string | null): string | null;
