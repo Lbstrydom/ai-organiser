@@ -563,3 +563,8 @@ export class Scope {
     register(_modifiers: unknown, key: string, func: (e: KeyboardEvent) => unknown): void { this.keys.set(key, func); }
     press(e: KeyboardEvent): unknown { const f = this.keys.get(e.key); return f ? f(e) : this.parent?.press(e); }
 }
+
+/** No pdf.js under test unless a test supplies one. */
+export function loadPdfJs(): Promise<unknown> {
+    return Promise.resolve(null);
+}

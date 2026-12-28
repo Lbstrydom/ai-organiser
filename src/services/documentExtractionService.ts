@@ -3,9 +3,11 @@
  * Extracts text from Office documents (DOCX, XLSX, PPTX) for meeting context
  */
 
-import { App, TFile, requestUrl } from 'obsidian';
+import { App, TFile, loadPdfJs, requestUrl } from 'obsidian';
 import { EXTRACTABLE_DOCUMENT_EXTENSIONS, SPREADSHEET_EXTENSIONS } from '../core/constants';
 import { logger } from '../utils/logger';
+import { loadOfficeParser, type OfficeParser } from './officeParsing';
+import { extractAllPdfText } from './pdf/pdfPageRenderer';
 // `./spreadsheetService` pulls in xlsx (~200KB gzipped). Dynamically imported
 // at the spreadsheet-file call site so the whole bundle isn't paid for by
 // every user (Gemini gate G1, 2026-04-21).
@@ -21,6 +23,10 @@ export interface DocumentExtractionResult {
 }
 
 export const EXTRACTABLE_EXTENSIONS: string[] = [...EXTRACTABLE_DOCUMENT_EXTENSIONS];
+
+function startsAsPdf(buffer: ArrayBuffer): boolean {
+    return new TextDecoder('latin1').decode(buffer.slice(0, 5)) === '%PDF-';
+}
 
 export class DocumentExtractionService {
     private app: App;
@@ -142,78 +148,51 @@ export class DocumentExtractionService {
         return { success: true, text: result.markdown };
     }
 
-    /**
-     * Load the officeparser library dynamically
-     */
-    private async loadOfficeParser(): Promise<{ parseOffice: (input: ArrayBuffer | string) => Promise<{ toText: () => string }> } | null> {
-        try {
-            const officeParser = await import('officeparser');
-            // Defensive: if the dynamic-import returned a half-initialised
-            // module (esbuild __commonJS caches exports after a thrown
-            // factory), `parseOffice` will be undefined and the next caller
-            // would crash with "n.parseOffice is not a function". Surface
-            // that as a clean null instead.
-            const candidate = officeParser as { parseOffice?: unknown };
-            if (typeof candidate.parseOffice !== 'function') {
-                logger.warn('Core', 'officeparser loaded but parseOffice is not a function', {
-                    exportKeys: Object.keys(officeParser ?? {}),
-                });
-                return null;
-            }
-            return officeParser;
-        } catch (err) {
-            // Library not installed or not available — log the underlying
-            // reason so we can tell whether it's a missing dep, a bundling
-            // failure, or a runtime throw inside the lib's top-level code.
-            const errorMessage = err instanceof Error ? err.message : String(err);
-            const stack = err instanceof Error ? err.stack : undefined;
-            logger.warn('Core', `officeparser not available: ${errorMessage}`, { stack });
-            return null;
-        }
+    private loadOfficeParser(): Promise<OfficeParser | null> {
+        return loadOfficeParser();
     }
 
     /**
      * Extract text from PDF
-     * Tries officeparser first (proper PDF parsing), falls back to basic byte extraction
      */
     private async extractPdfText(file: TFile): Promise<DocumentExtractionResult> {
         try {
-            const arrayBuffer = await this.app.vault.readBinary(file);
-
-            // Try officeparser first — proper PDF text extraction
-            const officeParser = await this.loadOfficeParser();
-            if (officeParser) {
-                try {
-                    const result = await officeParser.parseOffice(arrayBuffer);
-                    const text = result.toText();
-                    if (text && text.trim().length > 0) {
-                        logger.debug('Core', `PDF extracted via officeparser: ${text.length} chars`);
-                        return { success: true, text };
-                    }
-                    logger.debug('Core', 'officeparser returned empty text for PDF');
-                } catch (e) {
-                    logger.warn('Core', 'officeparser PDF extraction failed:', e instanceof Error ? e.message : e);
-                }
-            }
-
-            // Fallback: basic byte-level extraction (filters PDF structural terms)
-            const text = this.extractTextFromPdfBytes(arrayBuffer);
-
-            if (text && text.trim().length > 0) {
-                logger.debug('Core', `PDF extracted via byte fallback: ${text.length} chars`);
-                return { success: true, text };
-            } else {
-                return {
-                    success: false,
-                    error: 'PDF appears to be image-based or encrypted. Use multimodal summarization instead.'
-                };
-            }
+            return await this.pdfTextFrom(await this.app.vault.readBinary(file));
         } catch (error) {
             return {
                 success: false,
                 error: error instanceof Error ? error.message : 'Failed to extract PDF text'
             };
         }
+    }
+
+    /** A PDF's text from bytes the caller holds (a file outside the vault). No byte fallback: unparsed bytes are never the content. */
+    async extractPdfBytes(arrayBuffer: ArrayBuffer, maxChars?: number): Promise<DocumentExtractionResult> {
+        return this.pdfTextFrom(arrayBuffer, maxChars, false);
+    }
+
+    /**
+     * A PDF's text through Obsidian's own pdf.js (never officeparser, see officeParsing.ts),
+     * falling back to basic byte extraction.
+     */
+    private async pdfTextFrom(arrayBuffer: ArrayBuffer, maxChars?: number, byteFallback = true): Promise<DocumentExtractionResult> {
+        // A copy: pdf.js takes the buffer over, and the fallback still needs the bytes.
+        const read = await extractAllPdfText(new Uint8Array(arrayBuffer.slice(0)), loadPdfJs, maxChars);
+        if (read.ok && read.value) {
+            logger.debug('Core', `PDF extracted via pdf.js: ${read.value.length} chars`);
+            return { success: true, text: read.value };
+        }
+        logger.warn('Core', `pdf.js gave no text: ${read.ok ? 'empty' : read.error}`);
+
+        const text = byteFallback ? this.extractTextFromPdfBytes(arrayBuffer) : '';
+        if (text && text.trim().length > 0) {
+            logger.debug('Core', `PDF extracted via byte fallback: ${text.length} chars`);
+            return { success: true, text };
+        }
+        return {
+            success: false,
+            error: 'PDF appears to be image-based or encrypted. Use multimodal summarization instead.'
+        };
     }
 
     /**
@@ -348,6 +327,11 @@ export class DocumentExtractionService {
 
             const ext = this.getExtensionFromUrl(url);
             onProgress?.('Extracting text...');
+
+            // By name or by content, before anything else: a PDF link may have no extension, or a wrong one.
+            if (ext === 'pdf' || startsAsPdf(response.arrayBuffer)) {
+                return await this.pdfTextFrom(response.arrayBuffer);
+            }
 
             if (ext === 'txt') {
                 const decoder = new TextDecoder('utf-8');
