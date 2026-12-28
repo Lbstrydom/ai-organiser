@@ -4982,8 +4982,6 @@ export interface Translations {
         filedLaterStayed: string;
         waited: string;
         trash: string;
-        trashAsk: string;
-        trashConfirm: string;
         trashUndecided: string;
         cancel: string;
         noFolders: string;
@@ -4991,6 +4989,8 @@ export interface Translations {
         filedIn: string;
         filedLater: string;
         trashed: string;
+        trashedMeeting: string;
+        trashedLinks: string;
         undo: string;
         undone: string;
         next: string;

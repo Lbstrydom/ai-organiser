@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createTFile, createTFolder } from './mocks/obsidian';
-import { fileNote, undoMove, type FilingDeps } from '../src/services/filing/fileNote';
+import { fileNote, undoMove, undoTrash, type FilingDeps } from '../src/services/filing/fileNote';
 import { noteRenamed } from '../src/services/filing/renameLog';
 import { buildSnapshot } from '../src/services/inboxSweep/noteSnapshot';
 
@@ -15,21 +15,29 @@ describe('fileNote: one filing, one result', () => {
     let later: string | null;
     let protectedFolders: string[];
 
+    let dismissed: string[];
+    let links: Record<string, Record<string, number>>;
+    const bytes = (t: string): ArrayBuffer => new TextEncoder().encode(t).buffer as ArrayBuffer;
+
     const plugin = () => ({
-        settings: { protectedFolders, paraRoots: [], sweepInboxFolders: [], outputRoot: 'AI-Organiser' },
+        settings: { protectedFolders, paraRoots: [], sweepInboxFolders: [], outputRoot: 'AI-Organiser', get dismissedNoNoteMeetings() { return dismissed; }, set dismissedNoNoteMeetings(v: string[]) { dismissed = v; } },
+        saveSettings: async () => undefined,
         app: {
             vault: {
                 getAbstractFileByPath: (p: string) => files.get(p) ?? null,
                 read: async (f: { path: string }) => texts.get(f.path) ?? '',
                 createFolder: async (p: string) => { files.set(p, createTFolder(p)); },
+                readBinary: async (f: { path: string }) => bytes(texts.get(f.path) ?? ''),
+                createBinary: async (p: string, data: ArrayBuffer) => { files.set(p, createTFile(p)); texts.set(p, new TextDecoder('utf-8', { ignoreBOM: true }).decode(data)); },
+                adapter: { exists: async (p: string) => files.has(p) },
             },
             fileManager: { renameFile, trashFile },
-            metadataCache: { resolvedLinks: {} },
+            metadataCache: { resolvedLinks: links },
         },
     });
 
     beforeEach(() => {
-        files = new Map(); texts = new Map(); later = null; protectedFolders = [];
+        files = new Map(); texts = new Map(); later = null; protectedFolders = []; dismissed = []; links = {};
         files.set('0 Inbox/a.md', createTFile('0 Inbox/a.md'));
         texts.set('0 Inbox/a.md', 'Call the dentist');
         files.set('2 Areas/Health', createTFolder('2 Areas/Health'));
@@ -109,6 +117,61 @@ describe('fileNote: one filing, one result', () => {
         const r = await fileNote(plugin() as never, { path: '0 Inbox/a.md', to: { type: 'trash', expectedHash: await hashOf('older') } }, deps);
         expect(!r.ok && r.error).toBe('filing-changed');
         expect(trashFile).not.toHaveBeenCalled();
+    });
+
+    const trashIt = async (text: string) => {
+        texts.set('0 Inbox/a.md', text);
+        const r = await fileNote(plugin() as never, { path: '0 Inbox/a.md', to: { type: 'trash', expectedHash: await hashOf(text) } }, deps);
+        if (!r.ok || r.value.kind !== 'trashed') throw new Error('not trashed');
+        return r.value.receipt;
+    };
+    const MEETING = '---\naio-meeting-id: m1\n---\nwords';
+
+    it('Undo writes the same bytes back at the same path', async () => {
+        const text = '\uFEFFone\r\ntwo\n';
+        const receipt = await trashIt(text);
+        expect(files.has('0 Inbox/a.md')).toBe(false);
+        expect((await undoTrash(plugin() as never, receipt)).ok).toBe(true);
+        expect(texts.get('0 Inbox/a.md')).toBe(text);
+    });
+
+    it('Undo writes nothing over a note that took the path', async () => {
+        const receipt = await trashIt('mine');
+        files.set('0 Inbox/a.md', createTFile('0 Inbox/a.md')); texts.set('0 Inbox/a.md', 'newer');
+        expect(await undoTrash(plugin() as never, receipt)).toEqual({ ok: false, error: 'filing-undo-unavailable' });
+        expect(texts.get('0 Inbox/a.md')).toBe('newer');
+    });
+
+    it('Undo does not write into a folder protected since', async () => {
+        const receipt = await trashIt('mine');
+        protectedFolders = ['0 Inbox'];
+        expect(await undoTrash(plugin() as never, receipt)).toEqual({ ok: false, error: 'filing-protected' });
+        expect(files.has('0 Inbox/a.md')).toBe(false);
+    });
+
+    it('a trashed meeting note is marked done with, and Undo takes the mark off', async () => {
+        dismissed = ['other'];
+        const receipt = await trashIt(MEETING);
+        expect([dismissed, receipt.meeting]).toEqual([['other', 'm1'], true]);
+        await undoTrash(plugin() as never, receipt);
+        expect(dismissed).toEqual(['other']);
+    });
+
+    it('Undo leaves a mark that was there before the trash', async () => {
+        dismissed = ['m1'];
+        await undoTrash(plugin() as never, await trashIt(MEETING));
+        expect(dismissed).toEqual(['m1']);
+    });
+
+    it('a refused trash leaves no mark', async () => {
+        texts.set('0 Inbox/a.md', MEETING);
+        const r = await fileNote(plugin() as never, { path: '0 Inbox/a.md', to: { type: 'trash', expectedHash: await hashOf('older') } }, deps);
+        expect([r.ok, dismissed]).toEqual([false, []]);
+    });
+
+    it('counts the other notes that link to it', async () => {
+        Object.assign(links, { 'b.md': { '0 Inbox/a.md': 2 }, 'c.md': { 'x.md': 1 }, '0 Inbox/a.md': { '0 Inbox/a.md': 1 } });
+        expect((await trashIt('mine')).links).toBe(1);
     });
 
     it('two filings of one note at once: only one moves it', async () => {
