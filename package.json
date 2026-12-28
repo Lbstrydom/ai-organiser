@@ -74,7 +74,7 @@
     "@vitest/coverage-v8": "^4.0.18",
     "builtin-modules": "^5.0.0",
     "codeowners-utils": "^1.0.2",
-    "dependency-cruiser": "^17.3.10",
+    "dependency-cruiser": "^18.9.1",
     "esbuild": "^0.28.2",
     "eslint": "^10.2.0",
     "eslint-plugin-obsidianmd": "^0.3.0",
