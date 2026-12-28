@@ -6,7 +6,7 @@
  * URL is the same deployment as the Tasks URL (`inventorySecretFor`), so an inventory that still points at its own script keeps
  * its own secret until the person changes the URL. Registered only while `google-tasks-export` is on.
  */
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { Notice, Platform } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
@@ -110,7 +110,7 @@ export function registerGoogleScriptCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'copy-combined-google-script',
         name: actionName(plugin.t, 'copy-combined-google-script'),
-        icon: 'clipboard-copy',
+        icon: actionIcon('copy-combined-google-script'),
         callback: () => { void copyCombinedScript(plugin); },
     });
 }

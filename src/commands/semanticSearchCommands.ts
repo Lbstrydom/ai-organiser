@@ -4,7 +4,7 @@
  */
 
 import { previewText } from '../utils/previewText';
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { Notice, Modal, App, Platform, ButtonComponent, TFile, Setting } from 'obsidian';
 import AIOrganiserPlugin from '../main';
 import { isFeatureEnabled } from '../services/featureService';
@@ -723,6 +723,7 @@ export function registerSemanticSearchCommands(plugin: AIOrganiserPlugin): void 
     plugin.addCommand({
         id: 'semantic-search',
         name: actionName(plugin.t, 'semantic-search'),
+        icon: actionIcon('semantic-search'),
         callback: () => {
             if (!isFeatureEnabled(plugin.settings, 'semantic-search')) {
                 noticeWithSettingsLink(plugin, plugin.t.messages.semanticSearchDisabled);
@@ -750,6 +751,7 @@ export function registerSemanticSearchCommands(plugin: AIOrganiserPlugin): void 
     plugin.addCommand({
         id: 'manage-index',
         name: actionName(plugin.t, 'manage-index'),
+        icon: actionIcon('manage-index'),
         callback: () => {
             const modal = new ManageIndexModal(plugin.app, plugin);
             modal.open();
@@ -760,6 +762,7 @@ export function registerSemanticSearchCommands(plugin: AIOrganiserPlugin): void 
     plugin.addCommand({
         id: 'find-related',
         name: actionName(plugin.t, 'find-related'),
+        icon: actionIcon('find-related'),
         callback: async () => {
             if (!isFeatureEnabled(plugin.settings, 'semantic-search')) {
                 noticeWithSettingsLink(plugin, plugin.t.messages.semanticSearchDisabled);

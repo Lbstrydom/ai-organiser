@@ -3,7 +3,7 @@
  * the command explains where it runs.
  */
 import type AIOrganiserPlugin from '../main';
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { openSettingsSection } from '../utils/noticeUtils';
 import { ClaudeImportResultModal } from '../ui/modals/ClaudeImportResultModal';
 import { logger } from '../utils/logger';
@@ -27,13 +27,13 @@ export function registerClaudeImportCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'import-from-claude',
         name: actionName(plugin.t, 'import-from-claude'),
-        icon: 'download',
+        icon: actionIcon('import-from-claude'),
         callback: () => { void importFromClaudeNow(plugin); },
     });
     plugin.addCommand({
         id: 'open-claude-import-settings',
         name: actionName(plugin.t, 'open-claude-import-settings'),
-        icon: 'settings',
+        icon: actionIcon('open-claude-import-settings'),
         callback: () => openSettingsSection(plugin, 'sub-claude-import'),
     });
 }

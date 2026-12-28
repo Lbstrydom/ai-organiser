@@ -4,8 +4,7 @@
  * configures it.
  */
 import { plural } from '../utils/plural';
-import { JOB_ICONS } from '../core/jobIcons';
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { Notice, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { Result, ok } from '../core/result';
@@ -124,7 +123,7 @@ export function openUpkeepSetup(plugin: AIOrganiserPlugin, onDone?: () => void):
 
 export function registerUpkeepCommands(plugin: AIOrganiserPlugin): void {
     const t = plugin.t;
-    plugin.addCommand({ id: 'run-vault-upkeep', name: actionName(t, 'run-vault-upkeep'), icon: 'brush', callback: () => { void runUpkeepNow(plugin); } });
-    plugin.addCommand({ id: 'setup-vault-upkeep', name: actionName(t, 'setup-vault-upkeep'), icon: JOB_ICONS.setup, callback: () => openUpkeepSetup(plugin) });
-    plugin.addCommand({ id: 'open-upkeep-review', name: actionName(t, 'open-upkeep-review'), icon: 'notepad-text', callback: () => openUpkeepReview(plugin) });
+    plugin.addCommand({ id: 'run-vault-upkeep', name: actionName(t, 'run-vault-upkeep'), icon: actionIcon('run-vault-upkeep'), callback: () => { void runUpkeepNow(plugin); } });
+    plugin.addCommand({ id: 'setup-vault-upkeep', name: actionName(t, 'setup-vault-upkeep'), icon: actionIcon('setup-vault-upkeep'), callback: () => openUpkeepSetup(plugin) });
+    plugin.addCommand({ id: 'open-upkeep-review', name: actionName(t, 'open-upkeep-review'), icon: actionIcon('open-upkeep-review'), callback: () => openUpkeepReview(plugin) });
 }

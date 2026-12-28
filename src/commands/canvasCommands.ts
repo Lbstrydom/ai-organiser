@@ -1,5 +1,5 @@
 import { toModelText } from '../utils/excalidrawContent';
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { Notice, Platform } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { RAGService } from '../services/ragService';
@@ -33,7 +33,7 @@ export function registerCanvasCommands(plugin: AIOrganiserPlugin) {
     plugin.addCommand({
         id: 'build-investigation-canvas',
         name: actionName(plugin.t, 'build-investigation-canvas'),
-        icon: 'network',
+        icon: actionIcon('build-investigation-canvas'),
         callback: async () => {
             if (Platform.isMobile) {
                 new Notice(plugin.t.canvas.desktopOnly);
@@ -130,7 +130,7 @@ export function registerCanvasCommands(plugin: AIOrganiserPlugin) {
     plugin.addCommand({
         id: 'build-context-canvas',
         name: actionName(plugin.t, 'build-context-canvas'),
-        icon: 'git-branch',
+        icon: actionIcon('build-context-canvas'),
         callback: async () => {
             if (Platform.isMobile) {
                 new Notice(plugin.t.canvas.desktopOnly);
@@ -193,7 +193,7 @@ export function registerCanvasCommands(plugin: AIOrganiserPlugin) {
     plugin.addCommand({
         id: 'build-cluster-canvas',
         name: actionName(plugin.t, 'build-cluster-canvas'),
-        icon: 'boxes',
+        icon: actionIcon('build-cluster-canvas'),
         callback: () => {
             if (Platform.isMobile) {
                 new Notice(plugin.t.canvas.desktopOnly);

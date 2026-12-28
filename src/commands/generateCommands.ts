@@ -1,4 +1,4 @@
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { MarkdownView, Notice, TFile } from 'obsidian';
 import { addMenuProvider } from '../ui/pluginMenu';
 import type AIOrganiserPlugin from '../main';
@@ -30,7 +30,7 @@ export function registerGenerateCommands(plugin: AIOrganiserPlugin) {
     plugin.addCommand({
         id: 'smart-tag',
         name: actionName(plugin.t, 'smart-tag'),
-        icon: 'tag',
+        icon: actionIcon('smart-tag'),
         callback: () => {
             new TagScopeModal(plugin.app, plugin, (scope: TagScope) => { (async () => {
                 switch (scope) {
@@ -57,7 +57,7 @@ export function registerGenerateCommands(plugin: AIOrganiserPlugin) {
     addMenuProvider(plugin, (target) => {
         if (target.kind === 'file' && target.file.extension === 'md') {
             const file = target.file;
-            return [{ id: 'smart-tag', title: plugin.t.commands.aiTagThisNote, icon: 'tag', run: () => plugin.analyzeAndTagFiles([file]) }];
+            return [{ id: 'smart-tag', title: plugin.t.commands.aiTagThisNote, icon: actionIcon('smart-tag'), run: () => plugin.analyzeAndTagFiles([file]) }];
         }
         if (target.kind !== 'files') return [];
         const markdownFiles = selectedMarkdownFiles(target.files);
@@ -65,7 +65,7 @@ export function registerGenerateCommands(plugin: AIOrganiserPlugin) {
         return [{
             id: 'smart-tag',
             title: plugin.t.commands.aiTagSelectedNotes.replace('{count}', String(markdownFiles.length)),
-            icon: 'tag',
+            icon: actionIcon('smart-tag'),
             run: () => tagSelected(plugin, markdownFiles),
         }];
     });

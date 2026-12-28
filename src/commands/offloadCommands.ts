@@ -5,7 +5,7 @@
  * Desktop only: the commands are not registered on mobile, and the offload needs the local
  * Google Drive for desktop folder.
  */
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { Notice, Platform, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { isFeatureEnabled } from '../services/featureService';
@@ -61,7 +61,7 @@ export function registerOffloadCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'resume-offload',
         name: actionName(plugin.t, 'resume-offload'),
-        icon: 'cloud-upload',
+        icon: actionIcon('resume-offload'),
         callback: () => { void resumeOffload(plugin); },
     });
 }

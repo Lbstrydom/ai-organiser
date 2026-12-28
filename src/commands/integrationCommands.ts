@@ -2,7 +2,7 @@
  * "Keep for later" and "Work in what I kept": the commands, and the run from the kept things to the note.
  */
 
-import { REPLACED_IDS, actionName } from '../core/actionRegistry';
+import { actionIcon, REPLACED_IDS, actionName } from '../core/actionRegistry';
 import { notPeopleFile } from '../core/peopleFiles';
 import { assertWritable } from '../core/protectedPaths';
 import { err, ok, type Result } from '../core/result';
@@ -50,7 +50,7 @@ export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'add-to-pending-integration',
         name: actionName(plugin.t, 'add-to-pending-integration'),
-        icon: 'bookmark-plus',
+        icon: actionIcon('add-to-pending-integration'),
         callback: () => keepForLater(plugin)
     });
     // The former ids stay registered, so a hotkey on one still works; they are not offered beside the one that took their place
@@ -62,7 +62,7 @@ export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'integrate-pending-content',
         name: actionName(plugin.t, 'integrate-pending-content'),
-        icon: 'git-merge',
+        icon: actionIcon('integrate-pending-content'),
         callback: () => { workInWhatIKept(plugin).catch(failed(plugin)); }
     });
 }

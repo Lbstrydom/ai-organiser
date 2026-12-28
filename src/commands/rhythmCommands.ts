@@ -1,6 +1,6 @@
 import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { isPeopleFile } from '../core/peopleFiles';
 import { addMenuProvider } from '../ui/pluginMenu';
 import { weeklyRhythmOn } from '../services/rhythm/rhythmGate';
@@ -25,7 +25,7 @@ export function registerRhythmCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'bring-back-on',
         name: actionName(plugin.t, 'bring-back-on'),
-        icon: 'clock',
+        icon: actionIcon('bring-back-on'),
         checkCallback: (checking) => {
             const file = plugin.app.workspace.getActiveFile();
             if (!(file instanceof TFile) || file.extension !== 'md' || !weeklyRhythmOn(plugin.settings)) return false;
@@ -37,13 +37,13 @@ export function registerRhythmCommands(plugin: AIOrganiserPlugin): void {
     addMenuProvider(plugin, (target) => {
         const file = target.kind === 'file' || target.kind === 'editor' ? target.file : null;
         if (file?.extension !== 'md' || isPeopleFile(file.path) || !weeklyRhythmOn(plugin.settings)) return [];
-        return [{ id: 'bring-back-on', title: actionName(plugin.t, 'bring-back-on'), icon: 'clock', run: () => openBringBackOn(plugin, file.path) }];
+        return [{ id: 'bring-back-on', title: actionName(plugin.t, 'bring-back-on'), icon: actionIcon('bring-back-on'), run: () => openBringBackOn(plugin, file.path) }];
     });
     // Search-only (the tasks menu group is full). The review is a mode of the waiting page: the command opens the page and starts it.
     plugin.addCommand({
         id: 'weekly-review',
         name: actionName(plugin.t, 'weekly-review'),
-        icon: 'calendar-check',
+        icon: actionIcon('weekly-review'),
         checkCallback: (checking) => {
             if (!weeklyRhythmOn(plugin.settings)) return false;
             if (!checking) openWaitingPage(plugin, 'review');
@@ -54,7 +54,7 @@ export function registerRhythmCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'same-meeting-as',
         name: actionName(plugin.t, 'same-meeting-as'),
-        icon: 'repeat',
+        icon: actionIcon('same-meeting-as'),
         checkCallback: (checking) => {
             const file = plugin.app.workspace.getActiveFile();
             if (!(file instanceof TFile) || !weeklyRhythmOn(plugin.settings) || seriesNoteAt(plugin, file.path) === null) return false;
@@ -66,7 +66,7 @@ export function registerRhythmCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'link-earlier-meetings',
         name: actionName(plugin.t, 'link-earlier-meetings'),
-        icon: 'link-2',
+        icon: actionIcon('link-earlier-meetings'),
         checkCallback: (checking) => {
             if (!raiseAvailable(plugin.settings)) return false;
             if (!checking) new LinkEarlierMeetingsModal(plugin.app, plugin).open();

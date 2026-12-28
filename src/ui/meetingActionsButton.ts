@@ -8,6 +8,8 @@ import { Decoration, ViewPlugin, WidgetType, type DecorationSet, type EditorView
 import { editorInfoField, editorLivePreviewField, MarkdownView, type App, type MarkdownPostProcessorContext } from 'obsidian';
 import { actionsHeadingFor, actionsHeadingLine } from '../services/meetingPipeline/meetingActions';
 import { isMeetingNote } from '../services/meetingPipeline/meetingClaim';
+import type { Job } from '../core/jobIcons';
+import { markJob } from './components/jobNotice';
 
 /** The heading texts that may hold a note's actions, one per layout. */
 const CANDIDATES: ReadonlySet<string> = new Set([...(['classic', 'brief', 'info'] as const).map((l) => actionsHeadingFor(l)), MINE_HEADING, NOBODY_HEADING, OTHERS_HEADING].map((h) => h.replace(/^#+\s*/, '')));
@@ -44,11 +46,12 @@ export function refreshActionButtons(app: App): void {
     }
 }
 
-function makeButton(doc: Document, action: { label: () => string; open: (notePath: string) => void }, path: () => string | undefined, extraClass = ''): HTMLButtonElement {
+function makeButton(doc: Document, action: { label: () => string; open: (notePath: string) => void }, path: () => string | undefined, job: Job, extraClass = ''): HTMLButtonElement {
     const b = doc.createElement('button');
     b.type = 'button';
     b.className = extraClass ? `${BUTTON_CLASS} ${extraClass}` : BUTTON_CLASS;
     b.textContent = action.label();
+    markJob(b, job);
     // Neither the heading's fold toggle nor the editor's cursor takes the click.
     b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
     b.addEventListener('click', (e) => {
@@ -79,8 +82,8 @@ export function meetingActionsButtonPostProcessor(deps: ActionsButtonDeps) {
         const title = line === null ? '' : (info.text.split(/\r?\n/)[line - 1] ?? '').replace(/^#+\s*/, '').trim();
         const heading = h2s.find((h) => h.textContent?.trim() === title);
         if (!heading || line === null || line - 1 < info.lineStart || line - 1 > info.lineEnd) return;
-        heading.appendChild(makeButton(el.ownerDocument, deps, () => ctx.sourcePath));
-        if (deps.file?.active(ctx.sourcePath)) heading.appendChild(makeButton(el.ownerDocument, deps.file, () => ctx.sourcePath, 'ai-organiser-meeting-file-button'));
+        heading.appendChild(makeButton(el.ownerDocument, deps, () => ctx.sourcePath, 'reviewActions'));
+        if (deps.file?.active(ctx.sourcePath)) heading.appendChild(makeButton(el.ownerDocument, deps.file, () => ctx.sourcePath, 'fileNote', 'ai-organiser-meeting-file-button'));
     };
 }
 
@@ -90,7 +93,7 @@ class ReviewButtonWidget extends WidgetType {
     // The path is read at the click, so a renamed note still opens at its own meeting.
     toDOM(view: EditorView): HTMLElement {
         const path = (): string | undefined => view.state.field(editorInfoField, false)?.file?.path;
-        return this.filing && this.deps.file ? makeButton(view.dom.ownerDocument, this.deps.file, path, 'ai-organiser-meeting-file-button') : makeButton(view.dom.ownerDocument, this.deps, path);
+        return this.filing && this.deps.file ? makeButton(view.dom.ownerDocument, this.deps.file, path, 'fileNote', 'ai-organiser-meeting-file-button') : makeButton(view.dom.ownerDocument, this.deps, path, 'reviewActions');
     }
     ignoreEvent(): boolean { return true; }
 }

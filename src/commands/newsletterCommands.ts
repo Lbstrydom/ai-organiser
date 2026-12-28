@@ -4,7 +4,7 @@
  * Registers the newsletter-fetch command for fetching and triaging newsletters.
  */
 
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import type { CaughtUpOutcome } from '../services/newsletter/newsletterMemoryTypes';
@@ -330,7 +330,7 @@ export function registerNewsletterCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'newsletter-fetch',
         name: actionName(t, 'newsletter-fetch'),
-        icon: 'mail',
+        icon: actionIcon('newsletter-fetch'),
         callback: async () => {
             if (!isFeatureEnabled(plugin.settings, 'newsletter')) {
                 noticeWithSettingsLink(plugin, t.settings.newsletter?.notEnabled || 'Newsletter digest is not enabled. Enable it in settings → integrations.');
@@ -389,35 +389,35 @@ export function registerNewsletterCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'newsletter-mark-caught-up',
         name: actionName(t, 'newsletter-mark-caught-up'),
-        icon: 'check-check',
+        icon: actionIcon('newsletter-mark-caught-up'),
         callback: () => { void runMarkCaughtUp(plugin); },
     });
 
     plugin.addCommand({
         id: 'newsletter-mark-brief-read',
         name: actionName(t, 'newsletter-mark-brief-read'),
-        icon: 'book-open-check',
+        icon: actionIcon('newsletter-mark-brief-read'),
         callback: () => { void runMarkBriefRead(plugin).catch((e) => logger.warn('Newsletter', 'Mark brief read failed', e)); },
     });
 
     plugin.addCommand({
         id: 'newsletter-audio',
         name: actionName(t, 'newsletter-audio'),
-        icon: 'headphones',
+        icon: actionIcon('newsletter-audio'),
         callback: () => { void guarded(plugin, 'open the window', () => openCatchUpWindow(plugin)); },
     });
 
     plugin.addCommand({
         id: 'newsletter-mark-catchup-listened',
         name: actionName(t, 'newsletter-mark-catchup-listened'),
-        icon: 'check-circle-2',
+        icon: actionIcon('newsletter-mark-catchup-listened'),
         callback: () => { void guarded(plugin, 'mark listened', () => runMarkCatchUpListened(plugin)); },
     });
 
     plugin.addCommand({
         id: 'newsletter-regenerate-audio',
         name: actionName(t, 'newsletter-regenerate-audio'),
-        icon: 'audio-lines',
+        icon: actionIcon('newsletter-regenerate-audio'),
         callback: () => { void runRegenerateAudio(plugin); },
     });
 }

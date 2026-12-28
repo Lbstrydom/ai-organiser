@@ -4,7 +4,7 @@
  */
 
 import { toModelText } from '../utils/excalidrawContent';
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { Editor, Notice, TFile } from 'obsidian';
 import AIOrganiserPlugin from '../main';
 import { RAGService } from '../services/ragService';
@@ -86,7 +86,7 @@ export function registerChatCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'chat-with-ai',
         name: actionName(plugin.t, 'chat-with-ai'),
-        icon: 'message-circle',
+        icon: actionIcon('chat-with-ai'),
         callback: () => openAIChat(plugin),
     });
 }
@@ -104,7 +104,7 @@ export function registerPresentationCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'presentation-chat',
         name: actionName(plugin.t, 'presentation-chat'),
-        icon: 'presentation',
+        icon: actionIcon('presentation-chat'),
         callback: () => {
             const activeEditor = plugin.app.workspace.activeEditor?.editor;
             const activeFile = plugin.app.workspace.getActiveFile();
@@ -151,7 +151,7 @@ export function registerPresentationCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'build-presentation-from-storyline',
         name: actionName(plugin.t, 'build-presentation-from-storyline'),
-        icon: 'wand-2',
+        icon: actionIcon('build-presentation-from-storyline'),
         callback: () => { void handleBuildFromStoryline(plugin); },
     });
 }
@@ -187,12 +187,13 @@ async function handleBuildFromStoryline(plugin: AIOrganiserPlugin): Promise<void
  * semantic search is off (it requires the vector store regardless).
  */
 export function registerInsertRelatedNotesCommand(plugin: AIOrganiserPlugin): void {
-    plugin.addCommand({ id: 'ask-all-notes', name: actionName(plugin.t, 'ask-all-notes'), icon: 'messages-square', callback: () => askAllNotes(plugin) });
+    plugin.addCommand({ id: 'ask-all-notes', name: actionName(plugin.t, 'ask-all-notes'), icon: actionIcon('ask-all-notes'), callback: () => askAllNotes(plugin) });
 
     // Find and insert related notes
     plugin.addCommand({
         id: 'insert-related-notes',
         name: actionName(plugin.t, 'insert-related-notes'),
+        icon: actionIcon('insert-related-notes'),
         editorCallback: async (editor, view) => {
             // FT-11 sweep: gate on the feature predicate (absorbs enableSemanticSearch).
             if (!plugin.vectorStore || !isFeatureEnabled(plugin.settings, 'semantic-search')) {

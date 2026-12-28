@@ -11,7 +11,7 @@ import { buildTeamCopy } from '../services/meetingPipeline/teamCopy';
 import { isMeetingNote, meetingIdentityOf } from '../services/meetingPipeline/meetingClaim';
 import { writeRichClipboard } from '../ui/utils/richClipboard';
 import type AIOrganiserPlugin from '../main';
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { describeError, formatGuidance, isGuidanceCode } from '../core/friendlyErrors';
 import { openSettingsSection } from '../utils/noticeUtils';
 import { openMeetingNames } from '../ui/modals/MeetingNamesModal';
@@ -297,7 +297,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'copy-meeting-actions',
         name: actionName(plugin.t, 'copy-meeting-actions'),
-        icon: 'clipboard-copy',
+        icon: actionIcon('copy-meeting-actions'),
         checkCallback: (checking) => {
             if (!plugin.app.workspace.getActiveFile()) return false;
             if (!checking) void copyMeetingActions(plugin);
@@ -307,7 +307,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'export-meeting-docx',
         name: actionName(plugin.t, 'export-meeting-docx'),
-        icon: 'file-output',
+        icon: actionIcon('export-meeting-docx'),
         checkCallback: (checking) => {
             if (!plugin.app.workspace.getActiveFile()) return false;
             if (!checking) void openShareMeeting(plugin, 'word');
@@ -322,17 +322,17 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         // The same identity test as the note's own button and the review window.
         if (!fm || meetingIdentityOf(fm) === null) return [];
         return [
-            ...(plugin.meetingActions ? [{ id: 'review-meeting-actions', title: actionName(plugin.t, 'review-meeting-actions'), icon: 'list-checks', run: () => reviewMeetingActions(plugin, file.path) }] : []),
-            { id: 'share-meeting', title: actionName(plugin.t, 'share-meeting'), icon: 'share-2', run: () => { void openShareMeeting(plugin, 'copy', file); } },
+            ...(plugin.meetingActions ? [{ id: 'review-meeting-actions', title: actionName(plugin.t, 'review-meeting-actions'), icon: actionIcon('review-meeting-actions'), run: () => reviewMeetingActions(plugin, file.path) }] : []),
+            { id: 'share-meeting', title: actionName(plugin.t, 'share-meeting'), icon: actionIcon('share-meeting'), run: () => { void openShareMeeting(plugin, 'copy', file); } },
             // Where "Update this meeting note" is offered for this file, the remake is in it; elsewhere it stays as it was.
-            ...(plugin.plaudImport && changesNote(plugin, file) === null ? [{ id: 'regenerate-meeting-summary', title: actionName(plugin.t, 'regenerate-meeting-summary'), icon: 'refresh-ccw', run: () => regenerateMeetingSummary(plugin, file) }] : []),
+            ...(plugin.plaudImport && changesNote(plugin, file) === null ? [{ id: 'regenerate-meeting-summary', title: actionName(plugin.t, 'regenerate-meeting-summary'), icon: actionIcon('regenerate-meeting-summary'), run: () => regenerateMeetingSummary(plugin, file) }] : []),
         ];
     });
     // Only while its setting is on: off, there is no command and no menu item.
     plugin.addCommand({
         id: 'add-meeting-documents',
         name: actionName(plugin.t, 'add-meeting-documents'),
-        icon: 'paperclip',
+        icon: actionIcon('add-meeting-documents'),
         checkCallback: (checking) => {
             const file = plugin.app.workspace.getActiveFile();
             if (!meetingDocumentsOn(plugin.settings) || !file) return false;
@@ -344,12 +344,12 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
     });
     addMenuProvider(plugin, (target) => {
         const file = target.kind === 'file' || target.kind === 'editor' ? target.file : null;
-        return addOptions(plugin, file).length === 0 || !file ? [] : [{ id: 'add-to-meeting', title: actionName(plugin.t, 'add-to-meeting'), icon: 'file-plus', run: () => addToMeeting(plugin, file) }];
+        return addOptions(plugin, file).length === 0 || !file ? [] : [{ id: 'add-to-meeting', title: actionName(plugin.t, 'add-to-meeting'), icon: actionIcon('add-to-meeting'), run: () => addToMeeting(plugin, file) }];
     });
     plugin.addCommand({
         id: 'add-to-meeting',
         name: actionName(plugin.t, 'add-to-meeting'),
-        icon: 'file-plus',
+        icon: actionIcon('add-to-meeting'),
         checkCallback: (checking) => {
             const file = plugin.app.workspace.getActiveFile();
             if (!file || addOptions(plugin, file).length === 0) return false;
@@ -360,7 +360,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'share-meeting',
         name: actionName(plugin.t, 'share-meeting'),
-        icon: 'share-2',
+        icon: actionIcon('share-meeting'),
         checkCallback: (checking) => {
             const file = plugin.app.workspace.getActiveFile();
             if (!file || !isMeetingFile(plugin, file)) return false;
@@ -371,7 +371,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'add-call-transcript',
         name: actionName(plugin.t, 'add-call-transcript'),
-        icon: 'captions',
+        icon: actionIcon('add-call-transcript'),
         checkCallback: (checking) => {
             const meeting = recordedMeeting(plugin, plugin.app.workspace.getActiveFile());
             if (meeting === null) return false;
@@ -383,7 +383,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'update-meeting-note',
         name: actionName(plugin.t, 'update-meeting-note'),
-        icon: 'message-square-text',
+        icon: actionIcon('update-meeting-note'),
         checkCallback: (checking) => {
             const path = changesNote(plugin, plugin.app.workspace.getActiveFile());
             if (path === null) return false;
@@ -401,12 +401,12 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
     });
     addMenuProvider(plugin, (target) => {
         const path = changesNote(plugin, target.kind === 'file' || target.kind === 'editor' ? target.file : null);
-        return path === null ? [] : [{ id: 'update-meeting-note', title: actionName(plugin.t, 'update-meeting-note'), icon: 'message-square-text', run: () => updateMeetingNote(plugin, path) }];
+        return path === null ? [] : [{ id: 'update-meeting-note', title: actionName(plugin.t, 'update-meeting-note'), icon: actionIcon('update-meeting-note'), run: () => updateMeetingNote(plugin, path) }];
     });
     plugin.addCommand({
         id: 'name-meeting-speakers',
         name: actionName(plugin.t, 'name-meeting-speakers'),
-        icon: 'users',
+        icon: actionIcon('name-meeting-speakers'),
         checkCallback: (checking) => {
             if (!namesOn(plugin)) return false;
             if (!checking) nameMeetingSpeakers(plugin);
@@ -418,18 +418,18 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         if (file?.extension !== 'md' || !namesOn(plugin)) return [];
         const fm = plugin.app.metadataCache?.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
         if (fm?.['aio-note-type'] !== 'meeting' || plugin.plaudImport?.names.meetingOf(file.path) == null) return [];
-        return [{ id: 'name-meeting-speakers', title: actionName(plugin.t, 'name-meeting-speakers'), icon: 'users', run: () => nameMeetingSpeakers(plugin, file) }];
+        return [{ id: 'name-meeting-speakers', title: actionName(plugin.t, 'name-meeting-speakers'), icon: actionIcon('name-meeting-speakers'), run: () => nameMeetingSpeakers(plugin, file) }];
     });
     plugin.addCommand({
         id: 'review-meeting-actions',
         name: actionName(plugin.t, 'review-meeting-actions'),
-        icon: 'list-checks',
+        icon: actionIcon('review-meeting-actions'),
         callback: () => reviewMeetingActions(plugin),
     });
     plugin.addCommand({
         id: 'regenerate-meeting-summary',
         name: actionName(plugin.t, 'regenerate-meeting-summary'),
-        icon: 'refresh-ccw',
+        icon: actionIcon('regenerate-meeting-summary'),
         checkCallback: (checking) => {
             const active = plugin.app.workspace.getActiveFile();
             // Where "Update this meeting note" is offered for the open note, the remake is in it: one thing to click.
@@ -441,20 +441,20 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'check-plaud-recordings',
         name: actionName(plugin.t, 'check-plaud-recordings'),
-        icon: 'refresh-cw',
+        icon: actionIcon('check-plaud-recordings'),
         callback: () => { void checkPlaudRecordings(plugin); },
     });
     plugin.addCommand({
         id: 'import-plaud-meetings',
         name: actionName(plugin.t, 'import-plaud-meetings'),
-        icon: 'mic',
+        icon: actionIcon('import-plaud-meetings'),
         callback: () => { void importPlaudMeetings(plugin); },
     });
     // Only while its setting is on: off, there is no command and no menu item.
     plugin.addCommand({
         id: 'import-meeting-transcript',
         name: actionName(plugin.t, 'import-meeting-transcript'),
-        icon: 'file-input',
+        icon: actionIcon('import-meeting-transcript'),
         checkCallback: (checking) => {
             if (!transcriptImportOn(plugin)) return false;
             if (!checking) chooseForNewNote(plugin);
@@ -465,12 +465,12 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         if (target.kind !== 'file' || !TRANSCRIPT_EXTENSIONS.includes(target.file.extension.toLowerCase()) || !transcriptImportOn(plugin)) return [];
         if (plugin.plaudImport?.processing.transcriptSourceAllowed(target.file.path) !== true) return [];
         const file = target.file;
-        return [{ id: 'import-meeting-transcript', title: actionName(plugin.t, 'import-meeting-transcript'), icon: 'file-input', run: () => importMeetingTranscriptFile(plugin, file) }];
+        return [{ id: 'import-meeting-transcript', title: actionName(plugin.t, 'import-meeting-transcript'), icon: actionIcon('import-meeting-transcript'), run: () => importMeetingTranscriptFile(plugin, file) }];
     });
     plugin.addCommand({
         id: 'open-plaud-import-settings',
         name: actionName(plugin.t, 'open-plaud-import-settings'),
-        icon: 'settings',
+        icon: actionIcon('open-plaud-import-settings'),
         callback: () => openSettingsSection(plugin, 'sub-plaud-import'),
     });
 }

@@ -8,7 +8,7 @@
  */
 import { doneNotice } from '../ui/components/doneNotice';
 import { openTasksSetup } from './inboxSweepCommands';
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { Notice, TFile } from 'obsidian';
 import { addMenuProvider } from '../ui/pluginMenu';
 import type AIOrganiserPlugin from '../main';
@@ -85,7 +85,7 @@ export function registerQuickTask(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'make-google-task',
         name: actionName(t, 'make-google-task'),
-        icon: 'list-plus',
+        icon: actionIcon('make-google-task'),
         checkCallback: (checking) => {
             const file = plugin.app.workspace.getActiveFile();
             if (!offered(plugin, file)) return false;
@@ -101,6 +101,6 @@ export function registerQuickTask(plugin: AIOrganiserPlugin): void {
         const file = target.kind === 'file' ? target.file : target.kind === 'editor' ? target.file : null;
         if (!file || !offered(plugin, file)) return [];
         const selection = target.kind === 'editor' ? target.selection : undefined;
-        return [{ id: 'make-google-task', title: actionName(t, 'make-google-task'), icon: 'list-plus', run: () => { void runQuickTask(plugin, file, selection); } }];
+        return [{ id: 'make-google-task', title: actionName(t, 'make-google-task'), icon: actionIcon('make-google-task'), run: () => { void runQuickTask(plugin, file, selection); } }];
     });
 }

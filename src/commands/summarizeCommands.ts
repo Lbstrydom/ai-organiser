@@ -4,7 +4,7 @@
  */
 
 import { toModelText } from '../utils/excalidrawContent';
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { MarkdownView, Notice, Platform, TFile, normalizePath } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { isFeatureEnabled } from '../services/featureService';
@@ -300,7 +300,7 @@ export function registerSummarizeCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'smart-summarize',
         name: actionName(plugin.t, 'smart-summarize'),
-        icon: 'file-text',
+        icon: actionIcon('smart-summarize'),
         callback: () => {
             void executeSmartSummarize(plugin, pdfService);
         }
@@ -310,7 +310,7 @@ export function registerSummarizeCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'record-audio',
         name: actionName(plugin.t, 'record-audio'),
-        icon: 'mic',
+        icon: actionIcon('record-audio'),
         callback: () => {
             if (!isRecordingSupported()) {
                 new Notice(plugin.t.recording?.notSupported || 'Audio recording not supported');

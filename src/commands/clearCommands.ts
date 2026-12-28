@@ -1,4 +1,4 @@
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { MarkdownView, Notice } from 'obsidian';
 import AIOrganiserPlugin from '../main';
 import { ClearTagsScopeModal, ClearTagsScope } from '../ui/modals/ClearTagsScopeModal';
@@ -10,7 +10,7 @@ export function registerClearCommands(plugin: AIOrganiserPlugin) {
     plugin.addCommand({
         id: 'clear-tags',
         name: actionName(plugin.t, 'clear-tags'),
-        icon: 'eraser',
+        icon: actionIcon('clear-tags'),
         callback: () => {
             new ClearTagsScopeModal(plugin.app, plugin, (scope: ClearTagsScope) => { void (async () => {
                 switch (scope) {

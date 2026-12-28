@@ -1,4 +1,4 @@
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { Platform, MarkdownView, Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import {
@@ -267,7 +267,7 @@ export function registerOneDriveLinkCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'insert-onedrive-link',
         name: actionName(plugin.t, 'insert-onedrive-link'),
-        icon: 'link',
+        icon: actionIcon('insert-onedrive-link'),
         callback: () => {
             if (Platform.isMobile) {
                 new Notice(plugin.t.oneDriveLink.desktopOnlyNotice);
@@ -293,7 +293,7 @@ export function registerOneDriveLinkCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'refresh-onedrive-embed',
         name: actionName(plugin.t, 'refresh-onedrive-embed'),
-        icon: 'refresh-cw',
+        icon: actionIcon('refresh-onedrive-embed'),
         callback: () => {
             if (Platform.isMobile) {
                 new Notice(plugin.t.oneDriveLink.desktopOnlyNotice);
