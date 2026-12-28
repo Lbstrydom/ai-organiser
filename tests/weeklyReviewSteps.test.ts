@@ -358,15 +358,15 @@ describe('cluster G review fixes', () => {
         const { el } = await open();
         await press(el, 'Start the weekly review');
         await press(el, 'Next');
-        await press(el, 'Open note');
+        await press(el, 'Open');
         expect(calls.open).toEqual([]);
         expect(calls.created).toEqual([]);
         existing.add('2 Areas/Later.md');
-        await press(el, 'Open note');
+        await press(el, 'Open');
         expect(calls.open.at(-1)).toEqual(['2 Areas/Later.md', undefined]);
         for (let i = 0; i < 2; i++) await press(el, 'Next');
         existing.add('Note 1.md');
-        await press(el, 'Open note');
+        await press(el, 'Open');
         expect(calls.open.at(-1)).toEqual(['Note 1.md', undefined]);
         expect(calls.created).toEqual([]);
     });
