@@ -83,10 +83,18 @@ describe('binRecording', () => {
         expect(w.notes.get(back)).toContain('Added since.');
     });
 
+    it('bins the recording of a voice note in which two people speak', async () => {
+        w.entry.kind = 'voice';
+        w.notes.set('t.md', transcript().replace('[00:05] **Speaker 1:**', '[00:05] **Speaker 2:**'));
+        const r = await binRecording(w.ports, NOTE);
+        expect(r.ok && r.value.kind).toBe('binned');
+    });
+
     const keeps: Array<[string, KeepReason, (x: World) => void]> = [
         ['the note is not a meeting', 'not-a-meeting', (x) => x.notes.set(NOTE, '# plain\n')],
         ['a transcript import', 'no-recording', (x) => { (x.entry as { source: unknown }).source = {}; }],
-        ['a voice note', 'no-recording', (x) => { x.entry.kind = 'voice'; }],
+        ['a voice note with one speaker', 'no-recording', (x) => { x.entry.kind = 'voice'; }],
+        ['an unfiled voice note with one speaker, without a word about filing', 'no-recording', (x) => { x.entry.kind = 'voice'; x.set.notYetFiled = true; }],
         ['the recording is gone', 'no-recording', (x) => x.files.delete(AUDIO)],
         ['the person chose to keep it', 'marked', (x) => x.notes.set(NOTE, note('aio-keep-recording: "true"\n'))],
         ['the meeting is not finished', 'not-finished', (x) => { x.entry.stage = 'generated'; }],

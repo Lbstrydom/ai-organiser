@@ -141,7 +141,7 @@ export interface Rewritten { newActions: number; left?: string; stayed?: number;
 
 interface Receipt { v: 1; meetingId: MeetingId; writeId: string; answers: string[]; actionIds: string[]; speakersOf: Record<string, string[]>; filed?: FiledNames }
 interface NoteInfo { path: string; folder: string; title: string; recorded: string; finished: boolean }
-interface VaultIndex { notes: Map<MeetingId, NoteInfo>; transcripts: Map<MeetingId, string>; voices: Set<MeetingId> }
+interface VaultIndex { notes: Map<MeetingId, NoteInfo>; transcripts: Map<MeetingId, string>; voices: Map<MeetingId, NoteInfo> }
 
 /** A meeting with speakers still to be named. `notePath` null: its note no longer exists. */
 export interface MissingRow { meetingId: MeetingId; title: string; recorded: string; notePath: string | null; count: number }
@@ -174,6 +174,8 @@ export class MeetingNamesService {
     private index: VaultIndex | null = null;
     private rowCache: NamesRow[] | null = null;
     private missingRows: MissingRow[] = [];
+    /** Voice notes whose transcript has two speakers or more, found by the last look */
+    private readonly severalSpeak = new Set<MeetingId>();
     private readonly transcriptLines = new Map<string, { sig: string; lines: TranscriptLine[] }>();
     private looking: Promise<void> | null = null;
     private lookAgain = false;
@@ -234,7 +236,7 @@ export class MeetingNamesService {
         const look = (f: TAbstractFile): void => {
             if (!(f instanceof TFile)) return;
             const fm = metadataCache.getFileCache(f)?.frontmatter;
-            const known = this.index !== null && ([...this.index.notes.values()].some((n) => n.path === f.path) || [...this.index.transcripts.values()].includes(f.path));
+            const known = this.index !== null && ([...this.index.notes.values(), ...this.index.voices.values()].some((n) => n.path === f.path) || [...this.index.transcripts.values()].includes(f.path));
             if (known || fm?.['aio-meeting-id'] !== undefined || fm?.['aio-transcript-of'] !== undefined) this.changed();
         };
         // A renamed or deleted file is no longer found under its path, so the index is simply made again.
@@ -553,16 +555,16 @@ export class MeetingNamesService {
         const { vault, metadataCache } = this.plugin.app;
         const notes = new Map<MeetingId, NoteInfo>();
         const transcripts = new Map<MeetingId, string>();
-        const voices = new Set<MeetingId>();
+        const voices = new Map<MeetingId, NoteInfo>();
         for (const f of vault.getMarkdownFiles()) {
             const fm = metadataCache.getFileCache(f)?.frontmatter as Record<string, unknown> | undefined;
             const id = fm?.['aio-meeting-id'];
             const of = fm?.['aio-transcript-of'];
-            if (typeof id === 'string' && fm?.['aio-note-type'] !== 'voice' && !notes.has(id)) {
+            const into = fm?.['aio-note-type'] === 'voice' ? voices : notes;
+            if (typeof id === 'string' && !into.has(id)) {
                 const recorded = typeof fm?.recorded === 'string' && /^\d{4}-\d{2}-\d{2}/.test(fm.recorded) ? fm.recorded.slice(0, 10) : /^\d{4}-\d{2}-\d{2}/.exec(f.basename)?.[0] ?? '';
-                notes.set(id, { path: f.path, folder: folderOf(f.path), title: f.basename, recorded, finished: fm?.['aio-actions'] !== undefined });
+                into.set(id, { path: f.path, folder: folderOf(f.path), title: f.basename, recorded, finished: fm?.['aio-actions'] !== undefined });
             }
-            else if (typeof id === 'string' && fm?.['aio-note-type'] === 'voice') voices.add(id);
             if (typeof of === 'string' && !transcripts.has(of)) transcripts.set(of, f.path);
         }
         this.index = { notes, transcripts, voices };
@@ -577,7 +579,12 @@ export class MeetingNamesService {
     private notePath(meetingId: MeetingId, entry: JournalEntry | null | undefined = this.entryOf(meetingId)): string | null {
         const own = entry?.notePath;
         if (own !== undefined && this.plugin.app.vault.getAbstractFileByPath(own) instanceof TFile) return own;
-        return this.vaultIndex().notes.get(meetingId)?.path ?? null;
+        return this.noteOf(meetingId)?.path ?? null;
+    }
+    /** The meeting's note, or a voice note in which more than one person speaks: that one is named like a meeting */
+    private noteOf(meetingId: MeetingId): NoteInfo | undefined {
+        const index = this.vaultIndex();
+        return index.notes.get(meetingId) ?? (this.severalSpeak.has(meetingId) ? index.voices.get(meetingId) : undefined);
     }
     private transcriptPath(meetingId: MeetingId, entry: JournalEntry | null | undefined = this.entryOf(meetingId)): string | null {
         const own = entry?.transcriptPath;
@@ -599,6 +606,14 @@ export class MeetingNamesService {
 
     meetingOf(notePath: string): MeetingId | null {
         for (const [id, n] of this.vaultIndex().notes) if (n.path === notePath) return this.transcriptPath(id) === null ? null : id;
+        return null;
+    }
+
+    /** The meeting, or voice note with several speakers, whose speakers can be named from this note */
+    speakersOf(notePath: string): MeetingId | null {
+        const meeting = this.meetingOf(notePath);
+        if (meeting !== null) return meeting;
+        for (const [id, n] of this.vaultIndex().voices) if (n.path === notePath && this.severalSpeak.has(id)) return this.transcriptPath(id) === null ? null : id;
         return null;
     }
 
@@ -635,15 +650,21 @@ export class MeetingNamesService {
         const index = this.vaultIndex();
         const rows: MissingRow[] = [];
         for (const id of new Set([...index.notes.keys(), ...index.transcripts.keys()])) {
-            if (index.voices.has(id)) continue;
             const transcriptPath = this.transcriptPath(id);
+            const voice = index.notes.has(id) ? undefined : index.voices.get(id);
+            if (voice) {
+                // One person speaking to themself has nobody to name
+                const said = transcriptPath !== null && this.d.allowed(transcriptPath) ? await this.cachedLines(id, transcriptPath) : null;
+                if (said !== null && distinctSpeakers(said).length > 1) this.severalSpeak.add(id); else this.severalSpeak.delete(id);
+                if (!this.severalSpeak.has(id)) continue;
+            }
             const notePath = this.notePath(id);
             if (transcriptPath === null || !this.d.allowed(transcriptPath) || (notePath !== null && !this.d.allowed(notePath))) continue;
             const lines = await this.cachedLines(id, transcriptPath);
             if (lines === null || !this.d.allowed(notePath ?? transcriptPath, lines.map((l) => l.text).join('\n'))) continue;
             const count = speakersStillMissing(c, id, lines, await sha(speakersKey(lines))).length;
             if (count === 0) continue;
-            const note = index.notes.get(id);
+            const note = this.noteOf(id);
             const name = (notePath ?? transcriptPath).slice((notePath ?? transcriptPath).lastIndexOf('/') + 1).replace(/\.md$/i, '');
             rows.push({ meetingId: id, title: note?.title ?? name, recorded: note?.recorded ?? /^\d{4}-\d{2}-\d{2}/.exec(name)?.[0] ?? '', notePath, count });
         }
@@ -683,7 +704,7 @@ export class MeetingNamesService {
             const state = this.stateOf(c, id, entry);
             if (state === null) continue;
             const w = c.waiting.get(id);
-            const note = this.vaultIndex().notes.get(id);
+            const note = this.noteOf(id);
             const live = (c.live.get(id) ?? []).filter((a) => a.kind !== 'planned');
             rows.push({
                 meetingId: id, state, here: entry !== undefined, notePath: this.notePath(id, entry ?? null),
@@ -700,7 +721,7 @@ export class MeetingNamesService {
         const heldHere = entry !== undefined && isWaitingForNames(entry);
         if (entry?.stage === 'released') return null;
         const w = c.waiting.get(id);
-        const note = this.vaultIndex().notes.get(id);
+        const note = this.noteOf(id);
         const finished = !heldHere && (note?.finished === true || entry?.stage === 'written');
         if (!heldHere && !finished && !isOpen(w)) return null;
         if (note === undefined && this.notePath(id, entry ?? null) === null) return heldHere ? 'note-missing' : null;
@@ -871,7 +892,7 @@ export class MeetingNamesService {
         const older = state.state === 'none' ? answerState(c, meetingId) : state;
         const w = c.waiting.get(meetingId);
         const index = this.vaultIndex();
-        const note = index.notes.get(meetingId);
+        const note = this.noteOf(meetingId);
         const entry = this.entryOf(meetingId);
         const importFolder = normalisePath(this.d.importFolder());
         const newest = new Map<string, string>();
@@ -902,7 +923,7 @@ export class MeetingNamesService {
 
     private async actionsOf(meetingId: MeetingId, text: string, lines: readonly TranscriptLine[]): Promise<NamesView['actions']> {
         // Actions are offered to move only from a note that says clearly which heading holds them
-        const read = actionsForWrite(text, this.plugin.settings.meetingMyNames, false);
+        const read = actionsForWrite(text, this.plugin.settings.meetingMyNames, this.vaultIndex().voices.has(meetingId));
         if (!read.ok) return { left: read.error };
         if (read.value.lines.length === 0) return null;
         const parsed = read.value;
@@ -962,7 +983,7 @@ export class MeetingNamesService {
         }
         this.rowCache = null;
         await this.sync();
-        const finished = this.vaultIndex().notes.get(meetingId)?.finished === true || entry?.stage === 'written';
+        const finished = this.noteOf(meetingId)?.finished === true || entry?.stage === 'written';
         // A summary that stopped on the old file goes on with the new one.
         if (changed && (entry?.stage === 'failed' || entry?.stage === 'kept-out') && !isWaitingForNames(entry)) { const r = await this.d.retry(entry.plaudId); if (!r.ok) logger.debug('MeetingPipeline', `A meeting could not be tried again (${r.error})`); }
         // Event 2: the names of a finished note were confirmed or corrected: only the people who changed get or lose a link.
@@ -1007,7 +1028,7 @@ export class MeetingNamesService {
         const lines = await this.readLines(meetingId);
         if (lines === null) return err('meeting-names-no-transcript');
         if ((await sha(speakersKey(lines))) !== basis.speakersSha256) return err('meeting-names-transcript-changed');
-        const note = this.vaultIndex().notes.get(meetingId);
+        const note = this.noteOf(meetingId);
         const entry = this.entryOf(meetingId);
         const labelsThere = new Set(speakersToName(lines));
         let refused: string | null = null;
@@ -1119,7 +1140,7 @@ export class MeetingNamesService {
         this.rowCache = null;
         await this.sync();
         const entry = this.entryOf(meetingId);
-        return ok({ next: this.nextOf(meetingId, this.vaultIndex().notes.get(meetingId)?.finished === true || entry?.stage === 'written', entry) });
+        return ok({ next: this.nextOf(meetingId, this.noteOf(meetingId)?.finished === true || entry?.stage === 'written', entry) });
     }
 
     /** Speaker labels for many meetings, 25 to a write. A stop halfway leaves whole groups skipped and the rest waiting. */
