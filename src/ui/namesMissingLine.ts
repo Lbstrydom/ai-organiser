@@ -8,6 +8,7 @@ import { NAMES_MISSING_EVENT } from '../services/meetingPipeline/people/meetingN
 import { plural } from '../utils/plural';
 import { lineButton, openNotes, titleLineHost } from './editor/titleLine';
 import { openMeetingNames } from './modals/MeetingNamesModal';
+import { markJob } from './components/jobNotice';
 
 export function registerNamesMissingLine(plugin: AIOrganiserPlugin): void {
     const host = titleLineHost((path) => {
@@ -21,6 +22,7 @@ export function registerNamesMissingLine(plugin: AIOrganiserPlugin): void {
                 const say = doc.createElement('span');
                 say.textContent = plural(plugin.t.meetingNames.missingLine, row.count);
                 const name = lineButton(doc, plugin.t.meetingNames.missingName, () => openMeetingNames(plugin, row.meetingId));
+                markJob(name, 'nameSpeakers');
                 // The short word on screen; the whole of it for a screen reader and on hover
                 name.setAttribute('aria-label', plugin.t.meetingNames.missingNameTip);
                 line.append(say, name);

@@ -8,6 +8,7 @@ import { Decoration, ViewPlugin, WidgetType, type DecorationSet, type EditorView
 import { editorInfoField, editorLivePreviewField, MarkdownView, type App, type MarkdownPostProcessorContext } from 'obsidian';
 import { actionsHeadingFor, actionsHeadingLine } from '../services/meetingPipeline/meetingActions';
 import { isMeetingNote } from '../services/meetingPipeline/meetingClaim';
+import { markJob } from './components/jobNotice';
 
 /** The heading texts that may hold a note's actions, one per layout. */
 const CANDIDATES: ReadonlySet<string> = new Set([...(['classic', 'brief', 'info'] as const).map((l) => actionsHeadingFor(l)), MINE_HEADING, NOBODY_HEADING, OTHERS_HEADING].map((h) => h.replace(/^#+\s*/, '')));
@@ -49,6 +50,7 @@ function makeButton(doc: Document, action: { label: () => string; open: (notePat
     b.type = 'button';
     b.className = extraClass ? `${BUTTON_CLASS} ${extraClass}` : BUTTON_CLASS;
     b.textContent = action.label();
+    markJob(b, extraClass ? 'fileNote' : 'reviewActions');
     // Neither the heading's fold toggle nor the editor's cursor takes the click.
     b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
     b.addEventListener('click', (e) => {
