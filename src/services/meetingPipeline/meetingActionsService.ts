@@ -279,14 +279,18 @@ export class MeetingActionsService {
             let text: string;
             // As it is before the text is read: an action moved meanwhile makes this reading an old one.
             const relabels = typeof fm['aio-meeting-id'] === 'string' ? this.relabels.get(fm['aio-meeting-id']) : undefined;
-            // An open note is read as it stands: what was just written there reaches the file only a moment later
-            try { text = (this.plugin.app.workspace ? findEditorForFile(this.plugin.app, file)?.getValue() : undefined) ?? await vault.cachedRead(file); } catch { continue; }
+            try { text = this.openText(file) ?? await vault.cachedRead(file); } catch { continue; }
             const note = this.foundNote(file, fm, text, policy);
             if (note) found.push({ ...note, ...(relabels === undefined ? {} : { relabels }) });
         }
         const count = new Map<string, number>();
         for (const f of found) if (f.id) count.set(f.id, (count.get(f.id) ?? 0) + 1);
         return found.map((f) => this.scannedNote(f, f.id !== null && count.get(f.id) === 1));
+    }
+
+    /** An open note as it stands: what was just written there reaches the file only a moment later. */
+    private openText(file: TFile): string | undefined {
+        return this.plugin.app.workspace ? findEditorForFile(this.plugin.app, file)?.getValue() : undefined;
     }
 
     private foundNote(file: TFile, fm: Record<string, unknown>, text: string, policy: ReturnType<typeof meetingGuardPolicy>): FoundNote | null {
@@ -449,7 +453,7 @@ export class MeetingActionsService {
         if (!(file instanceof TFile)) return err('plaud-process-note-changed');
         const from = to === 'reviewed' ? 'pending' : 'reviewed';
         try {
-            const text = await this.plugin.app.vault.read(file);
+            const text = this.openText(file) ?? await this.plugin.app.vault.read(file);
             const marked = await applyNoteEdit(this.plugin, {
                 kind: 'composite', filePath: m.notePath, baseline: text,
                 recompute: (current) => {
