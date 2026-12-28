@@ -1,6 +1,5 @@
-import { type Job } from '../../core/jobIcons';
+import { JOB_ICONS, type Job } from '../../core/jobIcons';
 import { markJob } from '../components/jobNotice';
-import { JOB_ICONS } from '../../core/jobIcons';
 import { App, ItemView, Notice, TFile, WorkspaceLeaf } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance, isGuidanceCode } from '../../core/friendlyErrors';
@@ -48,10 +47,10 @@ let processViews = 0;
  * shows). The view keeps only what is its own: how many rows of each group are drawn. Opening it reads and draws; it starts no provider
  * call and no Google call, and never claims the reviewing computer.
  */
-/** The job a waiting row leads to; a row about something else carries no icon. */
 /** The main actions that are a job of their own: their button carries the job's icon. */
 const BUTTON_JOB: Partial<Record<ProcessAction, Job>> = { name: 'nameSpeakers', reviewActions: 'reviewActions', file: 'fileNote' };
 
+/** The job a waiting row leads to; a row about something else carries no icon. */
 function rowJob(item: ProcessItem): Job | undefined {
     if (item.actions.includes('name')) return 'nameSpeakers';
     if (item.actions.includes('reviewActions')) return 'reviewActions';
