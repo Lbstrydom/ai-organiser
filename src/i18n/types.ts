@@ -5580,6 +5580,8 @@ export interface Translations {
         reasons: Record<'not-a-meeting' | 'no-recording' | 'no-embed' | 'no-summary' | 'not-finished' | 'not-filed' | 'marked' | 'unnamed-speakers' | 'no-transcript' | 'transcript-mismatch' | 'length-unknown' | 'too-large' | 'protected' | 'other-file' | 'in-use' | 'bin-off' | 'changed' | 'trash-failed', string>;
     };
     meetingNames: {
+        savedTitle: string;
+        reviewNext: string;
         missingLine: string;
         missingName: string;
         missingNameTip: string;
@@ -5739,6 +5741,8 @@ export interface Translations {
         states: Record<'waiting' | 'two-answers' | 'answer-missing' | 'other-computer' | 'processing-off' | 'no-transcript' | 'rewrite' | 'without-names' | 'note-missing', string>;
     };
     meetingPipeline: {
+        namesFirst: string;
+        reviewedFile: string;
         statusNewRecordings: string;
         statusMeetingsToReview: string;
         statusMeetingsOld: string;

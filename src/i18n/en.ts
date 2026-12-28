@@ -6455,6 +6455,8 @@ export const en: Translations = {
     meetingNames: {
         missingLine: '{count} speaker[s] without a name',
         missingName: 'Name',
+        savedTitle: 'Names saved',
+        reviewNext: 'Review {count} action[s]',
         missingNameTip: 'Name the speakers',
         title: "Name the speakers",
         opening: "Opening…",
@@ -6626,6 +6628,8 @@ export const en: Translations = {
         },
     },
     meetingPipeline: {
+        namesFirst: "Owners may be wrong until you name the speakers",
+        reviewedFile: "Actions reviewed.",
         statusNewRecordings: "{count} new Plaud recording[s]",
         statusMeetingsToReview: "{count} meeting[s] with unreviewed actions",
         statusMeetingsOld: "{count} meeting[s] with unreviewed actions, oldest {days} day[s]",

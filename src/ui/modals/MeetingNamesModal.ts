@@ -22,6 +22,7 @@ import { loadInvite, noInvite, saveInvite, type Invite } from '../../services/me
 import { noticeWithAction } from '../../utils/noticeUtils';
 import { playSample, renderSampleButton, sampleUrl } from '../components/playSample';
 import { confirmWithModal } from './ConfirmationModal';
+import { cleanAfterNaming } from '../recordingCleanupFlow';
 import { JoinSection } from '../components/JoinSection';
 import { openMeetingDocuments, type MeetingDocumentsOptions } from './MeetingDocumentsModal';
 import { addCallTranscriptOn, meetingDocumentsOn } from '../../services/plaudImport/plaudGate';
@@ -88,6 +89,8 @@ export class MeetingNamesModal extends Modal {
     private doubles: Array<{ from: { id: string; name: string }; into: { id: string; name: string } }> = [];
     private readonly twoPeople = new Set<string>();
     private saved = '';
+    /** The next step of the meeting whose names were just saved: its actions */
+    private offer: { path: string; title: string; count: number } | null = null;
     private comparing: AbortController | null = null;
     /** What Confirm does to the finished note, as the window says it; null: it says nothing about it */
     private ahead: ConfirmPlan | null = null;
@@ -643,15 +646,21 @@ export class MeetingNamesModal extends Modal {
         clearDraft(this.draftPorts(), v.meetingId);
         saveInvite(this.app, v.meetingId, noInvite());
         const plan = this.planned(v, names, this.choices());
+        let writing = r.next !== 'done';
         if (r.next === 'rewrite-offered') this.rewrite(v.meetingId, plan, false, r.summaryToo === true);
         // The same names, but actions that still stand under another one: only those are moved.
-        else if (r.next === 'done' && plan && (plan.moves.length > 0 || (plan.learned.length > 0 && this.headings.size + this.actionOf.size > 0))) this.rewrite(v.meetingId, plan, true);
+        else if (r.next === 'done' && plan && (plan.moves.length > 0 || (plan.learned.length > 0 && this.headings.size + this.actionOf.size > 0))) { writing = true; this.rewrite(v.meetingId, plan, true); }
+        else void this.cleanRecording(v.meetingId);
         this.saved = r.corrected ? this.sayCorrected(r.corrected) : this.t.saved[r.next];
         if (r.corrected) jobNotice('nameSpeakers', this.saved, 9000);
         this.doubles = (this.added?.evidence.sources.length ?? 0) > 0 ? this.names.doublesOf(v.meetingId).filter((d) => !this.twoPeople.has(`${d.from.id} ${d.into.id}`)) : [];
         this.view = null;
-        if (this.doubles.length === 0) { this.next(this.saved); return; }
-        this.live.setText(this.saved);
+        // Not while the note is being written: that message offers the review when it is done.
+        if (!writing) this.offer = await this.actionsToReview(v.meetingId);
+        if (this.closed) return;
+        if (this.doubles.length === 0 && !this.offer) { this.next(this.saved); return; }
+        // The next step says it itself
+        this.live.setText(this.offer && this.doubles.length === 0 ? '' : this.saved);
         this.render();
     }
 
@@ -662,7 +671,32 @@ export class MeetingNamesModal extends Modal {
             this.doubles.shift();
         });
         if (this.closed) return;
-        if (this.doubles.length > 0) this.render(); else this.next(this.saved);
+        if (this.doubles.length > 0 || this.offer) this.render(); else this.next(this.saved);
+    }
+
+    /** The meeting's actions that wait for a decision; null when there are none, or they cannot be read. */
+    private async actionsToReview(id: MeetingId): Promise<{ path: string; title: string; count: number } | null> {
+        const service = this.plugin.meetingActions;
+        const path = this.names.notePathOf(id);
+        if (!service || path === null) return null;
+        const model = await service.open();
+        // No button then: the counter and the waiting page still list the meeting
+        if (!model.ok) logger.warn('MeetingPipeline', `The actions could not be read for the next step (${model.error})`);
+        const meeting = model.ok ? model.value.meetings.find((m) => m.notePath === path) : undefined;
+        const count = meeting?.rows.filter((row) => row.state === 'open' && row.ownerKind !== 'other').length ?? 0;
+        return meeting && count > 0 ? { path, title: meeting.title, count } : null;
+    }
+
+    private review(path: string): void {
+        void import('../../commands/plaudImportCommands').then((m) => m.reviewMeetingActions(this.plugin, path));
+    }
+
+    private drawOffer(el: HTMLElement, offer: NonNullable<MeetingNamesModal['offer']>): void {
+        el.createEl('h3', { text: this.t.savedTitle });
+        el.createEl('p', { text: offer.title });
+        const row = el.createDiv({ cls: 'modal-button-container' });
+        this.button(row, plural(this.t.reviewNext, offer.count), 'review', () => { this.close(); this.review(offer.path); }, true);
+        this.button(row, this.t.later, 'later', () => { this.offer = null; this.next(this.saved); });
     }
 
     private chosenNames(): SpeakerNames { return [...this.slots].map(([label, c]) => ({ label, name: c.name })); }
@@ -674,6 +708,11 @@ export class MeetingNamesModal extends Modal {
     private goes(m: ActionMove): boolean { return m.doubt ? this.taken.has(m.id) : !this.staying.has(m.id); }
     private choices(): { headings: Map<string, string>; actions: Map<string, string> } { return { headings: this.headings, actions: this.actionOf }; }
 
+    /** A note filed before its speakers were named has waited with its recording for this answer. */
+    private cleanRecording(id: MeetingId): Promise<void> {
+        return cleanAfterNaming(this.plugin, () => this.names.notePathOf(id));
+    }
+
     /** The summary of a finished note made again in the background, with the actions that were shown as moving. */
     private rewrite(id: MeetingId, plan: ActionPlan | null, onlyActions = false, summaryToo = false): void {
         const { plugin, names, t } = this;
@@ -684,12 +723,15 @@ export class MeetingNamesModal extends Modal {
         // The Review changes window waits for an answer: the message that the note is being written goes when it opens.
         const stopListening = whenReviewOpens(() => notice?.hide());
         void names.rewrite(id, request, summaryToo).finally(() => { stopListening(); if (stays) notice?.hide(); }).then((r) => {
+            // After the note was written, or left as it was: the names are saved either way
+            void this.cleanRecording(id);
             if (!r.ok) {
                 const text = formatGuidance(describeError(plugin.t, r.error));
                 if (r.error === ACTIONS_CHANGED) noticeWithAction(text, plugin.t.meetingPipeline.namesOpen, () => openMeetingNames(plugin, id)); else new Notice(text, 9000);
                 return;
             }
-            new Notice(r.value.leftOut ? plural(this.plugin.t.noteChanges.leftOutNotice, r.value.leftOut) : onlyActions ? t.actionsMoved : r.value.unchanged ? upToDateText(t, r.value.unchanged) : r.value.named ? `${t.rewritten} ${t.namesInKeptActions}` : t.rewritten, 9000);
+            const said = r.value.leftOut ? plural(this.plugin.t.noteChanges.leftOutNotice, r.value.leftOut) : onlyActions ? t.actionsMoved : r.value.unchanged ? upToDateText(t, r.value.unchanged) : r.value.named ? `${t.rewritten} ${t.namesInKeptActions}` : t.rewritten;
+            void this.actionsToReview(id).then((next) => { if (next) noticeWithAction(said, plural(t.reviewNext, next.count), () => this.review(next.path)); else new Notice(said, 9000); });
             const mp = plugin.t.meetingPipeline;
             if (r.value.bottomKept) new Notice(r.value.bottomKept === 'edited' ? mp.bottomLineEdited : mp.bottomLineUnchecked, 9000);
             if (r.value.left !== undefined && request && request.moves.length > 0) new Notice(`${t.actionsLeft} ${formatGuidance(describeError(plugin.t, r.value.left))}`, 9000);
@@ -707,6 +749,8 @@ export class MeetingNamesModal extends Modal {
             const r = await this.names.skipAll(rows.map(({ meetingId, basis }) => ({ meetingId, basis })));
             if (!r.ok) { this.problem = r.error; return; }
             for (const { meetingId } of rows) { this.settled.add(meetingId); clearDraft(this.draftPorts(), meetingId); saveInvite(this.app, meetingId, noInvite()); }
+            // One after the other: each may ask
+            void rows.reduce((done, { meetingId }) => done.then(() => this.cleanRecording(meetingId)), Promise.resolve());
             new Notice(r.value.changed === 0 ? plural(this.t.skippedAll, r.value.skipped)
                 : this.t.skippedSome.replace('{done}', String(r.value.skipped)).replace('{all}', String(rows.length)).replace('{left}', String(r.value.changed)) + (r.value.stopped === undefined ? '' : ` ${this.say(r.value.stopped)}`), 8000);
             this.close();
@@ -789,6 +833,7 @@ export class MeetingNamesModal extends Modal {
         if (left > 1 && this.at < left) el.createEl('h3', { text: this.t.progress.replace('{at}', String(this.at + 1)).replace('{count}', String(left)) });
         this.drawHealth(el);
         if (this.doubles.length > 0) this.drawDouble(el, this.doubles[0]);
+        else if (this.offer) this.drawOffer(el, this.offer);
         else if (this.at >= left) this.drawEmpty(el);
         else if (this.error !== null || !this.view) this.drawError(el, this.error ?? 'unknown');
         else { this.drawMeeting(el, this.view); void this.lookAhead(); }

@@ -873,3 +873,7 @@ recording. The setting `recordingCleanup` is `unset` (ask the first time it woul
 - Filing by the inbox sweep or by hand bins nothing. A folder of test recordings is kept by making it a protected folder.
 
 **Voice notes** in which two or more people speak are named like meetings (note line, menu, waiting page) and their recording follows the same clean-up rule. A voice note with one speaker is left alone. `speakersOf(path)` finds the one to name; `meetingOf` stays meetings only.
+
+**Names, actions, file:** while a speaker who says something has no name, "Review the actions" says so with a Name button and ticks nothing beforehand. Saving names offers "Review N actions" (after a summary rewrite, the finished message does). A meeting with nothing left to decide, still in the inbox, is offered "File".
+
+**Naming after filing:** saving names (Confirm, Skip, Skip all) for a note that is already filed runs the recording clean-up, with the same question, message and Undo (`cleanAfterNaming`). A note still waiting to be filed is left to filing, without a message.
