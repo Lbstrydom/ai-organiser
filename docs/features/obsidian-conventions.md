@@ -138,7 +138,7 @@ consent and what cannot be undone. A failure message keeps what happened and wha
 - Same order everywhere: Name, Review, File.
 - One or two words, starting with the action, where that stays clear.
 - Phone and tablet have no hover: an icon alone is only for the last row. Any other icon-only button gets a word; if there is no room, raise it with the owner.
-- `setIcon()` before `setButtonText()` loses one of the two: check that both show.
+- On a `ButtonComponent`, `setIcon()` and `setButtonText()` replace each other's content: whichever runs last wins. For icon and word, add the icon and the text as two elements, and check that both show.
 
 ## CSS Conventions
 
