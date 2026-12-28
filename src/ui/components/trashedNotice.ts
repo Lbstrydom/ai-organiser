@@ -16,5 +16,5 @@ export function trashedNotice(plugin: AIOrganiserPlugin, receipt: TrashReceipt, 
         const r = await undoTrash(plugin, receipt);
         new Notice(r.ok ? t.undone : formatGuidance(describeError(plugin.t, r.error)), r.ok ? 4000 : 10000);
         refreshProcessViews(plugin.app);
-    }, t.undo, next, t.next, 'fileNote');
+    }, t.undo, next, t.next, 'trash');
 }
