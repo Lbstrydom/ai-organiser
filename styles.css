@@ -11266,6 +11266,7 @@ button.ai-organiser-scribe-found {
 
 .ai-organiser-meeting-cleared .ai-organiser-meeting-count {
     margin-inline-start: auto;
+}
 
 /* A window that centres its text keeps setting names and descriptions on the left */
 .ai-organiser-modal-content .setting-item-info {
