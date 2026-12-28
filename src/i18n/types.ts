@@ -4595,6 +4595,7 @@ export interface Translations {
         notesSameDay: string;
         notesMayBelong: string;
         matchAll: string;
+        removed: string;
         title: string;
         refresh: string;
         nothingEnabled: string;
