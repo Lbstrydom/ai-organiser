@@ -14,7 +14,7 @@ vi.mock('../src/services/meetingPipeline/meetingEgress', async (orig) => {
 import { err, ok } from '../src/core/result';
 import { parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
 import { namedTalkCopy, nameKeptActions, relabelText } from '../src/services/meetingPipeline/keptActionNames';
-import { renameText } from '../src/services/meetingPipeline/people/renameInNote';
+import { earlierNames, renameText } from '../src/services/meetingPipeline/people/renameInNote';
 import type { AnswerValue, NamesView } from '../src/services/meetingPipeline/people/meetingNamesService';
 import type { PlaudRuntime } from '../src/services/plaudImport/plaudRuntime';
 import { importer, launcher, model, resetModel, rest, review, seedMeeting, stubWindow, type Computer } from './helpers/meetingNamesWorld';
@@ -143,6 +143,41 @@ describe('a saved name replaces Speaker N in the whole note', () => {
         vi.spyOn(r.actions, 'decided').mockResolvedValue(err('meeting-actions-other-device'));
         expect(await r.processing.putNames(pathOf(c))).toEqual(err('meeting-actions-other-device'));
         expect(note(c)).toBe(before);
+    });
+
+    it.each([
+        ['a first name inside a full name', 'Anna', 'Anna Berg'],
+        ['a surname inside a full name', 'Berg', 'Anna Berg'],
+        ['half of a hyphenated name', 'Marie', 'Anne-Marie Berg'],
+        ['a hyphenated name', 'Anne-Marie', 'Anne-Marie Berg'],
+        ["a name after an apostrophe", 'Neil', "Sean O'Neil"],
+    ])('%s: saving names and putting them in a second time change nothing', async (_what, short, full) => {
+        const { c, r } = await unnamed();
+        const body = (): string => note(c).replace(/ write=[\w-]+/g, '');
+        await save(r, short, 'Cleo Dahl');
+        await save(r, full, 'Cleo Dahl');
+        const once = body();
+        expect(once).toContain(`Send ${short} the figures`);
+        expect(once).not.toContain(`${short} ${short}`);
+        expect(await r.processing.labelsLeft(pathOf(c))).toBe(false);
+        await save(r, full, 'Cleo Dahl');
+        expect(body()).toBe(once);
+        for (let i = 0; i < 2; i++) expect((await r.processing.putNames(pathOf(c))).ok).toBe(true);
+        expect(body()).toBe(once);
+    });
+
+    it.each([['Anna', 'Anna Berg'], ['Berg', 'Anna Berg'], ['Marie', 'Anne-Marie Berg'], ['Neil', "Sean O'Neil"]])('%s to %s is no earlier name to replace, and each way of replacing runs twice to the same text', (short, full) => {
+        const earlier = earlierNames([{ label: 'Speaker 1', name: full }], [{ label: 'Speaker 1', names: [short, full] }], []);
+        expect([...earlier]).toEqual([]);
+        const text = `## Actions\n\n### ${short}\n- [ ] Ask ${short} and ${full} ^aio-abc123\n\n## Transcript\n\n${short}: Hello ${full}.\n`;
+        const labels = [{ label: 'Speaker 1', name: full }];
+        expect(nameKeptActions(text, labels, [], new Set(), new Set(), earlier).text).toBe(text);
+        // The remake's own way, over the plugin's blocks and the brief: the longer name once, never again
+        const renames = [{ from: short, to: full }];
+        const once = renameText(text, renames);
+        expect(renameText(once, renames)).toBe(once);
+        const talk = namedTalkCopy(text, new Map(renames.map((x) => [x.from, x.to])));
+        expect(namedTalkCopy(talk, new Map(renames.map((x) => [x.from, x.to])))).toBe(talk);
     });
 
     it('unnamed steps get no owner from their words', async () => {

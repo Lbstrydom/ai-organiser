@@ -113,7 +113,8 @@ export function renamedNote(note: string, renames: readonly Rename[], writeId: s
 }
 
 /**
- * The names speakers of this meeting had before, each with the name its speaker has now. One that could be somebody else's is left out.
+ * The names speakers of this meeting had before, each with the name its speaker has now. One that could be somebody else's is left out,
+ * and one that is part of the present name ("Anna" of "Anna Berg"), so that putting names in can be done again and changes nothing.
  */
 export function earlierNames(after: readonly { label: string; name: string }[], filed: FiledNames, present: readonly string[]): Map<string, string> {
     const out = new Map<string, string>();
@@ -121,7 +122,8 @@ export function earlierNames(after: readonly { label: string; name: string }[], 
         for (const old of filed.find((f) => f.label === label)?.names ?? []) {
             if (isGenericSpeaker(old) || old === name || isGenericSpeaker(name)) continue;
             const before = after.map((a) => (a.label === label ? { label, name: old } : a));
-            for (const r of renamesOf(before, after, present) ?? []) out.set(r.from, r.to);
+            // A name the present one only makes longer is not wrong: it stays as written, and nothing is offered for it
+            for (const r of renamesOf(before, after, present) ?? []) if (!wordIn(r.from, r.to)) out.set(r.from, r.to);
         }
     }
     return out;
