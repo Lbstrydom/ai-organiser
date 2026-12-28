@@ -17,6 +17,7 @@ import { buildSnapshot } from '../../services/inboxSweep/noteSnapshot';
 import { refreshProcessViews } from '../views/processRefresh';
 import { addedNotice, addedText, chooseNote, takeBack } from '../addToNoteFlow';
 import { doneNotice } from '../components/doneNotice';
+import { trashedNotice } from '../components/trashedNotice';
 import { cleanAfterFiling, type CleanedUp } from '../recordingCleanupFlow';
 import { KEEP_PROPERTY } from '../../services/meetingPipeline/recordingCleanup/cleanup';
 import { setKeepRecording } from '../../services/meetingPipeline/recordingCleanup/keepMark';
@@ -232,7 +233,7 @@ export class FileNoteModal extends Modal {
 
         // Set apart: Trash is the one choice that does not keep the note, and must not read as the search box's button
         const danger = el.createDiv({ cls: 'ai-organiser-filing-row ai-organiser-filing-danger' });
-        if (plan.trashOffered) this.button(danger, t.trash, () => { void this.askTrash(file); }, 'mod-warning');
+        if (plan.trashOffered) this.button(danger, t.trash, () => { void this.trash(file); }, 'mod-warning');
         else danger.createDiv({ text: t.trashUndecided, cls: 'setting-item-description' });
     }
 
@@ -869,9 +870,8 @@ export class FileNoteModal extends Modal {
         });
     }
 
-    /** Asks first; the hash is taken when the question is shown and rechecked when the person says yes. */
-    private async askTrash(file: TFile): Promise<void> {
-        const t = this.plugin.t.filing;
+    /** One click: the notice can bring the note back. The hash is taken now and rechecked at the trash. */
+    private async trash(file: TFile): Promise<void> {
         this.lock(true);
         let hash: string;
         try {
@@ -884,25 +884,13 @@ export class FileNoteModal extends Modal {
             return;
         }
         this.lock(false);
-        const el = this.contentEl;
-        el.empty();
-        this.buttons = [];
-        el.createDiv({ text: t.trashAsk, attr: { role: 'alert' } });
-        this.status = el.createDiv({ cls: 'setting-item-description', attr: { role: 'status', 'aria-live': 'polite' } });
-        const row = el.createDiv({ cls: 'ai-organiser-filing-row' });
-        const confirm = this.button(row, t.trashConfirm, () => {
-            void this.run(() => fileNote(this.plugin, { path: file.path, to: { type: 'trash', expectedHash: hash } }), () => {
-                // A link to a note in the trash leads nowhere
-                const { added } = this;
-                this.added = null;
-                if (added && !added.had) void undoAdd(this.plugin, added).then((r) => { if (!r.ok) new Notice(formatGuidance(describeError(this.plugin.t, r.error)), 12000); });
-                this.finish();
-                doneNotice(t.trashed, null, '', this.nextIfAny(), t.next, 'fileNote');
-            });
-        }, 'mod-warning');
-        const cancel = this.button(row, t.cancel, () => this.draw(file));
-        // Cancel takes the focus: a second Enter must not trash the note.
-        void confirm;
-        cancel.focus();
+        await this.run(() => fileNote(this.plugin, { path: file.path, to: { type: 'trash', expectedHash: hash } }), (filed) => {
+            // A link to a note in the trash leads nowhere
+            const { added } = this;
+            this.added = null;
+            if (added && !added.had) void undoAdd(this.plugin, added).then((r) => { if (!r.ok) new Notice(formatGuidance(describeError(this.plugin.t, r.error)), 12000); });
+            this.finish();
+            if (filed.kind === 'trashed') trashedNotice(this.plugin, filed.receipt, this.nextIfAny());
+        });
     }
 }

@@ -1731,6 +1731,7 @@ export interface Translations {
             statusBarLabel: string;       // "Newsletter audio: {summary} pending"
             statusBarTooltip: string;
             statusBarUnheard: string;     // "{n} not listened"
+            statusBarToHear: string;      // on screen: "{n} to hear"
             autoReady: string;            // "Your newsletter audio for {range} is ready."
             notAnEpisode: string;
             ackFailed: string;
@@ -3443,7 +3444,6 @@ export interface Translations {
         // Phase 2 TRA: Style + meeting context
         fieldStyle: string;
         fieldMeetingContext: string;
-        fieldMeetingContextDesc: string;
         contextInternal: string;
         contextBoard: string;
         contextExternal: string;
@@ -3582,7 +3582,6 @@ export interface Translations {
         removeDocument: string;
         documentExtracted: string;
         documentFailed: string;
-        noDocumentsAttached: string;
         noDocumentsFound: string;
         // Dictionary
         dictionarySection: string;
@@ -4988,8 +4987,6 @@ export interface Translations {
         filedLaterStayed: string;
         waited: string;
         trash: string;
-        trashAsk: string;
-        trashConfirm: string;
         trashUndecided: string;
         cancel: string;
         noFolders: string;
@@ -4997,6 +4994,8 @@ export interface Translations {
         filedIn: string;
         filedLater: string;
         trashed: string;
+        trashedMeeting: string;
+        trashedLinks: string;
         undo: string;
         undone: string;
         next: string;

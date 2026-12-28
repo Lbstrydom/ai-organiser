@@ -15,6 +15,10 @@ import { PROCESS_GROUPS, type ProcessAction, type ProcessGroup, type ProcessItem
 import { foldNotes, sliceRows, WAITING_PAGE_SIZE, type WaitingSnapshot } from '../../services/process/waitingModel';
 import { PROCESS_VIEW_TYPE } from './processRefresh';
 import { FileNoteModal } from '../modals/FileNoteModal';
+import { fileNote } from '../../services/filing/fileNote';
+import { readLive } from '../../services/filing/liveText';
+import { buildSnapshot } from '../../services/inboxSweep/noteSnapshot';
+import { trashedNotice } from '../components/trashedNotice';
 import { BringBackModal } from '../modals/BringBackModal';
 import { describeShortDay } from '../../services/rhythm/bringBackOn';
 import { drawSetAside } from './setAsideList';
@@ -388,7 +392,11 @@ export class ProcessView extends ItemView {
             ...(detail || item.agenda ? { detail: [detail, item.agenda?.text, item.agenda?.lastMet ? `${this.plugin.t.rhythm.lastMetLine.replace('{date}', describeShortDay(item.agenda.lastMet.day, Date.now()))} ${titleWithoutDay(item.agenda.lastMet.title, item.agenda.lastMet.day)}` : ''].filter(Boolean).join('\n') } : {}),
             ...((item.agenda && item.agenda.waiting.length > 0) || item.lastTime !== undefined || notes || item.transcript !== undefined ? { extra: (el: HTMLElement) => this.rowFolds(el, item, notes) } : {}),
             ...(item.heldReason ? { held: this.heldText(item.heldReason) } : {}),
-            actions: item.actions.map((a) => ({ label: label[a], ...(BUTTON_JOB[a] ? { job: BUTTON_JOB[a] } : {}), ...(a === 'name' ? { tip: t.actions.nameTip } : a === 'reviewActions' ? { tip: t.actions.reviewActionsTip } : {}), onClick: () => { void this.go(item, a); } })),
+            actions: [
+                ...item.actions.map((a) => ({ label: label[a], ...(BUTTON_JOB[a] ? { job: BUTTON_JOB[a] } : {}), ...(a === 'name' ? { tip: t.actions.nameTip } : a === 'reviewActions' ? { tip: t.actions.reviewActionsTip } : {}), onClick: () => { void this.go(item, a); } })),
+                // A note that only waits to be filed may as well not be wanted at all
+                ...(item.actions.includes('file') && item.path ? [{ label: this.plugin.t.filing.trash, job: 'trash' as const, iconOnly: true, onClick: () => { void this.trash(item.path as string); } }] : []),
+            ],
         });
         // The button says which job it is; the title repeats no icon then.
         if (job && !item.actions.some((a) => BUTTON_JOB[a])) markJob(list.lastElementChild?.querySelector<HTMLElement>('.ai-organiser-action-row-title') ?? undefined, job);
@@ -509,6 +517,23 @@ export class ProcessView extends ItemView {
     private fileNote(path: string, order: readonly string[] = filingOrder(this.snapshot?.groups ?? [])): void {
         const target = (): string | null => nextToFile(order, path, this.snapshot?.groups ?? []);
         new FileNoteModal(this.app, this.plugin, path, { next: () => { const to = target(); if (to) this.fileNote(to, order); }, hasNext: () => target() !== null }).open();
+    }
+
+    /** One click: the note goes to Obsidian's trash, and the notice can bring it back. */
+    private async trash(path: string): Promise<void> {
+        const file = this.app.vault.getAbstractFileByPath(path);
+        if (!(file instanceof TFile)) { new Notice(this.plugin.t.process.noteMissing, 6000); return; }
+        try {
+            const hash = (await buildSnapshot(path, await readLive(this.plugin, file), '')).contentHash;
+            const r = await fileNote(this.plugin, { path, to: { type: 'trash', expectedHash: hash } });
+            if (!r.ok) new Notice(formatGuidance(describeError(this.plugin.t, r.error)), 10000);
+            else if (r.value.kind === 'trashed') trashedNotice(this.plugin, r.value.receipt);
+        } catch (e) {
+            logger.error('Process', 'Could not move the note to the trash', e);
+            new Notice(formatGuidance(describeError(this.plugin.t, 'filing-failed')), 8000);
+        } finally {
+            this.refresh();
+        }
     }
 
     private async openNote(path: string): Promise<void> {

@@ -13,6 +13,8 @@ export interface ActionRowButton {
     tip?: string;
     /** The job this button does: its icon goes before the word */
     job?: Job;
+    /** Only the job's icon, for a sign nearly everyone knows; the label is its tooltip and accessible name */
+    iconOnly?: boolean;
     /** The first action is the primary one */
     onClick: () => void;
 }
@@ -39,9 +41,9 @@ export function renderActionRow(list: HTMLElement, options: ActionRowOptions): (
     const buttons = row.createDiv({ cls: 'ai-organiser-action-row-buttons' });
     const cleanups: Array<() => void> = [];
     options.actions.forEach((a, i) => {
-        const b = buttons.createEl('button', { text: a.label, cls: i === 0 ? 'mod-cta' : '' });
+        const b = buttons.createEl('button', { text: a.iconOnly ? '' : a.label, cls: a.iconOnly ? 'clickable-icon ai-organiser-row-trash' : i === 0 ? 'mod-cta' : '' });
         if (a.job) markJob(b, a.job);
-        if (a.tip) b.setAttribute('aria-label', a.tip);
+        if (a.tip || a.iconOnly) b.setAttribute('aria-label', a.tip ?? a.label);
         cleanups.push(listen(b, 'click', a.onClick));
     });
     if (extra) cleanups.push(extra);

@@ -101,7 +101,7 @@ Total: 3375 unit tests (136 suites)
 
 ### Key Patterns
 
-- **ONNX fallback**: `embeddingServiceFactory` falls back to `LocalOnnxEmbeddingService` when provider needs API key but none configured — zero-setup path
+- **ONNX fallback**: `embeddingServiceFactory` falls back to `LocalOnnxEmbeddingService` when the provider needs an API key and none is configured, **only after consent** (`enableLocalOnnxEmbeddings === true`, checked in `resolveLocalOnnxEmbeddingService`, the only way to construct it); without consent it answers `local-onnx-not-consented`
 - **Bundled ONNX**: `@xenova/transformers` must be in bundle, not external — Obsidian plugins cannot access `node_modules` at runtime
 - **resolveProviderAndModel()**: always check `serviceType === 'local'` before reading cloud settings for token budgets
 - **Single-flight guard**: `IndexingChoiceModal.resolved` flag prevents double-resolution on multiple `onClose()` calls
