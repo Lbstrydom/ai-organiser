@@ -47,7 +47,7 @@ export class ActionMarks {
     /** Obsidian has read this note's properties: one that had nothing to show is asked again. */
     retry(path: string): void {
         const e = this.entries.get(path);
-        if (!e || e.marks !== null || e.loading) return;
+        if (!e || e.marks !== null) return;
         e.stale = true;
         void this.load(path, e.text);
     }
