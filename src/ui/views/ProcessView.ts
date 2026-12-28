@@ -483,7 +483,7 @@ export class ProcessView extends ItemView {
                 return;
             }
             if (route.type === 'no-note') { await this.makeNote(route.meetingId); return; }
-            if (route.type === 'put-names' && action === 'putNames') { await this.putNames(route.path); return; }
+            if (action === 'putNames') { await this.putNames(item.path ?? ''); return; }
             if (route.type === 'names') { openMeetingNames(this.plugin, route.meetingId); return; }
             if (route.type === 'command') { (this.app as App & { commands: { executeCommandById: (id: string) => void } }).commands.executeCommandById(`ai-organiser:${route.id}`); return; }
             if (route.type === 'recordings') { const m = await import('../../commands/plaudImportCommands'); await m.importPlaudMeetings(this.plugin); return; }

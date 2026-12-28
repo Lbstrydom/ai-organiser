@@ -82,9 +82,10 @@ export function meetingItems(input: MeetingItemsInput): ProcessItem[] {
             continue;
         }
         const stale = staleById.get(id);
-        if (stale && !row && !unnamed && note?.actionsPending !== true && !(input.filing?.on === true && note !== undefined && input.filing.inInbox(note.path))) {
+        if (stale && !row && !unnamed && note?.actionsPending !== true) {
+            const toFile = input.filing?.on === true && input.filing.inInbox(stale.notePath);
             const title = meetingTitle(note?.title || stale.title);
-            out.push({ sourceId: id, group: 'meetings', title, detail: [startsWithDate(title, stale.recorded) ? '' : stale.recorded.slice(0, 10), input.text.labelsLeft].filter(Boolean).join(' · '), actions: ['putNames', 'open'], route: { type: 'put-names', path: stale.notePath }, path: stale.notePath, sort: stale.recorded });
+            out.push({ sourceId: id, group: 'meetings', title, detail: [startsWithDate(title, stale.recorded) ? '' : stale.recorded.slice(0, 10), input.text.labelsLeft].filter(Boolean).join(' · '), actions: toFile ? ['putNames', 'file', 'open'] : ['putNames', 'open'], route: toFile ? { type: 'file-note', path: stale.notePath } : { type: 'put-names', path: stale.notePath }, path: stale.notePath, sort: stale.recorded });
             continue;
         }
         const pending = note?.actionsPending === true;
