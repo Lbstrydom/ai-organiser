@@ -877,3 +877,19 @@ recording. The setting `recordingCleanup` is `unset` (ask the first time it woul
 **Names, actions, file:** while a speaker who says something has no name, "Review the actions" says so with a Name button and ticks nothing beforehand. Saving names offers "Review N actions" (after a summary rewrite, the finished message does). A meeting with nothing left to decide, still in the inbox, is offered "File".
 
 **Naming after filing:** saving names (Confirm, Skip, Skip all) for a note that is already filed runs the recording clean-up, with the same question, message and Undo (`cleanAfterNaming`). A note still waiting to be filed is left to filing, without a message.
+
+## A meeting whose note is gone, and labels left in a note (2026-12-28)
+
+**Make a note** (waiting page, a meeting row with no note). `processingRuntime.makeNote(meetingId)` works from the transcript file that is
+there; nothing is transcribed again, and the summary goes to the AI through the same consent check as any meeting (no approval: refused,
+nothing created). The journal record is saved first (`again: 'stub'`), then an empty claimed note, then `again: 'made'`; a stop in between
+is finished at the next start, and a second press does nothing. The queue does not work on a `stub` record. A meeting that waits for names
+gets its note back and goes on waiting. Actions the person had decided on (`remadeNote.ts`) are written back under their old ids and in
+their old words, and a newly read action that says the same is not added, so nothing sent to Google is offered as new. Where the record
+stands on another computer the row offers Remove only.
+
+**Names in the whole note.** Saving names also replaces the labels in the words of every action (a queued or sent one included: its record
+follows the note, the Google task is never changed) and in an embedded `## Transcript` section (speaker position only: what somebody said
+about "Speaker 1" stays). "Speaker 1" never matches "Speaker 10". A finished note that still has labels gets the row **Put names in**
+(`putNames`, no AI). An action gets an owner only from the write's own record of who spoke; never from its words, so a note written before
+that record keeps its actions under "Unassigned".

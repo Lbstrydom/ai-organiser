@@ -47,7 +47,7 @@ import { diarizationRecipient, egressMismatch, resolveMeetingEgress, transcripti
 import type { Recipient } from './meetingConsent';
 import { isStoredExecBrief, briefInputOf, type BriefInput, type ExecBriefV1 } from './execBrief';
 import { BRIEF_STORE_UNREADABLE, glanceWriteId, keepBriefIn, keepNoteCopyIn, parseBriefStore, refreshFromStore, withStoredBrief, type BottomKept, type ExecBriefStoreV1 } from './execBriefFinish';
-import { briefWithSpeakers, namesShown, noteWithSpeakers, renamedBrief, renamedNote, renamesOf, speakersNamed, writtenNames, type Naming } from './people/renameInNote';
+import { briefWithSpeakers, earlierNames, namedBlocks, namesShown, noteWithSpeakers, renamedBrief, renamedNote, renamesOf, speakersNamed, writtenNames, type Naming } from './people/renameInNote';
 import { generateMeetingContent, generateVoiceContent, normText, summaryBudgetChars, type GenerateMeetingPorts, type LlmReply } from './generateMeetingContent';
 import type { LevelsSource } from './levelsBuild';
 import { keepLevelsBrief, type LevelsKept } from './levelsKeep';
@@ -59,7 +59,7 @@ import { dueFor, fencedLines, hasStoredBrief, isLevels, isStoredLayout, withoutM
 import { isGlanceV2 } from './glanceSections';
 import { ADDED_PROPERTY, transcriptText as ownText, type AddedTranscript } from './addedTranscript';
 import { namesText, planConfirm, restText, wholeFixes, type Applied, type ConfirmPlan } from './confirmPlan';
-import { nameKeptActions, type Renamed } from './keptActionNames';
+import { nameKeptActions, namedLabels, namedTalkCopy, type Renamed } from './keptActionNames';
 import { correctActions, correctNoteText, openActionsWith, type NoteCorrection } from './noteSpelling';
 import { editedSpellings, writtenTexts, type EditedSpelling } from './editedSpellings';
 import { kindOf } from './meetingRecord';
@@ -80,7 +80,7 @@ import { isOrderTwo, toOrderOne, toOrderTwo } from './meetingNoteOrder';
 import { ACTIONS_CHANGED, type MeetingActionsService } from './meetingActionsService';
 import { participantsWith, type NamedLines } from './people/namesForMeeting';
 import { inFull } from './fullNames';
-import { advance, isWaitingForNames, MAX_AUTO_ATTEMPTS, MAX_PHRASE_PEOPLE, NAMES_WAITING, reconcileImports, reconcileOnStart, TERMINAL_STAGES, type JournalEntry, type SplitSnapshot } from './processingJournal';
+import { advance, isWaitingForNames, MAX_AUTO_ATTEMPTS, MAX_PHRASE_PEOPLE, NAMES_WAITING, reconcileImports, reconcileOnStart, TERMINAL_STAGES, isUnderWay, type JournalEntry, type SplitSnapshot } from './processingJournal';
 import { claimInboxRecording, settleInboxClaims, type InboxFile } from './inboxRecording';
 import { MeetingInboxScanner, entriesByAudioPath, importedTranscript, isInboxMaterial, takenAsIs, type InboxRefusal, type InboxScanPorts, type LinkingNote } from './meetingInboxScan';
 import { checkMeetingInbox } from './meetingInboxGate';
@@ -97,6 +97,7 @@ import { leanMinutes, minutesRows, type LeanMinutes } from './leanMinutes';
 import type { SettledMinutes } from '../minutes/minutesEvidence';
 import { MeetingRecords, clearOldWork, workFiles, type NoteState, type RecordPorts } from './meetingRecord';
 import { appLinesOf, keepAppLines } from './appLines';
+import { carryDecided, stubNote } from './remadeNote';
 import { keepWrittenLines, linesAsWritten, readWrittenLines } from './writtenActions';
 import { loadInvite, saveInvite, speakerCap } from './people/inviteStore';
 import { inTalkTime } from './replyTimes';
@@ -104,7 +105,7 @@ import { stripInnerNotes } from '../../utils/minutesUtils';
 import { distinctSpeakers, formatClock, parseTranscriptFile, type TranscriptLine } from './transcriptFile';
 import { plaudTranscriptSource } from './plaudTranscript';
 import { correctLines, parseCorrections, type CorrectionRule } from './transcriptCorrections';
-import { importMeetingTranscript, reconcileTranscriptImports, type TranscriptFileInfo, type TranscriptImported, type NewTranscript, type TranscriptImportPorts } from './transcriptImport';
+import { importMeetingTranscript, reconcileTranscriptImports, type TranscriptFileInfo, type TranscriptImported, type NewTranscript, type TranscriptImportPorts , uniquePath } from './transcriptImport';
 import { addCallTranscriptOn, noteChangesOn, partCoverageOn } from '../plaudImport/plaudGate';
 import { partsOf, reconcile, storedOf, type MeetingPart, type StoredParts } from './meetingParts';
 import { coverageView } from './partCoverage';
@@ -131,7 +132,7 @@ export interface ImportHow {
 }
 
 /** What the pipeline uses of "Ask who was there" */
-export type NamesPort = Pick<MeetingNamesService, 'on' | 'plan' | 'refresh' | 'helpsSpelling' | 'phrasePeople' | 'namesOf' | 'namesStale' | 'notePathOf'
+export type NamesPort = Pick<MeetingNamesService, 'on' | 'plan' | 'refresh' | 'helpsSpelling' | 'phrasePeople' | 'namesOf' | 'namesStale' | 'notePathOf' | 'confirmedLabels'
     | 'holdStarted' | 'decide' | 'decideAgain' | 'answerCounts' | 'knownActions' | 'keepActionNames' | 'keepReceipt' | 'keepReceiptAgain' | 'writeEnded'>;
 
 export interface ProcessingDeps {
@@ -312,6 +313,7 @@ export class ProcessingRuntime {
             if (!saved.ok) { logger.warn('MeetingPipeline', `The processing record could not be saved at start (${saved.error})`); this.deps.emit(); return; }
         }
         await this.settleInbox();
+        for (const e of this.entries()) if (e.again === 'stub') await this.finishStub(e);
         await this.finishInterruptedReleases();
         await this.settleNamesLines();
         await this.settleRenames();
@@ -868,6 +870,83 @@ export class ProcessingRuntime {
         };
     }
 
+    /** Whether the note of this meeting is gone for good, as far as this computer's record goes: it was written, or waited for names. */
+    canMakeNote(meetingId: string): { here: boolean; written: boolean; making: boolean } {
+        const e = this.entries().find((x) => x.meetingId === meetingId);
+        return {
+            here: e?.transcriptPath !== undefined && e.stage !== 'released',
+            written: e?.stage === 'written',
+            making: e?.again !== undefined && isUnderWay(e),
+        };
+    }
+
+    /**
+     * A note for a meeting whose note is gone, from the transcript that is there; nothing is transcribed again. The record is kept before
+     * the empty note, so a stop halfway is finished at the next start, and asking twice gives one note.
+     */
+    makeNote(meetingId: string): Promise<Result<void>> {
+        return contained('makeNote', 'plaud-process-note-changed', () => this.perMeeting(meetingId, () => this.makeNoteNow(meetingId)));
+    }
+
+    private async makeNoteNow(meetingId: string): Promise<Result<void>> {
+        const entry = this.entries().find((e) => e.meetingId === meetingId);
+        if (!entry || entry.stage === 'released') return err('plaud-other-device');
+        if (this.noteExists(meetingId) || (entry.again === 'stub' && await this.vault.exists(entry.notePath))) return ok(undefined);
+        const file = entry.transcriptPath ? await this.vault.readText(entry.transcriptPath) : null;
+        if (!file?.ok || file.value === null || parseTranscriptFile(file.value)?.meetingId !== meetingId) return err('meeting-names-no-transcript');
+        const held = isWaitingForNames(entry);
+        if (!held) {
+            if (!this.enabled()) return err('plaud-process-consent-needed');
+            const allowed = await this.checkEgress('llm');
+            if (!allowed.ok) return err(allowed.error);
+        }
+        const folder = entry.notePath.slice(0, Math.max(0, entry.notePath.lastIndexOf('/')));
+        const notePath = await uniquePath(folder, baseName(entry.notePath), entry.meetingId.slice(-6), (p) => this.vault.exists(p));
+        if (notePath === null || !this.notePathAllowed(notePath)) return err('plaud-process-kept-out');
+        const next: JournalEntry = { ...(held ? entry : advance(entry, 'transcribed', new Date(), { attempts: 0 })), notePath, again: 'stub' };
+        if (!held) { delete next.contentSha256; delete next.writeId; }
+        delete next.renameIntent;
+        delete next.namesLine;
+        const saved = await this.saveEntry(next);
+        if (!saved.ok) return saved;
+        return this.finishStub(next);
+    }
+
+    /** A note that carries this meeting is in the vault */
+    private noteExists(meetingId: string): boolean {
+        const { vault, metadataCache } = this.plugin.app;
+        return vault.getMarkdownFiles().some((f) => metadataCache.getFileCache(f)?.frontmatter?.['aio-meeting-id'] === meetingId);
+    }
+
+    private async finishStub(entry: JournalEntry): Promise<Result<void>> {
+        const own = entry.source ?? entry.inbox;
+        const recorded = this.deps.plaudLedger().entries[entry.plaudId];
+        const name = baseName(entry.notePath);
+        const day = /^\d{4}-\d{2}-\d{2}/.exec(name)?.[0];
+        if (!(await this.vault.exists(entry.notePath))) {
+            const audio = entry.audioPath !== entry.transcriptPath && !entry.source && await this.vault.exists(entry.audioPath) ? entry.audioPath : undefined;
+            const made = await this.vault.createNote(entry.notePath, stubNote({
+                source: entry.source?.platform ?? (entry.inbox ? 'recording' : 'plaud'), ...(own ? {} : { plaudId: entry.plaudId }),
+                recorded: own?.recorded ?? recorded?.recorded ?? day ?? entry.at.slice(0, 10), title: own?.title ?? recorded?.title ?? name.slice(day ? day.length + 1 : 0),
+                meetingId: entry.meetingId, kind: entry.kind, ...(audio === undefined ? {} : { audioPath: audio }),
+            }));
+            if (!made.ok) return err(made.error);
+        }
+        const saved = await this.saveEntry({ ...entry, again: 'made' });
+        if (!saved.ok) return saved;
+        // A held meeting gets its "Name the speakers" line again
+        if (this.started) { await this.settleNamesLines(); this.pump(); }
+        return ok(undefined);
+    }
+
+    private async saveEntry(entry: JournalEntry): Promise<Result<void>> {
+        const j = this.store.get();
+        j.entries[entry.plaudId] = entry;
+        const saved = await this.store.save(j);
+        this.deps.emit();
+        return saved;
+    }
+
     /**
      * The one explicit hand-off: remove the meeting keys from the note (one reviewed edit) so the capture inbox sees an ordinary Plaud
      * audio note again, and keep the journal entry as a tombstone that is never processed again.
@@ -1262,14 +1341,43 @@ export class ProcessingRuntime {
         if (decided.value.do !== 'go') return err('meeting-names-answer-changed');
         const answer = decided.value.named;
         const kept = await names.keepActionNames(entry.meetingId, answer, request.learned);
-        // Everything may be in the right place already: then only what the person said about it was to be kept.
         if (!kept.ok) return kept;
-        if (request.moves.length === 0) return ok({});
+        // Everything may be in the right place and already named: then only what the person said about it was to be kept.
+        if (request.moves.length === 0 && !(await this.labelsLeft(notePath))) return ok({});
         // As a remake: nothing of the meeting is written into a note that is kept out
         if (!this.notePathAllowed(notePath) || exclusionReason(notePath, parsed.lines.map((l) => l.text).join('\n'), meetingGuardPolicy(this.plugin)) !== null) return err('plaud-process-kept-out');
         const done = await this.writeNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, request });
         if (!done.ok) return err(done.error);
         return done.value.left === undefined ? ok(done.value.bottomKept ? { bottomKept: done.value.bottomKept } : {}) : err(done.value.left);
+    }
+
+    /**
+     * Whether the finished note of a meeting still says "Speaker N" (or an earlier name) somewhere the app may put the name: an action's
+     * words or heading, its own blocks, a copy of the talk. False when that cannot be told.
+     */
+    async labelsLeft(notePath: string): Promise<boolean> {
+        const text = await this.vault.readText(notePath);
+        const identity = text.ok && text.value !== null ? isMeetingNote(text.value) : null;
+        const names = this.deps.names?.();
+        if (!identity || !text.ok || text.value === null || !names) return false;
+        const newest = new Map(names.confirmedLabels(identity.meetingId).map((c) => [c.label, c]));
+        if (newest.size === 0) return false;
+        const labels = [...newest.values()];
+        const decided = await this.deps.actions().decided(identity.meetingId);
+        if (!decided.ok) return false;
+        const mine = this.plugin.settings.meetingMyNames;
+        const named = namedLabels(labels);
+        const earlier = earlierNames(labels, names.knownActions(identity.meetingId).filed, []);
+        const service = this.deps.actions();
+        const tried = nameKeptActions(text.value, labels, mine, decided.value, service.rekeyCandidates(identity.meetingId), earlier).renamed;
+        const rekeyable = await service.rekeyVerified(identity.meetingId, tried);
+        const kept = nameKeptActions(text.value, labels, mine, decided.value, rekeyable, earlier).text;
+        return namedTalkCopy(namedBlocks(kept, named), new Map([...named, ...earlier])) !== text.value;
+    }
+
+    /** Put the saved names into a finished note that was named before: no name is typed again and no model is asked. */
+    putNames(notePath: string): Promise<Result<{ bottomKept?: BottomKept }>> {
+        return this.moveActions(notePath, { moves: [], learned: [] });
     }
 
     /**
@@ -1404,11 +1512,13 @@ export class ProcessingRuntime {
             // Anything that does not check against the stored fingerprint keeps the label.
             let rekey: Renamed[] = [];
             const rekeyable = new Set<string>();
-            if (decided.ok && w.rendered !== undefined && !w.swap) {
+            const spoken = namedLabels(answer.labels);
+            const earlier = earlierNames(answer.labels, known.filed, answer.present);
+            if (decided.ok && !w.swap && (w.rendered !== undefined || decided.value().size > 0)) {
                 const service = this.deps.actions();
-                const tried = nameKeptActions(w.baseline, answer.labels, mine, decided.value(), service.rekeyCandidates(meetingId)).renamed;
+                const tried = nameKeptActions(w.baseline, answer.labels, mine, decided.value(), service.rekeyCandidates(meetingId), earlier).renamed;
                 const checked = await service.rekeyVerified(meetingId, tried);
-                const plan = nameKeptActions(w.baseline, answer.labels, mine, decided.value(), checked).renamed;
+                const plan = nameKeptActions(w.baseline, answer.labels, mine, decided.value(), checked, earlier).renamed;
                 rekey = plan;
                 for (const r of plan) rekeyable.add(r.blockId);
             }
@@ -1468,13 +1578,16 @@ export class ProcessingRuntime {
                     if (content === null && w.request) return err(ACTIONS_CHANGED);
                     // The summary is new; open actions keep their words, so the ticked spellings are put into them here.
                     const spelled = w.fixes && w.fixes.length > 0 ? correctActions(content ?? next, w.fixes, decided.value()) : null;
-                    // The kept actions of a remake: a speaker who has a name now is named in the open actions too (never a decided one).
-                    const keptNames = w.rendered !== undefined ? nameKeptActions(spelled?.text ?? content ?? next, answer.labels, mine, decided.value(), rekeyable) : null;
+                    // A speaker who has a name now is named in the kept actions too (a decided one only when its record follows).
+                    const keptNames = nameKeptActions(spelled?.text ?? content ?? next, answer.labels, mine, decided.value(), rekeyable, earlier);
                     // The note must now change exactly the decided lines whose record was re-keyed, to the words it was re-keyed for.
                     const planned = (r: readonly Renamed[]): string => JSON.stringify([...r].map((x) => [x.blockId, x.after.text, x.after.heading]).sort());
-                    if (planned(keptNames?.renamed ?? []) !== planned(rekey)) return err('plaud-process-note-changed');
-                    named = keptNames ? keptNames.headings + keptNames.lines : 0;
-                    const written = finish(keptNames && named > 0 ? keptNames.text : spelled?.text ?? content ?? next);
+                    if (planned(keptNames.renamed) !== planned(rekey)) return err('plaud-process-note-changed');
+                    named = keptNames.headings + keptNames.lines;
+                    const actions = named > 0 ? keptNames.text : spelled?.text ?? content ?? next;
+                    const everywhere = namedTalkCopy(namedBlocks(actions, spoken), new Map([...spoken, ...earlier]));
+                    if (everywhere !== actions) named++;
+                    const written = finish(everywhere);
                     if (!written.ok) return written;
                     found = (content !== null && (moves ?? []).length > 0) || (spelled?.actions ?? 0) > 0 || named > 0;
                     return written;
@@ -2008,13 +2121,27 @@ export class ProcessingRuntime {
     /** The names part of a write: only content made with the person's answer has one. */
     private async writeNote(entry: JournalEntry, content: NoteContent): Promise<Result<JournalEntry>> {
         const names = this.deps.names?.();
+        let keepIds: WriterPorts['keepIds'];
+        // A note made again keeps the actions the person had decided on. What cannot be told now blocks the review as well.
+        if (entry.again) {
+            const records = await this.deps.actions().records(entry.meetingId);
+            // Unreadable is not "none": a note written without them would offer a sent action again.
+            if (!records.ok) return err(records.error);
+            if (records.value.length > 0) {
+                const owners = content.actions.map((a) => a.owner).concat(names?.confirmedLabels(entry.meetingId).map((c) => c.name) ?? [], this.plugin.settings.meetingMyNames);
+                const carried = await carryDecided(content.actions, records.value, owners, this.plugin.settings.meetingMyNames);
+                content = { ...content, actions: carried.actions };
+                keepIds = (drawn) => carried.ids(drawn);
+            }
+        }
         const used = content.kind === 'meeting' ? content.names : undefined;
         if (entry.transcriptPath) await this.added.refresh({ meetingId: entry.meetingId, transcriptPath: entry.transcriptPath });
         const addedCounts = (): string | null => (!entry.transcriptPath || content.kind !== 'meeting' || this.added.counts(entry.meetingId, content.added) ? null : ANSWER_CHANGED);
-        if (!names || content.kind !== 'meeting' || !used) return this.writeContent(entry, content, { answerCounts: addedCounts });
+        if (!names || content.kind !== 'meeting' || !used) return this.writeContent(entry, content, { answerCounts: addedCounts, keepIds });
         await names.refresh();
         let writeId: string | null = null;
         const written = await this.writeContent(entry, content, {
+            keepIds,
             answerCounts: () => names.answerCounts(entry.meetingId, used) ?? addedCounts(),
             receipt: (id) => { writeId = id; return names.keepReceipt(entry.meetingId, id, content, used); },
         });
@@ -2044,7 +2171,7 @@ export class ProcessingRuntime {
         this.seenUpdate.set(entry.meetingId, read.ok && read.value !== null ? pendingOf(read.value) : null);
     }
 
-    private async writeContent(entry: JournalEntry, content: NoteContent, names: Pick<WriterPorts, 'answerCounts' | 'receipt'>): Promise<Result<JournalEntry>> {
+    private async writeContent(entry: JournalEntry, content: NoteContent, names: Pick<WriterPorts, 'answerCounts' | 'receipt' | 'keepIds'>): Promise<Result<JournalEntry>> {
         if (!meetingDocumentsOn(this.plugin.settings) || !entry.transcriptPath) return this.writeContentNow(entry, content, names, {});
         const meeting = { meetingId: entry.meetingId, transcriptPath: entry.transcriptPath };
         return this.perMeeting(entry.meetingId, async () => {
@@ -2055,7 +2182,7 @@ export class ProcessingRuntime {
         });
     }
 
-    private writeContentNow(entry: JournalEntry, content: NoteContent, names: Pick<WriterPorts, 'answerCounts' | 'receipt'>, joined: Pick<WriteOptions, 'typedTasks' | 'seenUpdate'>): Promise<Result<JournalEntry>> {
+    private writeContentNow(entry: JournalEntry, content: NoteContent, names: Pick<WriterPorts, 'answerCounts' | 'receipt' | 'keepIds'>, joined: Pick<WriteOptions, 'typedTasks' | 'seenUpdate'>): Promise<Result<JournalEntry>> {
         const plugin = this.plugin;
         const tp = (): TranscribePorts => this.transcribePorts();
         // The heading the importer wrote, from its own record: only that heading may be replaced by the generated title.

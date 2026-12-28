@@ -33,7 +33,11 @@ export interface MeetingItemsInput {
     names: readonly NamesRow[];
     /** Meetings whose speakers have no name yet, also filed or finished ones; `transcriptPath` for one whose note is gone */
     missing?: ReadonlyArray<MissingRow & { transcriptPath?: string | null }>;
-    text: { states: Readonly<Record<NamesState, string>>; actionsWaiting: string; sharedId: string; unnamed?: string; noNote?: string };
+    /** Meetings whose note is gone: whether one can be made from the transcript here (`making`: it is being made) */
+    gone?: ReadonlyMap<string, { make: 'deleted' | 'none' | 'making' | 'elsewhere'; title: string; recorded: string; transcriptPath: string | null }>;
+    /** Finished notes that still have speaker labels */
+    stale?: ReadonlyArray<{ meetingId: string; title: string; recorded: string; notePath: string }>;
+    text: { states: Readonly<Record<NamesState, string>>; actionsWaiting: string; sharedId: string; unnamed?: string; noNote?: string; noteDeleted?: string; noteElsewhere?: string; noteMaking?: string; noTranscript?: string; labelsLeft?: string };
 }
 
 /** A transcript's name as a meeting's title: the date once, no "(transcript)". */
@@ -53,7 +57,8 @@ export function meetingItems(input: MeetingItemsInput): ProcessItem[] {
     }
     const namesById = new Map(input.names.map((r) => [r.meetingId, r]));
     const missingById = new Map((input.missing ?? []).map((r) => [r.meetingId, r]));
-    const ids = new Set<string>([...byId.keys(), ...namesById.keys(), ...missingById.keys()]);
+    const staleById = new Map((input.stale ?? []).map((r) => [r.meetingId, r]));
+    const ids = new Set<string>([...byId.keys(), ...namesById.keys(), ...missingById.keys(), ...staleById.keys(), ...(input.gone?.keys() ?? [])]);
     const out: Array<ProcessItem & { sort: string }> = [];
     for (const id of ids) {
         const notes = byId.get(id) ?? [];
@@ -66,10 +71,21 @@ export function meetingItems(input: MeetingItemsInput): ProcessItem[] {
         }
         const note = notes[0];
         const unnamed = missingById.get(id);
-        if (unnamed && !note && unnamed.notePath === null) {
-            // Its note is gone, so nobody can be named: the transcript can be opened, or the line taken off the list. Never counted.
-            const title = meetingTitle(unnamed.title);
-            out.push({ sourceId: id, group: 'meetings', title, detail: [startsWithDate(title, unnamed.recorded) ? '' : unnamed.recorded.slice(0, 10), input.text.noNote].filter(Boolean).join(' · '), actions: [...(unnamed.transcriptPath ? ['openTranscript' as const] : []), 'remove'], route: { type: 'no-note', meetingId: id }, ...(unnamed.transcriptPath ? { path: unnamed.transcriptPath } : {}), uncounted: true, sort: '' });
+        const gone = input.gone?.get(id);
+        if (gone && !note) {
+            // Its note is gone: make one from the transcript where that can be done, or take the line off the list. Never counted.
+            const title = meetingTitle(gone.title);
+            const says = gone.transcriptPath === null ? input.text.noTranscript
+                : gone.make === 'deleted' ? input.text.noteDeleted : gone.make === 'making' ? input.text.noteMaking : gone.make === 'elsewhere' ? input.text.noteElsewhere : input.text.noNote;
+            const make = gone.transcriptPath !== null && (gone.make === 'deleted' || gone.make === 'none');
+            out.push({ sourceId: id, group: 'meetings', title, detail: [startsWithDate(title, gone.recorded) ? '' : gone.recorded.slice(0, 10), says].filter(Boolean).join(' · '), actions: gone.make === 'making' ? [] : [...(make ? ['makeNote' as const] : []), 'remove'], route: { type: 'no-note', meetingId: id }, ...(gone.transcriptPath !== null ? { transcript: gone.transcriptPath } : {}), uncounted: true, sort: '' });
+            continue;
+        }
+        const stale = staleById.get(id);
+        if (stale && !row && !unnamed && note?.actionsPending !== true) {
+            const toFile = input.filing?.on === true && input.filing.inInbox(stale.notePath);
+            const title = meetingTitle(note?.title || stale.title);
+            out.push({ sourceId: id, group: 'meetings', title, detail: [startsWithDate(title, stale.recorded) ? '' : stale.recorded.slice(0, 10), input.text.labelsLeft].filter(Boolean).join(' · '), actions: toFile ? ['putNames', 'file', 'open'] : ['putNames', 'open'], route: toFile ? { type: 'file-note', path: stale.notePath } : { type: 'put-names', path: stale.notePath }, path: stale.notePath, sort: stale.recorded });
             continue;
         }
         const pending = note?.actionsPending === true;

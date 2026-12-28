@@ -484,6 +484,19 @@ export class MeetingActionsService {
         });
     }
 
+    /** What is on record for each decided action of a meeting: for a note made again after the person's note was gone. */
+    records(meetingId: string): Promise<Result<Array<{ blockId: string; revision: Revision }>>> {
+        return this.serial(async () => {
+            const no = await this.cannotTell();
+            if (no !== null) return err(no);
+            const ledger = this.store.get();
+            return ok([...this.decidedNow(meetingId)].flatMap((blockId) => {
+                const revision = currentRevision(ledger, lineKey(meetingId, blockId));
+                return revision ? [{ blockId, revision }] : [];
+            }));
+        });
+    }
+
     /** The actions of a meeting the person has decided on, whatever came of it. */
     private decidedNow(meetingId: string): Set<string> {
         const start = lineKey(meetingId, '');

@@ -1,0 +1,113 @@
+/** meetingNamesEverywhere: made-up meetings through the real runtimes. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../src/services/llmFacade', async () => (await import('./helpers/meetingNamesWorld')).llmFacadeMock);
+vi.mock('../src/services/speakerNames/speakerNameSuggester', async () => (await import('./helpers/meetingNamesWorld')).suggesterMock);
+vi.mock('../src/services/minutesService', async () => (await import('./helpers/meetingNamesWorld')).minutesMock);
+vi.mock('../src/ui/modals/ReviewEditsModal', async () => (await import('./helpers/meetingNamesWorld')).reviewMock);
+vi.mock('../src/utils/noticeUtils', async (orig) => ({ ...(await orig<object>()), noticeWithAction: vi.fn() }));
+vi.mock('../src/services/meetingPipeline/meetingEgress', async (orig) => {
+    const { WHO } = await import('./helpers/meetingNamesWorld');
+    return { ...(await orig<object>()), resolveMeetingEgress: async () => ({ transcription: WHO, diarization: WHO, llm: WHO }) };
+});
+
+import { ok } from '../src/core/result';
+import { parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
+import type { AnswerValue, NamesView } from '../src/services/meetingPipeline/people/meetingNamesService';
+import type { PlaudRuntime } from '../src/services/plaudImport/plaudRuntime';
+import { importer, launcher, model, resetModel, rest, review, seedMeeting, stubWindow, type Computer } from './helpers/meetingNamesWorld';
+import { idOf } from './helpers/testUtils';
+
+vi.setConfig({ testTimeout: 30_000 });
+
+const running: PlaudRuntime[] = [];
+const go = launcher(running);
+const pathOf = (c: Computer): string => [...c.files].find(([p, t]) => !p.includes('transcript') && t.includes(`aio-meeting-id: ${idOf(1)}`))![0];
+const note = (c: Computer): string => c.files.get(pathOf(c))!;
+const open = async (r: PlaudRuntime): Promise<NamesView> => { const v = await r.names.open(idOf(1)); if (!v.ok) throw new Error(v.error); return v.value; };
+const value = (one?: string, two?: string): AnswerValue => ({ present: [], labels: [...(one ? [{ label: 'Speaker 1', person: { name: one } }] : []), ...(two ? [{ label: 'Speaker 2', person: { name: two } }] : [])] });
+const SEND = { featureFlags: { 'plaud-import': true, 'inbox-sweep': true, 'google-tasks-export': true }, tasksListId: 'list1' };
+const WORDS = 'Tell the team (with Speaker 1) and keep Speaker 1 updated, not Speaker 10';
+const COPY = '\n## Transcript\n\n[00:00] **Speaker 1:** Good morning.\n**Speaker 2** [00:08]: I spoke to Speaker 1 yesterday.\nSpeaker 10: Hello.\n';
+
+async function save(r: PlaudRuntime, one: string, two: string): Promise<void> {
+    const v = await open(r);
+    const plan = r.names.planActions(v, [{ label: 'Speaker 1', name: one }, { label: 'Speaker 2', name: two }], { headings: new Map(), actions: new Map() });
+    expect((await r.names.answer(idOf(1), 'named', value(one, two), v.basis)).ok).toBe(true);
+    const done = await r.names.rewrite(idOf(1), plan ? { moves: plan.moves, learned: plan.learned } : undefined);
+    expect(done).toMatchObject({ ok: true });
+    await rest(r);
+}
+
+/** A finished note whose speakers have no names, with one action sent to Google and an older copy of the talk in it. */
+async function unnamed(): Promise<{ c: Computer; r: PlaudRuntime }> {
+    const c = importer({ ...SEND });
+    model.actions = () => [{ text: WORDS, owner: 'Speaker 2' }, { text: 'Send Speaker 1 the figures', owner: 'Speaker 2' }];
+    await seedMeeting(c, 1);
+    const r = await go(c);
+    expect((await r.names.answer(idOf(1), 'labels', value(), (await open(r)).basis)).ok).toBe(true);
+    await rest(r);
+    c.settings.meetingNamesFirst = true;
+    c.files.set(pathOf(c), note(c) + COPY);
+    await r.actions.claimReviewer();
+    const m = await r.actions.open();
+    if (!m.ok) throw new Error(m.error);
+    const row = m.value.meetings[0].rows.find((x) => x.line.text === WORDS)!;
+    expect(await r.actions.send([{ row, meeting: m.value.meetings[0] }])).toEqual({ ok: true, value: { sent: 1 } });
+    return { c, r };
+}
+
+const offered = async (r: PlaudRuntime): Promise<string[]> => { const m = await r.actions.open(); if (!m.ok) throw new Error(m.error); return m.value.meetings.flatMap((x) => x.rows.filter((row) => row.state === 'open' || row.state === 'other-person').map((row) => row.line.text)); };
+const sent = (r: PlaudRuntime): unknown[] => Object.values(r.actions.store.get().entries).map((e) => [e.revisions.at(-1)!.state, e.revisions.at(-1)!.exportId]);
+
+beforeEach(() => { resetModel(); review.answer = 'accept'; stubWindow(); model.suggest = async () => ok([]); });
+afterEach(() => { for (const r of running.splice(0)) r.stop(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+describe('a saved name replaces Speaker N in the whole note', () => {
+    it('in the words of every action, the sent one too, and in the copy of the talk; Speaker 10 and the spoken words stay', async () => {
+        const { c, r } = await unnamed();
+        const before = sent(r);
+        await save(r, 'Bo Lund', 'Anna Berg');
+        const now = note(c);
+        expect(now).toContain('Tell the team (with Bo Lund) and keep Bo Lund updated, not Speaker 10');
+        expect(now).toContain('Send Bo Lund the figures');
+        expect(now).toContain('[00:00] **Bo Lund:** Good morning.');
+        expect(now).toContain('**Anna Berg** [00:08]: I spoke to Speaker 1 yesterday.');
+        expect(now).toContain('Speaker 10: Hello.');
+        expect(sent(r)).toEqual(before);
+        expect(await offered(r)).toEqual(['Send Bo Lund the figures']);
+    });
+
+    it('follows a correction from one name to another', async () => {
+        const { c, r } = await unnamed();
+        const before = sent(r);
+        await save(r, 'Bo Lund', 'Anna Berg');
+        await save(r, 'Carl Dahl', 'Anna Berg');
+        const now = note(c);
+        expect(now).toContain('keep Carl Dahl updated');
+        expect(now).toContain('Send Carl Dahl the figures');
+        expect(now).toContain('[00:00] **Carl Dahl:** Good morning.');
+        expect(now).not.toContain('Bo Lund');
+        expect(sent(r).map((x) => (x as unknown[])[1])).toEqual(before.map((x) => (x as unknown[])[1]));
+        expect(await offered(r)).toEqual(['Send Carl Dahl the figures']);
+    });
+
+    it('a note named before this fix catches up with one call, without names typed again or a model asked', async () => {
+        const { c, r } = await unnamed();
+        await save(r, 'Bo Lund', 'Anna Berg');
+        c.files.set(pathOf(c), note(c).replace('[00:00] **Bo Lund:**', '[00:00] **Speaker 1:**').replace('Send Bo Lund', 'Send Speaker 1'));
+        const calls = model.calls.prompts.length + model.calls.minutes.length;
+        expect(await r.processing.labelsLeft(pathOf(c))).toBe(true);
+        expect(await r.processing.putNames(pathOf(c))).toMatchObject({ ok: true });
+        expect(note(c)).toContain('[00:00] **Bo Lund:**');
+        expect(note(c)).toContain('Send Bo Lund the figures');
+        expect(await r.processing.labelsLeft(pathOf(c))).toBe(false);
+        expect(model.calls.prompts.length + model.calls.minutes.length).toBe(calls);
+    });
+
+    it('unnamed steps get no owner from their words', async () => {
+        const { c, r } = await unnamed();
+        await save(r, 'Bo Lund', 'Anna Berg');
+        expect(parseMeetingActions(note(c), ['Owen'], false).lines).toHaveLength(2);
+    });
+});
