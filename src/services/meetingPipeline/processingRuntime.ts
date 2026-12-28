@@ -1385,7 +1385,8 @@ export class ProcessingRuntime {
         const text = await this.vault.readText(notePath);
         const identity = text.ok && text.value !== null ? isMeetingNote(text.value) : null;
         const names = this.deps.names?.();
-        if (!identity || !text.ok || text.value === null || !names) return ok(false);
+        if (!text.ok) return err('plaud-process-note-changed');
+        if (!identity || text.value === null || !names) return ok(false);
         const newest = new Map(names.confirmedLabels(identity.meetingId).map((c) => [c.label, c]));
         if (newest.size === 0) return ok(false);
         const labels = [...newest.values()];
