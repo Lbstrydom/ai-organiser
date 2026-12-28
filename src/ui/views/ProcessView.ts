@@ -7,6 +7,8 @@ import { describeError, formatGuidance, isGuidanceCode } from '../../core/friend
 import { openHandbackReview } from '../../commands/aiWorkspaceCommands';
 import { joinNote, sayBelongs } from '../../commands/meetingJoinCommands';
 import { openMeetingDocuments } from '../modals/MeetingDocumentsModal';
+import { doneNotice } from '../components/doneNotice';
+import { refreshProcessViews } from './processRefresh';
 import { MatchNotesModal } from '../modals/MatchNotesModal';
 import { openMeetingNames } from '../modals/MeetingNamesModal';
 import { openScribeWindow } from '../modals/ScribeImportModal';
@@ -450,6 +452,12 @@ export class ProcessView extends ItemView {
             if (action === 'remove' && route.type === 'no-note') {
                 this.plugin.settings.dismissedNoNoteMeetings = [...this.plugin.settings.dismissedNoNoteMeetings, route.meetingId];
                 await this.plugin.saveSettings();
+                const { plugin, app } = this;
+                doneNotice(plugin.t.process.removed, async () => {
+                    plugin.settings.dismissedNoNoteMeetings = plugin.settings.dismissedNoNoteMeetings.filter((id) => id !== route.meetingId);
+                    await plugin.saveSettings();
+                    refreshProcessViews(app);
+                }, plugin.t.filing.undo, undefined, plugin.t.filing.next);
                 return;
             }
             if (route.type === 'no-note') { if (item.path) await this.openNote(item.path); return; }
