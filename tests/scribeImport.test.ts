@@ -9,7 +9,7 @@ import { ok, err, type Result } from '../src/core/result';
 import { THUMB_H, THUMB_W, type DocInk, type DocPage, type ScribeDocument, type ScribePictures } from '../src/services/scribe/scribeDocument';
 import { parseScribeDocument, type ParsedBook, type ParsedNotebook } from '../src/services/scribe/scribeParse';
 import { baseName, identify } from '../src/services/scribe/scribePlan';
-import { onlyBlocks, planSource, runSource, type ImportEnv, type ImportFile, type NotePort } from '../src/services/scribe/scribeImport';
+import { onlyBlocks, noteOf, planSource, runSource, type ImportEnv, type ImportFile, type NotePort } from '../src/services/scribe/scribeImport';
 import { decodeRecord, emptyRecord, type RecordPort, type ScribeRecord } from '../src/services/scribe/scribeRecord';
 import { moveToBin, removable, sortCopies, type FolderFile } from '../src/services/scribe/scribeCleanup';
 import type { NodeDeps } from '../src/services/offload/fingerprint';
@@ -574,6 +574,23 @@ describe('why an older copy stays', () => {
 });
 
 describe('a note or its pictures that have moved', () => {
+    it('keeps an older record able to tell, after a later share has updated its path', async () => {
+        const s = await setUp('', true);
+        await s.w.run('notebook-aa', s.newer);
+        expect(s.w.record().sources['notebook-aa'].notePath).toBe(s.to);
+        s.w.env.notes.resolve = () => null;
+        expect(await offered(s)).toEqual(['Plans.pdf']);
+    });
+
+    it('still knows a book note taken over through its link only', async () => {
+        const w = world();
+        const content = '[Open](kindle://book?action=open&asin=B000000001)';
+        w.notes.set('Kindle/Old.md', content);
+        const source = { notePath: 'Kindle/Old.md', adopted: true, blocks: [] };
+        expect(await noteOf(w.env.notes, source, BOOK, 'book')).toBe('Kindle/Old.md');
+        expect(await noteOf(w.env.notes, { ...source, adopted: false }, 'book-B000000002', 'book')).toBeNull();
+    });
+
     it('never writes into another note that took its old place', async () => {
         for (const theirs of ['My own words.', '---\nkindle_notebook: notebook-zz\n---\n<!-- aio:scribe ff:ff -->\nTheirs.\n<!-- /aio:scribe -->']) {
             const w = world();

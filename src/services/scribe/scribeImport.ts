@@ -129,12 +129,15 @@ export const titleOf = (file: ImportFile): string => (file.parsed.kind === 'book
  * The note of a book or notebook: the one at the recorded path only while it is still that note (filing frees the name, and another
  * note may take it), else wherever it is.
  */
-export async function noteOf(notes: NotePort, source: { notePath: string; blocks: ReadonlyArray<{ id: string }> } | undefined, sourceId: string, kind: 'book' | 'notebook'): Promise<string | null> {
+export async function noteOf(notes: NotePort, source: { notePath: string; adopted?: boolean; blocks: ReadonlyArray<{ id: string }> } | undefined, sourceId: string, kind: 'book' | 'notebook'): Promise<string | null> {
     const at = source && notes.exists(source.notePath) ? source.notePath : null;
     const content = at ? await notes.read(at) : '';
     const ids = new Set(source?.blocks.map((b) => b.id));
     if (at && findBlocks(content).some((f) => f.marks.some((m) => ids.has(m.id)))) return at;
-    return (await notes.find(sourceId, kind)) ?? (at && namesSource(readFrontmatterRecord(content) ?? undefined, sourceId, kind) ? at : null);
+    // A book note taken over from another importer may name its book only in its links, with no block of ours yet.
+    const named = (): boolean => namesSource(readFrontmatterRecord(content) ?? undefined, sourceId, kind)
+        || (source?.adopted === true && kind === 'book' && content.includes(`asin=${sourceId.slice('book-'.length)}`));
+    return (await notes.find(sourceId, kind)) ?? (at && named() ? at : null);
 }
 
 async function planSourceNow(env: PlanEnv, sourceId: string, files: readonly ImportFile[], into?: string): Promise<Result<SourcePlan>> {
@@ -409,9 +412,25 @@ async function commit(env: ImportEnv, plan: SourcePlan, path: string, built: rea
     }
     const made = new Map<Built, string>();
     for (const b of built) made.set(b, await env.hash(writtenText(b.block.body)));
+    // What is shown to be unchanged is recorded as it stands now, before the recorded path (which shows it) is replaced.
+    const loaded = await env.record.load();
+    if (!loaded.ok) return err(loaded.error);
+    const prior = loaded.value.sources[plan.sourceId];
+    const still = new Map<string, { written: string; words: string }>();
+    for (const found of findBlocks(content)) {
+        for (const mark of found.marks) {
+            const known = prior?.blocks.find((b) => b.id === mark.id);
+            const now = hashes.get(mark.id);
+            if (now && await unchanged(known, found, { notePath: path, recordedPath: prior?.notePath ?? path, resolve: env.notes.resolve }, env.hash)) still.set(mark.id, now);
+        }
+    }
     const saved = await env.record.change((record) => {
         const old = plan.source ? record.sources[plan.sourceId] : undefined;
         const blocks = new Map((old?.blocks ?? plan.known).map((b) => [b.id, b]));
+        for (const [id, now] of still) {
+            const block = blocks.get(id);
+            if (block) blocks.set(id, { ...block, ...now });
+        }
         for (const b of built) {
             for (const task of [b.task, ...b.alsoIds]) {
                 const { fp, kind, place, color, date, shape, thumb } = task.candidate;
