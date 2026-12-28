@@ -65,7 +65,7 @@ export function registerGenerateCommands(plugin: AIOrganiserPlugin) {
         return [{
             id: 'smart-tag',
             title: plugin.t.commands.aiTagSelectedNotes.replace('{count}', String(markdownFiles.length)),
-            icon: 'tag',
+            icon: actionIcon('smart-tag'),
             run: () => tagSelected(plugin, markdownFiles),
         }];
     });

@@ -15,10 +15,14 @@ describe('action icons', () => {
         expect(ACTIONS.filter((a) => !actionIcon(a.id)).map((a) => a.id)).toEqual([]);
     });
 
+    it('an unknown id is an error, not a missing icon', () => {
+        expect(() => actionIcon('no-such-action')).toThrow();
+    });
+
     it('no command or menu lists an icon of its own for an action', () => {
         const own: string[] = [];
         for (const { f, text } of sources) {
-            for (const m of text.matchAll(/\bid: ('[^']+'|[A-Z_]+)[^{}]{0,200}?\bicon: (JOB_ICONS\.\w+|'[^']+')/g)) {
+            for (const m of text.matchAll(/\bid: ('[^']+'|[A-Z_]+)(?:(?!\bid: )[\s\S]){0,300}?\bicon: (JOB_ICONS\.\w+|'[^']+')/g)) {
                 const id = m[1].startsWith("'") ? m[1].slice(1, -1) : constants.get(m[1]) ?? '';
                 if (registered.has(id)) own.push(`${f}: ${id}`);
             }
