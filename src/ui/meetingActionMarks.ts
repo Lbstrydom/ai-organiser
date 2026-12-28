@@ -44,6 +44,14 @@ export class ActionMarks {
         return run;
     }
 
+    /** Obsidian has read this note's properties: one that had nothing to show is asked again. */
+    retry(path: string): void {
+        const e = this.entries.get(path);
+        if (!e || e.marks !== null || e.loading) return;
+        e.stale = true;
+        void this.load(path, e.text);
+    }
+
     /** A decision, a send or a synced record: every open note is looked at again, and a closed one is forgotten. */
     invalidate(): void {
         const shown = this.deps.shown();

@@ -140,6 +140,18 @@ describe('the note in Live Preview', () => {
     });
 });
 
+it('asks again for a note that had nothing to show', async () => {
+    let answer: NoteMarks | null = null;
+    const changed = vi.fn();
+    const cache = new ActionMarks({ load: async () => answer, changed, shown: () => new Set() });
+    await cache.load('M.md', NOTE);
+    answer = MARKS;
+    cache.retry('M.md');
+    await flush();
+    expect(cache.get('M.md', NOTE)).toBe(MARKS);
+    expect(changed).toHaveBeenCalledTimes(1);
+});
+
 it('reads the block id at the end of a line', () => {
     expect(lineBlockId('- [ ] a ^aio-aaaaaa')).toBe('aio-aaaaaa');
     expect(lineBlockId('^aio-aaaaaa in the middle')).toBeNull();

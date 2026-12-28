@@ -1617,6 +1617,7 @@ export default class AIOrganiserPlugin extends Plugin {
         const arrived = (file: { path: string }): void => { if (file.path.includes(`/${DECISIONS_SUBFOLDER}/`)) actionMarks.invalidate(); };
         this.registerEvent(this.app.vault.on('create', arrived));
         this.registerEvent(this.app.vault.on('modify', arrived));
+        this.registerEvent(this.app.metadataCache.on('changed', (file) => actionMarks.retry(file.path)));
         const actionsButton: ActionsButtonDeps = {
             marks: { cache: actionMarks, words: () => markWords(this.t) },
             active: () => plaudImportActive(this.settings) && this.meetingActions !== null,
