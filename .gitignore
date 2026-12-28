@@ -62,6 +62,8 @@ scripts/*
 # NOT auto-untrack — that is a per-repo decision, made here on 2026-08-04.
 !scripts/automated-tests.js
 !scripts/verify-build.mjs
+!scripts/test-app.mjs
+!scripts/test-app.d.mts
 !scripts/verify-build.d.mts
 !scripts/setImmediatePolyfillSignature.mjs
 !scripts/setImmediatePolyfillSignature.d.mts
