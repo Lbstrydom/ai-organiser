@@ -11,7 +11,7 @@ vi.mock('../src/services/meetingPipeline/meetingEgress', async (orig) => {
     return { ...(await orig<object>()), resolveMeetingEgress: async () => ({ transcription: WHO, diarization: WHO, llm: WHO }) };
 });
 
-import { ok } from '../src/core/result';
+import { err, ok } from '../src/core/result';
 import { parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
 import { namedTalkCopy, nameKeptActions, relabelText } from '../src/services/meetingPipeline/keptActionNames';
 import { renameText } from '../src/services/meetingPipeline/people/renameInNote';
@@ -130,7 +130,17 @@ describe('a saved name replaces Speaker N in the whole note', () => {
     it('a name that already stands in full is not doubled', () => {
         const renames = [{ from: 'Anna', to: 'Anna Berg' }, { from: 'Lund', to: 'Bo Lund' }];
         expect(renameText('Anna Berg and Anna; Bo Lund and Lund', renames)).toBe('Anna Berg and Anna Berg; Bo Lund and Bo Lund');
+        expect(renameText('Anna Bergman', renames)).toBe('Anna Berg Bergman');
         expect(relabelText('Anna Berg asks Anna', new Map([['Anna', 'Anna Berg']]))).toBe('Anna Berg asks Anna Berg');
+    });
+
+    it('says why when the action record cannot be read, instead of reporting success', async () => {
+        const { c, r } = await unnamed();
+        await save(r, 'Bo Lund', 'Anna Berg');
+        const before = note(c);
+        vi.spyOn(r.actions, 'decided').mockResolvedValue(err('meeting-actions-other-device'));
+        expect(await r.processing.putNames(pathOf(c))).toEqual(err('meeting-actions-other-device'));
+        expect(note(c)).toBe(before);
     });
 
     it('unnamed steps get no owner from their words', async () => {

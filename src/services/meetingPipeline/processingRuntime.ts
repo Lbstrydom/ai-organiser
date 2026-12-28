@@ -1374,15 +1374,20 @@ export class ProcessingRuntime {
      * words or heading, its own blocks, a copy of the talk. False when that cannot be told.
      */
     async labelsLeft(notePath: string): Promise<boolean> {
+        const left = await this.namesLeft(notePath);
+        return left.ok && left.value;
+    }
+
+    private async namesLeft(notePath: string): Promise<Result<boolean>> {
         const text = await this.vault.readText(notePath);
         const identity = text.ok && text.value !== null ? isMeetingNote(text.value) : null;
         const names = this.deps.names?.();
-        if (!identity || !text.ok || text.value === null || !names) return false;
+        if (!identity || !text.ok || text.value === null || !names) return ok(false);
         const newest = new Map(names.confirmedLabels(identity.meetingId).map((c) => [c.label, c]));
-        if (newest.size === 0) return false;
+        if (newest.size === 0) return ok(false);
         const labels = [...newest.values()];
         const decided = await this.deps.actions().decided(identity.meetingId);
-        if (!decided.ok) return false;
+        if (!decided.ok) return err(decided.error);
         const mine = this.plugin.settings.meetingMyNames;
         const named = namedLabels(labels);
         const earlier = earlierNames(labels, names.knownActions(identity.meetingId).filed, []);
@@ -1390,12 +1395,14 @@ export class ProcessingRuntime {
         const tried = nameKeptActions(text.value, labels, mine, decided.value, service.rekeyCandidates(identity.meetingId), earlier).renamed;
         const rekeyable = await service.rekeyVerified(identity.meetingId, tried);
         const kept = nameKeptActions(text.value, labels, mine, decided.value, rekeyable, earlier).text;
-        return namedTalkCopy(namedBlocks(kept, named), new Map([...named, ...earlier])) !== text.value;
+        return ok(namedTalkCopy(namedBlocks(kept, named), new Map([...named, ...earlier])) !== text.value);
     }
 
     /** Put the saved names into a finished note that was named before: no name is typed again and no model is asked. */
-    putNames(notePath: string): Promise<Result<{ bottomKept?: BottomKept }>> {
-        return this.moveActions(notePath, { moves: [], learned: [] });
+    async putNames(notePath: string): Promise<Result<{ bottomKept?: BottomKept }>> {
+        // Decisions that cannot be read are not "nothing left to name": say why, and write nothing
+        const left = await this.namesLeft(notePath);
+        return left.ok ? this.moveActions(notePath, { moves: [], learned: [] }) : err(left.error);
     }
 
     /**
