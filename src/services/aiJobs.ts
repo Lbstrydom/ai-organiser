@@ -235,7 +235,7 @@ export function mainAiName(t: Translations, company: AdapterType | 'own-server')
 }
 
 /** One short line for beside a tick or an action: does it work as things are set, and if not, what does it need. In Azure, Azure comes first. */
-export function jobNeedText(t: Translations, answer: AiJobAnswer): string {
+export function jobNeedText(t: Translations, answer: AiJobAnswer, short = false): string {
     const way = answer.now;
     const listed = (ways: readonly AiWay[]): string[] =>
         ways.filter((w) => w.takes !== 'server' && w.takes !== 'consent').map((w) => companyName(w.company, true));
@@ -248,5 +248,5 @@ export function jobNeedText(t: Translations, answer: AiJobAnswer): string {
     if (there.length > 0) return t.aiJobs.keyNotChosen.replace('{companies}', oneOf(there));
     const names = listed(answer.add);
     if (names.length === 0) return t.aiJobs.notAvailable;
-    return (answer.add.some((w) => w.takes === 'main') ? t.aiJobs.needsMain : t.aiJobs.needsKey).replace('{companies}', oneOf(names));
+    return (answer.add.some((w) => w.takes === 'main') ? t.aiJobs.needsMain : short ? t.aiJobs.needs : t.aiJobs.needsKey).replace('{companies}', oneOf(names));
 }

@@ -80,5 +80,14 @@ export async function standingFor(plugin: AIOrganiserPlugin, file: TFile): Promi
         // The count the review window shows as "to review": another person's action is not in it.
         if (waitsForDecision(l) && !st?.final) undecided++;
     }
-    return { undecided, sentTasks: sent && plugin.settings.meetingActionsNoteLink === true };
+    return { undecided, sentTasks: sent && linksByPath(plugin.settings.sweepApprovals ?? [], file.path) };
+}
+
+/**
+ * Whether a task that was handed over carries a link to this note by its path: only such a link stops working when the note moves. A link
+ * made while filing was on goes by the meeting's id and is found anywhere. What is no longer on record is not warned about.
+ */
+export function linksByPath(approvals: ReadonlyArray<{ tasks: ReadonlyArray<{ wire?: { notes: string } }> }>, path: string): boolean {
+    const end = `&file=${encodeURIComponent(path)}`;
+    return approvals.some((a) => a.tasks.some((t) => t.wire?.notes.split('\n').some((line) => line.startsWith('obsidian://open?') && line.endsWith(end))));
 }

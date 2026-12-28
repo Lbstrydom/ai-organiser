@@ -31,7 +31,9 @@ export function lineText(all: Translations, line: AiLine, inAzure: boolean, shor
         case 'worked': return `${today ? t.workedToday : t.worked.replace('{date}', date)}. ${by}${unclear && unclear !== 'stopped' ? ` ${t.thisTime} ${toldText(all, unclear)}` : ''}`;
         case 'failed': return `${today ? t.failedToday : t.failed.replace('{date}', date)}. ${result?.failure && !short ? aiFailureText(all, result.failure) : ''}`.trim();
         case 'no-answer': return unclear ? `${t.noAnswer} ${toldText(all, unclear)}` : `${t.setUpOnly} ${by}`;
-        case 'missing': return `${t.missing}. ${jobNeedText(all, answer)}.`;
+        // The sign says it is missing. The main job takes nearly every company, so none is listed for it.
+        case 'missing': return line.job === 'text' && !answer.azure && answer.ready.length === 0 && answer.add.length > 0
+            ? `${all.aiJobs.needsAnyMain}.` : `${jobNeedText(all, answer, true)}.`;
         case 'impossible': return `${t.impossible}. ${answer.azure ? t.impossibleAzure : ''}`;
         default: return `${t.leftOut}.`;
     }

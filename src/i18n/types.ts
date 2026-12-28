@@ -3391,6 +3391,8 @@ export interface Translations {
         /** {companies}: "Gemini (Google) or OpenAI" */
         needsKey: string;
         needsMain: string;
+        needs: string;
+        needsAnyMain: string;
         needsAzure: string;
         offInAzure: string;
         notAvailable: string;
@@ -6456,6 +6458,8 @@ export interface Translations {
             changesTitle: string;
             leavesTitle: string;
             leavesDesc: string;
+            nothingSent: string;
+            nothingSentDesc: string;
             nowhere: string;
             toAzure: string;
             to: string;
