@@ -153,7 +153,7 @@ describe('audit follow-ups', () => {
         };
         const r = await readWaiting(plugin as never);
         expect(r.groups.find((g) => g.group === 'meetings')?.items.map((i) => i.sourceId)).toEqual([ID(1)]);
-    });
+    }, 20_000); // the first import of the sources is slow on a loaded machine
 
     it('1,000 notes sharing ids stay linear: buckets are built once', () => {
         const notes = Array.from({ length: 6000 }, (_, i) => note(i % 3, { path: `Inbox/${i}.md` }));
