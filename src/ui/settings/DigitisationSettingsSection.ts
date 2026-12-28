@@ -16,10 +16,6 @@ export class DigitisationSettingsSection extends BaseSettingSection {
             2
         );
 
-        // Info box
-        const info = containerEl.createEl('div', { cls: 'setting-item-description' });
-        info.createEl('p', { text: t?.description || 'Convert images of handwritten notes, whiteboards, and diagrams into structured Markdown and Mermaid diagrams.' });
-
         // Default mode setting
         new Setting(containerEl)
             .setName(t?.defaultMode || 'Default digitisation mode')

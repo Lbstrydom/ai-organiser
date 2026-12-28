@@ -67,7 +67,6 @@ export function registerCanvasCommands(plugin: AIOrganiserPlugin) {
             const defaultFolder = getCurrentNoteFolder(plugin);
             const folderPicker = new FolderScopePickerModal(plugin.app, plugin, {
                 title: plugin.t.canvas.chooseFolder,
-                description: plugin.t.canvas.chooseFolderDesc,
                 defaultFolder,
                 allowSkip: false,
                 allowNewFolder: true,
@@ -154,7 +153,6 @@ export function registerCanvasCommands(plugin: AIOrganiserPlugin) {
             const defaultFolder = getCurrentNoteFolder(plugin);
             const folderPicker = new FolderScopePickerModal(plugin.app, plugin, {
                 title: plugin.t.canvas.chooseFolder,
-                description: plugin.t.canvas.chooseFolderDesc,
                 defaultFolder,
                 allowSkip: false,
                 allowNewFolder: true,
@@ -209,7 +207,6 @@ export function registerCanvasCommands(plugin: AIOrganiserPlugin) {
                 const defaultFolder = getCurrentNoteFolder(plugin);
                 const folderPicker = new FolderScopePickerModal(plugin.app, plugin, {
                     title: plugin.t.canvas.chooseFolder,
-                    description: plugin.t.canvas.chooseFolderDesc,
                     defaultFolder,
                     allowSkip: false,
                     allowNewFolder: true,

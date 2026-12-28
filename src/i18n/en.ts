@@ -120,7 +120,7 @@ export const en: Translations = {
             apiEndpoint: "API endpoint",
             apiEndpointDesc: "API server URL",
             apiKey: "API key",
-            apiKeyDesc: "Your API key",
+            apiKeyDesc: "",
             debugMode: "Debug mode",
             debugModeDesc: "Show detailed logs in console",
             debugEnabled: "Debug on",
@@ -322,7 +322,6 @@ export const en: Translations = {
             azureFastModelClaudePlaceholder: "my-fast-claude-deployment"
         },
         minutes: {
-            description: "Generate structured meeting notes from transcripts.",
             outputFolder: "Output folder",
             outputFolderDesc: "Where to save meeting notes. A folder inside one of your inbox folders is used as written.",
             defaultTimezone: "Default timezone",
@@ -353,7 +352,6 @@ export const en: Translations = {
             diarisationDeepgram: "Deepgram"
         },
         kindle: {
-            description: "Import and manage your Kindle highlights and notes.",
             region: "Amazon region",
             regionDesc: "Your Amazon store region (affects notebook URL and cookie scope)",
             regionChangedCookiesCleared: "Region changed — Amazon cookies cleared. Please log in again.",
@@ -515,7 +513,7 @@ export const en: Translations = {
         },
         research: {
             provider: "Search provider",
-            providerDesc: "Which search API to use for web research",
+            providerDesc: "", // the name says it; the key keeps the row in the settings search
             apiKey: "API key",
             apiKeyDesc: "Your search provider API key (stored securely)",
             tavilyInfo: "Tavily: 1,000 free searches/month. Sign up at tavily.com",
@@ -528,7 +526,7 @@ export const en: Translations = {
             outputFolder: "Output folder",
             outputFolderDesc: "Subfolder under your plugin folder for research notes",
             defaultOutput: "Default output",
-            defaultOutputDesc: "Where to put research results by default",
+            defaultOutputDesc: "",
             includeCitations: "Include citations",
             includeCitationsDesc: "Add numbered source references to the synthesis",
             brightDataSection: "Deep extraction (Bright Data)",
@@ -696,7 +694,6 @@ export const en: Translations = {
         },
         semanticSearch: {
             usesKey: "Uses your key of {company}",
-            description: "Find related notes by meaning, not just keywords.",
             enableSemanticSearch: {
                 name: "Search by meaning",
                 description: "Find related notes and use vault content in AI responses"
@@ -795,7 +792,6 @@ export const en: Translations = {
             azureAutomatic: "Mobile uses Azure automatically — Azure works the same on mobile, so no fallback provider is needed."
         },
         bases: {
-            description: "Configure structured metadata for Obsidian Bases dashboards. These settings control how AI Organiser adds metadata properties to your notes.",
             enableStructuredMetadata: "Enable structured metadata",
             enableStructuredMetadataDesc: "Add structured metadata properties (summary, status, type, etc.) to notes during AI processing",
             autoDetectContentType: "Auto-detect content type",
@@ -813,7 +809,6 @@ export const en: Translations = {
             moveMarksButton: "Review",
         },
         export: {
-            description: "Export notes as word (.docx) or PowerPoint (.pptx) files.",
             outputFolder: "Output folder",
             outputFolderDesc: "Where to save exported documents",
             themeHeader: "Export theme",
@@ -830,7 +825,6 @@ export const en: Translations = {
             fontSizeDesc: "Point size for body text. Headings scale proportionally.",
         },
         newsletter: {
-            description: "Fetch newsletters from Gmail and create AI-summarized digests in your vault.",
             enabled: "Enable newsletter digest",
             scriptUrl: "Apps script URL",
             scriptUrlDesc: "Paste the web app URL from your deployed apps script",
@@ -964,7 +958,6 @@ export const en: Translations = {
             },
         },
         audioNarration: {
-            description: "Generate spoken-audio mp3 files of your notes.",
             azureNote: "Your company's Azure can read notes aloud when it has a voice for it. In the settings, open Your AI and see Listen to notes there: it says what you can do.",
             voice: "Voice",
             voiceDesc: "Gemini built-in voice for narration.",
@@ -1140,7 +1133,6 @@ export const en: Translations = {
             getApiKey: "Get an API key"
         },
         digitisation: {
-            description: "Turns pictures of handwriting, diagrams and whiteboards into text in your note.",
             defaultMode: "Default mode",
             defaultModeDesc: "What your pictures show most often",
             resetToDefault: "Reset to default",
@@ -1368,7 +1360,6 @@ export const en: Translations = {
         slideChecksDesc: "Show the code checks that are confirmed as reliable (for example a count that disagrees with its list) in the slide quality panel. Checks still being calibrated are only counted in the background.",
     },
     canvas: {
-        settingsDescription: "Create visual canvases from note context, related notes, and tag clusters.",
         outputFolder: "Canvas output folder",
         outputFolderDesc: "Where to save generated canvas files",
         openAfterCreate: "Open after create",
@@ -1393,7 +1384,6 @@ export const en: Translations = {
         edgeRelated: "Related",
         edgeLooselyRelated: "Loosely related",
         chooseFolder: "Save canvas",
-        chooseFolderDesc: "Choose where to save the canvas"
     },
 
     digitisation: {
@@ -1994,11 +1984,10 @@ export const en: Translations = {
         },
         translate: {
             title: "Translate note",
-            description: "Select the target language for translation. The entire note content will be translated.",
+            description: "The entire note content will be translated.",
             markedTitle: "Translate the marked text",
             markedDescription: "Only the text you marked is translated. The translation takes its place.",
             languageLabel: "Target language",
-            languageDesc: "The language to translate the note into",
             translateButton: "Translate",
             insertAtCursor: "Add to my note",
             insertAtCursorDesc: "Add translation at cursor instead of replacing note"
@@ -2270,12 +2259,10 @@ export const en: Translations = {
             title: "Make flashcards",
             description: "Generate flashcards from the current note and export to your preferred format.",
             sourceLabel: "Source",
-            sourceDesc: "Where to get the content for flashcard generation",
             sourceCurrent: "Current note",
             sourceMultiNote: "Multiple notes",
             sourceScreenshot: "Screenshot",
             styleLabel: "Card style",
-            styleDesc: "Choose between standard q&a or multiple choice format",
             formatLabel: "Export format",
             destinationLabel: "Save to",
             destinationDesc: "Where to save the generated flashcards",
@@ -3528,7 +3515,6 @@ export const en: Translations = {
         fieldChair: "Chair",
         // Phase 2 TRA: Style + meeting context
         fieldStyle: "Minutes style",
-        fieldStyleDesc: "Choose the output format",
         fieldMeetingContext: "Meeting context",
         fieldMeetingContextDesc: "Type of meeting \u2014 affects formality and emphasis",
         contextInternal: "Internal team meeting",
@@ -3542,7 +3528,6 @@ export const en: Translations = {
         agendaLoadedRaw: "Document loaded (extraction unavailable — raw text pasted)",
         fieldTranscript: "Transcript",
         fieldTranscriptLoadText: "Load transcript text",
-        fieldTranscriptDesc: "Paste or edit the transcript text",
         fieldTranscriptLoad: "Load from vault",
         fieldDualOutput: "Generate external version",
         fieldDualOutputDesc: "Creates sanitized version for external sharing",
@@ -3602,7 +3587,6 @@ export const en: Translations = {
         errorAudioNotFound: "Audio file not found",
         // Audio attach helper (plan F1)
         audioSectionHeading: "Audio",
-        audioSectionDescription: "Attach an audio file, pick one from your vault, or record now",
         audioAttachFile: "Attach file…",
         audioPickVault: "Pick from vault…",
         audioRecordNow: "Record",

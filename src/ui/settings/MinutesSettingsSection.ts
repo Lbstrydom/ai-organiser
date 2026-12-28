@@ -19,13 +19,6 @@ export class MinutesSettingsSection extends BaseSettingSection {
         const t = this.plugin.t;
         this.createSectionHeader(this.plugin.t.features.minutes.label, 'clipboard-check');
 
-        if (t.settings.minutes?.description) {
-            this.containerEl.createEl('p', {
-                text: t.settings.minutes.description,
-                cls: 'setting-item-description'
-            });
-        }
-
         const el = this.containerEl;
         const mp = t.meetingPipeline;
         // Notes made from imported recordings: only where that is on

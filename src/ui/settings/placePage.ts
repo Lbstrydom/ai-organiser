@@ -29,7 +29,8 @@ export async function drawPage(plugin: AIOrganiserPlugin, tab: AIOrganiserSettin
     el.createEl('p', { text: p.pages[page.id].desc, cls: 'setting-item-description' });
 
     drawNeeds(plugin, tab, el, page, look, first);
-    for (const id of page.sections) await drawSection(plugin, tab, el, id, page.id === 'privacy');
+    // The protected folders' first row already carries the name.
+    for (const id of page.sections) await drawSection(plugin, tab, el, id, page.id === 'privacy' && id !== 'sub-protected-folders');
     for (const id of page.folds) await drawFold(plugin, tab, el, id);
 
     const isOn = (id: FeatureId): boolean => isFeatureEnabled(settings, id);

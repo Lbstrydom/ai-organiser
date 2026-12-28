@@ -147,12 +147,6 @@ function renderInto(
         text: t.audioSectionHeading || 'Audio',
     });
 
-    const desc = root.createDiv({
-        cls: 'ai-organiser-audio-attach-description',
-        text: t.audioSectionDescription || 'Attach an audio file, pick one from your vault, or record now',
-    });
-    desc.toggleClass('ai-organiser-text-muted', true);
-
     // ---- Action trio ----
     const trio = root.createDiv({ cls: 'ai-organiser-audio-attach-trio' });
     const trioDisabled = options.state.kind === 'picking';

@@ -31,7 +31,6 @@ export class ResearchSettingsSection extends BaseSettingSection {
         // Search Provider
         new Setting(this.containerEl)
             .setName(rt.provider || 'Search provider')
-            .setDesc(rt.providerDesc || 'Which search API to use for web research')
             .addDropdown(dd => {
                 for (const way of waysFor('web-research')) {
                     dd.addOption(way.route, way.company === 'claude' ? rt.claudeWebSearch : companyName(way.company));
@@ -140,7 +139,6 @@ export class ResearchSettingsSection extends BaseSettingSection {
 
         new Setting(this.containerEl)
             .setName(rt.defaultOutput || 'Default output')
-            .setDesc(rt.defaultOutputDesc || 'Where to put research results by default')
             .addDropdown(dd => {
                 dd.addOption('cursor', 'Insert at Cursor');
                 dd.addOption('section', 'Add as section');

@@ -60,14 +60,7 @@ export class KindleSettingsSection extends BaseSettingSection {
 
         this.createSectionHeader(this.plugin.t.features.kindle.label, 'book-open', 2);
 
-        // Description with desktop-only badge when applicable
-        const descText = Platform.isMobile
-            ? t.settings.kindle.description
-            : `${t.settings.kindle.description} ${t.settings.kindle.desktopSignIn}`;
-        this.containerEl.createEl('p', {
-            text: descText,
-            cls: 'setting-item-description'
-        });
+        if (!Platform.isMobile) this.containerEl.createEl('p', { text: t.settings.kindle.desktopSignIn, cls: 'setting-item-description' });
 
         this.scribeSettings();
 

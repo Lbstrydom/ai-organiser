@@ -15,13 +15,6 @@ export class ExportSettingsSection extends BaseSettingSection {
         const t = this.plugin.t;
         this.createSectionHeader(this.plugin.t.features.export.label, 'file-output', 2);
 
-        if (t.settings.export?.description) {
-            this.containerEl.createEl('p', {
-                text: t.settings.export.description,
-                cls: 'setting-item-description'
-            });
-        }
-
         // Output folder — browse-style picker. Displays the resolved full path;
         // stores the subfolder relative to the output-root (prefix stripped).
         const pluginPrefix = `${getEffectiveOutputRoot(this.plugin.settings)}/`;

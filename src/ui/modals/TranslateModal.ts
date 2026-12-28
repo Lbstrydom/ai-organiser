@@ -47,7 +47,6 @@ export class TranslateModal extends Modal {
         // Language selection dropdown (exclude 'auto' option)
         new Setting(contentEl)
             .setName(this.t.modals.translate?.languageLabel || 'Target language')
-            .setDesc(this.marked ? '' : this.t.modals.translate.languageDesc)
             .addDropdown(dropdown => {
                 for (const lang of COMMON_LANGUAGES) {
                     if (lang.code !== 'auto') {
