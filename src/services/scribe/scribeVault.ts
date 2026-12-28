@@ -71,6 +71,7 @@ export function createScribeNotes(plugin: AIOrganiserPlugin): NotePort {
         edit: (path, baseline, recompute) => applyNoteEdit(plugin, {
             kind: 'composite', filePath: path, baseline, recompute: (current) => ok({ content: recompute(current) }),
         }, { review: false }),
+        resolve: (link, notePath) => plugin.app.metadataCache.getFirstLinkpathDest(link, notePath)?.path ?? null,
         async picture(notePath, name, bytes) {
             const note = notePath.slice(notePath.lastIndexOf('/') + 1).replace(/\.md$/, '');
             const folder = normalizePath(`${folderOf(notePath)}/attachments/${note}`);

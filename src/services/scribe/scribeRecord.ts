@@ -30,6 +30,8 @@ export interface Block {
     unread?: boolean;
     /** Hash of the block's text as written, to tell whether the person has changed it. */
     written?: string;
+    /** The same with its picture links naming the file alone; absent in records of earlier versions */
+    words?: string;
     /** This page was added to on the Kindle, and that block took its place (the time of the file that did). */
     supersededBy?: string;
     supersededAt?: number;

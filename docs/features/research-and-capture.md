@@ -301,6 +301,7 @@ The second Kindle route: PDFs that a Kindle Scribe shares to a Drive for desktop
 - The `(n)` in a file name is never trusted. A book is its ASIN; a notebook is its name and at least one shared page, else the person is asked.
 - Pages are compared by the embedded picture, never a rendering.
 - Every block stands between `aio:scribe` markers; an id in the note is never written again, so a lost record doubles nothing. Nothing outside the markers is changed, and a block the person edited is kept, with the new reading below.
+- "Unchanged" is asked of `unchanged` (`scribeNote.ts`) only: Obsidian rewrites a block's picture links when the pictures move, so the folder of the block's own pictures is looked past, and nothing else. What cannot be shown to be unchanged is changed. Filing moves the note alone; its pictures stay, and their full-path links keep working.
 - A note is found by what it records (ASIN or notebook id), wherever it was filed. Before a first note of a book, notes another importer made (ASIN property or link, never the title) are offered; nothing is added to one without that click.
 - Order of work: AI readings saved, pictures, note, record. A cancel or failure never pays twice.
 - AI only after a click that says how many pages go to which company; highlights are copied by code.

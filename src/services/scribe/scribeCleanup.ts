@@ -10,7 +10,7 @@ import { readBounded, type ListedFile } from '../localFolder/sourceFolder';
 import { MAX_SCRIBE_BYTES } from './scribeDocument';
 import { findBlocks } from './scribeNote';
 import type { Hash } from './scribePlan';
-import { writtenText } from './scribeNote';
+import { unchanged, type FoundBlock, type ResolveLink } from './scribeNote';
 import type { ScribeRecord } from './scribeRecord';
 
 export interface FolderFile extends ListedFile { sha: string }
@@ -19,18 +19,18 @@ export interface FolderFile extends ListedFile { sha: string }
  * The copies that may be offered: read by this plugin and unchanged since, everything in them written to a note that still
  * holds it, and a newer copy of the same book or notebook imported and still in the folder. The newest is never offered.
  */
-export async function removable(record: ScribeRecord, folder: readonly FolderFile[], noteContent: NoteContent, hash: Hash): Promise<FolderFile[]> {
-    return (await sortCopies(record, folder, noteContent, hash)).offer;
+export async function removable(record: ScribeRecord, folder: readonly FolderFile[], noteContent: NoteContent, hash: Hash, resolve: ResolveLink = () => null): Promise<FolderFile[]> {
+    return (await sortCopies(record, folder, noteContent, hash, resolve)).offer;
 }
 
 type NoteContent = (path: string, sourceId: string, kind: 'book' | 'notebook') => Promise<string | null>;
 export interface KeptCopy { name: string; why: 'incomplete' | 'unread' | 'changed' }
 
 /** The older copies, split into those that may be offered and those that stay, with the reason. */
-export async function sortCopies(record: ScribeRecord, folder: readonly FolderFile[], noteContent: NoteContent, hash: Hash): Promise<{ offer: FolderFile[]; kept: KeptCopy[] }> {
+export async function sortCopies(record: ScribeRecord, folder: readonly FolderFile[], noteContent: NoteContent, hash: Hash, resolve: ResolveLink = () => null): Promise<{ offer: FolderFile[]; kept: KeptCopy[] }> {
     const offer: FolderFile[] = [];
     const kept: KeptCopy[] = [];
-    const notes = new Map<string, Map<string, string> | null>();
+    const notes = new Map<string, Map<string, FoundBlock> | null>();
     for (const file of folder) {
         const entry = record.files[file.sha];
         const source = entry ? record.sources[entry.sourceId] : undefined;
@@ -40,27 +40,28 @@ export async function sortCopies(record: ScribeRecord, folder: readonly FolderFi
         if (!entry.complete || entry.ids.length === 0) { kept.push({ name: file.name, why: 'incomplete' }); continue; }
         if (!notes.has(entry.sourceId)) {
             const content = await noteContent(source.notePath, entry.sourceId, source.kind);
-            const texts = new Map<string, string>();
-            for (const found of findBlocks(content ?? '')) {
-                const text = await hash(writtenText(found.body));
-                for (const mark of found.marks) texts.set(mark.id, text);
-            }
-            notes.set(entry.sourceId, content === null ? null : texts);
+            const byId = new Map<string, FoundBlock>();
+            for (const found of findBlocks(content ?? '')) for (const mark of found.marks) byId.set(mark.id, found);
+            notes.set(entry.sourceId, content === null ? null : byId);
         }
         const inNote = notes.get(entry.sourceId);
         if (!inNote) { kept.push({ name: file.name, why: 'changed' }); continue; }
         const blocks = new Map(source.blocks.map((b) => [b.id, b]));
         let unread = false;
-        const safe = entry.ids.every((id) => {
+        let safe = true;
+        for (const id of entry.ids) {
             const block = blocks.get(id);
-            if (!block) return false;
+            if (!block) { safe = false; break; }
             // A page that was added to is held by the block that took its place.
             let holder = block;
             for (let hops = 0; holder.supersededBy && hops < blocks.size; hops++) holder = blocks.get(holder.supersededBy) ?? holder;
             if (holder.unread) unread = true;
             // Emptied or edited text is no proof: the older copy stays.
-            return !holder.unread && !holder.supersededBy && holder.written !== undefined && inNote.has(id) && inNote.get(holder.id) === holder.written;
-        });
+            const there = inNote.get(holder.id);
+            const same = !holder.unread && !holder.supersededBy && inNote.has(id) && there !== undefined
+                && await unchanged(holder, there, { notePath: source.notePath, recordedPath: source.notePath, resolve }, hash);
+            if (!same) { safe = false; break; }
+        }
         if (safe) offer.push(file);
         else kept.push({ name: file.name, why: unread ? 'unread' : 'changed' });
     }

@@ -12,7 +12,7 @@ import type { ScribePictures } from './scribeDocument';
 import type { BookItem, ParsedBook, ParsedNotebook } from './scribeParse';
 import { baseName, planFile, type Hash, type Planned } from './scribePlan';
 import {
-    applyUpdate, continues, crossedOutMaths, findBlocks, itemBody, pageBody, renderBlock, safeReading, writtenText,
+    applyUpdate, continues, crossedOutMaths, findBlocks, itemBody, pageBody, renderBlock, safeReading, unchanged, wordsOf, writtenText, type ResolveLink,
     type NoteBlock, type NoteUpdate,
 } from './scribeNote';
 import type { Block, RecordPort, ScribeRecord, Source } from './scribeRecord';
@@ -37,6 +37,7 @@ export interface NotePort {
     edit(path: string, baseline: string, recompute: (current: string) => string): Promise<Result<void>>;
     /** Create a picture unless one is already there; returns its vault path. */
     picture(notePath: string, fileName: string, bytes: Uint8Array): Promise<Result<string>>;
+    resolve: ResolveLink;
 }
 
 export interface ImportEnv {
@@ -330,8 +331,8 @@ async function updateNote(env: ImportEnv, plan: SourcePlan, path: string, built:
     const expectedOf = async (id: string): Promise<string | undefined> => {
         const block = found.find((f) => f.marks.some((m) => m.id === id && !m.superseded));
         if (!block) return undefined;
-        const text = writtenText(block.body);
-        return recorded.get(id)?.written === (await env.hash(text)) ? text : undefined;
+        const at = { notePath: path, recordedPath: plan.source?.notePath ?? path, resolve: env.notes.resolve };
+        return (await unchanged(recorded.get(id), block, at, env.hash)) ? writtenText(block.body) : undefined;
     };
 
     // A note that will not say that an AI read it says so inside the first new reading: nothing else of it changes. A
@@ -388,10 +389,10 @@ async function updateNote(env: ImportEnv, plan: SourcePlan, path: string, built:
 
 async function commit(env: ImportEnv, plan: SourcePlan, path: string, built: readonly Built[]): Promise<Result<void>> {
     const content = await env.notes.read(path);
-    const hashes = new Map<string, string>();
+    const hashes = new Map<string, { written: string; words: string }>();
     for (const found of findBlocks(content)) {
-        const hash = await env.hash(writtenText(found.body));
-        for (const mark of found.marks) if (!mark.superseded) hashes.set(mark.id, hash);
+        const both = { written: await env.hash(writtenText(found.body)), words: await env.hash(wordsOf(found.body, found.marks)) };
+        for (const mark of found.marks) if (!mark.superseded) hashes.set(mark.id, both);
     }
     const made = new Map<Built, string>();
     for (const b of built) made.set(b, await env.hash(writtenText(b.block.body)));
@@ -404,11 +405,11 @@ async function commit(env: ImportEnv, plan: SourcePlan, path: string, built: rea
                 const fields = { fp, kind, ...(place !== undefined ? { place } : {}), ...(color ? { color } : {}), ...(date ? { date } : {}), ...(shape ? { shape } : {}), ...(thumb ? { thumb } : {}) };
                 // Text that is not exactly what the import made (the person's words stayed in it) is never its own to replace later.
                 const inNote = hashes.get(task.id);
-                const written = inNote === undefined ? undefined : inNote === made.get(b) ? inNote : '';
+                const written = inNote === undefined ? undefined : inNote.written === made.get(b) ? inNote : { written: '', words: '' };
                 const before = blocks.get(task.id);
                 // An unchanged retry that failed again, or a block the person edited, keeps what was recorded.
                 if (b.task.retry && b.unread && !b.declined) continue;
-                blocks.set(task.id, { ...fields, ...before, id: task.id, ...(written !== undefined ? { written } : {}), ...(b.unread ? { unread: true } : { unread: undefined }) });
+                blocks.set(task.id, { ...fields, ...before, id: task.id, ...written, ...(b.unread ? { unread: true } : { unread: undefined }) });
                 if (task.replaces) {
                     const gone = blocks.get(task.replaces.id);
                     if (gone) blocks.set(gone.id, { ...gone, supersededBy: task.id, supersededAt: task.file.mtime });

@@ -233,7 +233,7 @@ export class ScribeRuntime {
         state.problem ??= this.problem;
         const after = await this.record.load();
         if (after.ok) {
-            const copies = await sortCopies(after.value, this.folder, this.noteContent, hashText);
+            const copies = await sortCopies(after.value, this.folder, this.noteContent, hashText, this.notes.resolve);
             state.tidy = copies.offer;
             state.kept = copies.kept;
         }
@@ -401,7 +401,7 @@ export class ScribeRuntime {
             await this.readFolder(emptyState());
             const loaded = await this.record.load();
             if (!loaded.ok) return err<{ moved: number; left: string[] }>(loaded.error);
-            const offered = await removable(loaded.value, this.folder, this.noteContent, hashText);
+            const offered = await removable(loaded.value, this.folder, this.noteContent, hashText, this.notes.resolve);
             let moved = 0;
             const left: string[] = [];
             // Only the copies the person was shown.
