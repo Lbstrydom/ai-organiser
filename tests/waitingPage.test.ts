@@ -124,3 +124,20 @@ describe('two pages open at once', () => {
         expect(b.el.contains(document.activeElement)).toBe(false);
     });
 });
+
+describe('the trash sign on Notes to file', () => {
+    const toFile: ProcessItem = { sourceId: 'n', group: 'filing', title: 'Bake sale', actions: ['file', 'open'], route: { type: 'file-note', path: 'Inbox/n.md' }, path: 'Inbox/n.md' };
+
+    it('stands last on a row that can be filed, as a sign with a name, and never on the main button', async () => {
+        const { el } = await open({ groups: [{ group: 'filing', items: [toFile] }], ...base });
+        const buttons = Array.from(el.querySelectorAll('li button'));
+        expect(buttons.map((b) => b.textContent)).toEqual(['File', 'Open', '']);
+        const trash = buttons[2];
+        expect([trash.getAttribute('aria-label'), trash.classList.contains('mod-cta')]).toEqual(['Trash', false]);
+    });
+
+    it('is not on a meeting whose actions are not decided', async () => {
+        const { el } = await open({ groups: [{ group: 'meetings', items: [meeting(1)] }], ...base });
+        expect(el.querySelector('.ai-organiser-row-trash')).toBeNull();
+    });
+});

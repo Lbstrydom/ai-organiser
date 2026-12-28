@@ -10290,6 +10290,9 @@
 .ai-organiser-action-row-text { min-width: 0; flex: 1 1 12em; }
 .ai-organiser-action-row-title { font-weight: var(--font-semibold); overflow-wrap: anywhere; }
 .ai-organiser-action-row-buttons { display: flex; flex-wrap: wrap; gap: var(--size-4-1); }
+.ai-organiser-action-row-buttons .ai-organiser-row-trash { color: var(--text-muted); margin-left: var(--size-4-1); }
+.ai-organiser-action-row-buttons .ai-organiser-row-trash:hover, .ai-organiser-action-row-buttons .ai-organiser-row-trash:focus-visible { color: var(--text-error); }
+.is-mobile .ai-organiser-action-row-buttons .ai-organiser-row-trash { min-width: 44px; min-height: 44px; }
 
 /* Narrow screens: rows of controls wrap instead of pushing the window wider than the screen */
 .ai-organiser-wrap-row { flex-wrap: wrap; }

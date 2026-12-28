@@ -133,21 +133,17 @@ describe('in the filing window', () => {
     });
     it('put in the trash after all: the link goes too', async () => {
         add.mockResolvedValue(result('link'));
-        file.mockResolvedValue({ ok: true, value: { kind: 'trashed' } });
+        file.mockResolvedValue({ ok: true, value: { kind: 'trashed', receipt: { links: 0, meeting: false } } });
         filing(); await choose();
         pageButton('Trash').click();
-        await vi.waitFor(() => expect(has(T.filing.cancel)).toBe(true));
-        pageButton(T.filing.trashConfirm).click();
         await vi.waitFor(() => expect(openWindows).toHaveLength(0));
         expect([file.mock.calls.length, undo.mock.calls.length, openWindows.length]).toEqual([1, 1, 0]);
     });
     it('put in the trash, and the link could not go: that is said', async () => {
         add.mockResolvedValue(result('link')); undo.mockResolvedValue({ ok: false, error: 'add-undo-target-changed' });
-        file.mockResolvedValue({ ok: true, value: { kind: 'trashed' } });
+        file.mockResolvedValue({ ok: true, value: { kind: 'trashed', receipt: { links: 0, meeting: false } } });
         filing(); await choose();
         pageButton('Trash').click();
-        await vi.waitFor(() => expect(has(T.filing.cancel)).toBe(true));
-        pageButton(T.filing.trashConfirm).click();
         await vi.waitFor(() => expect(h.notices.some((n) => typeof n === 'string' && n.includes(describeError(T, 'add-undo-target-changed').message))).toBe(true));
     });
     it('a refusal is said in the window, which stays usable', async () => {

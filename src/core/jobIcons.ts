@@ -14,6 +14,7 @@ export const JOB_ICONS = {
     improve: 'sparkles',
     keep: 'bookmark-plus',
     fileNote: 'folder-input',
+    trash: 'trash-2',
     waiting: 'list-todo',
     listen: 'volume-2',
     setup: 'settings',

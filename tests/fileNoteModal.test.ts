@@ -138,17 +138,10 @@ describe('the filing window', () => {
         expect(el.querySelector('[role="status"]')!.textContent).toContain('already has a note with the same name');
     });
 
-    it('trash asks first and only the second yes moves it; Cancel goes back', async () => {
-        fileNoteMock.mockResolvedValue({ ok: true, value: { kind: 'trashed' } });
+    it('trash is one click: the note as it is now goes, with its hash', async () => {
+        fileNoteMock.mockResolvedValue({ ok: true, value: { kind: 'trashed', receipt: { links: 0, meeting: false } } });
         const { el } = open();
         named(el, 'Trash').click();
-        await vi.waitFor(() => expect(el.textContent).toContain('Move this note to the trash?'));
-        expect(fileNoteMock).not.toHaveBeenCalled();
-        named(el, 'Cancel').click();
-        expect(named(el, 'Trash')).toBeDefined();
-        named(el, 'Trash').click();
-        await vi.waitFor(() => expect(named(el, 'Move to trash')).toBeDefined());
-        named(el, 'Move to trash').click();
         await vi.waitFor(() => expect(fileNoteMock).toHaveBeenCalledTimes(1));
         expect(fileNoteMock.mock.calls[0][1]).toMatchObject({ to: { type: 'trash' } });
     });
@@ -209,16 +202,8 @@ describe('review: failures are not hidden, and the window is clear', () => {
         expect(fileHere.filter((b) => b.classList.contains('mod-cta'))).toHaveLength(1);
     });
 
-    it('15. the trash question focuses Cancel, not Move to trash', async () => {
-        const { el } = open();
-        document.body.appendChild(el);
-        named(el, 'Trash').click();
-        await vi.waitFor(() => expect(named(el, 'Move to trash')).toBeDefined());
-        expect(document.activeElement).toBe(named(el, 'Cancel'));
-    });
-
     it('16. a trashed note offers Next in its notice, and does not open the next window by itself', async () => {
-        fileNoteMock.mockResolvedValue({ ok: true, value: { kind: 'trashed' } });
+        fileNoteMock.mockResolvedValue({ ok: true, value: { kind: 'trashed', receipt: { links: 0, meeting: false } } });
         const next = vi.fn();
         const file = createTFile('0 Inbox/Scoring workshop.md') as TFile & { stat: unknown };
         file.stat = { ctime: 0, mtime: 0, size: 1 };
@@ -228,12 +213,10 @@ describe('review: failures are not hidden, and the window is clear', () => {
         modal.open();
         const el = (modal as unknown as { contentEl: HTMLElement }).contentEl;
         named(el, 'Trash').click();
-        await vi.waitFor(() => expect(named(el, 'Move to trash')).toBeDefined());
-        named(el, 'Move to trash').click();
         await vi.waitFor(() => expect(notices).toHaveLength(1));
         expect(next).not.toHaveBeenCalled();
         const frag = notices[0] as DocumentFragment;
-        expect(Array.from(frag.querySelectorAll('button')).some((b) => b.textContent === 'Next')).toBe(true);
+        expect(Array.from(frag.querySelectorAll('button')).map((b) => b.textContent)).toEqual(['Undo', 'Next']);
     });
 
     it('9 and 10. says what stays on the list, and that earlier Google Tasks links stop working, only when true', async () => {
@@ -327,12 +310,10 @@ describe('a meeting with actions still open: clear them or review them from the 
         named(el, T.meetingPipeline.nothingToTrack).click();
         await flush();
         s.releaseReviewed.mockImplementation(async (p: string[]) => { s.calls.push('release ' + p.join()); noteText = 'aio-actions: reviewed'; return { ok: true, value: { meetings: [], pending: 0 } }; });
+        fileNoteMock.mockResolvedValue({ ok: true, value: { kind: 'trashed', receipt: { links: 0, meeting: true } } });
         named(el, 'Trash').click();
-        await vi.waitFor(() => expect(el.textContent).toContain(T.filing.trashAsk));
-        expect(s.calls.at(-1)).toBe('release 0 Inbox/Scoring workshop.md');
-        fileNoteMock.mockResolvedValue({ ok: true, value: { kind: 'trashed' } });
-        named(el, T.filing.trashConfirm).click();
         await vi.waitFor(() => expect(fileNoteMock).toHaveBeenCalled());
+        expect(s.calls.at(-1)).toBe('release 0 Inbox/Scoring workshop.md');
         const { buildSnapshot } = await import('../src/services/inboxSweep/noteSnapshot');
         const sent = fileNoteMock.mock.calls[0][1] as { to: { expectedHash: string } };
         expect(sent.to.expectedHash).toBe((await buildSnapshot('0 Inbox/Scoring workshop.md', 'aio-actions: reviewed', '')).contentHash);
