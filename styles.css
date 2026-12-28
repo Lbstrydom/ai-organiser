@@ -9802,6 +9802,14 @@
     margin-bottom: var(--size-4-3);
 }
 
+/* Empty until a reload is due: no bar then. Not display:none, so the status region stays announced. */
+.ai-organiser-reload-pending:empty {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+}
+
 /* An inline problem with a field, in the error colour, empty (and so invisible) when the value is fine. */
 .ai-organiser-field-problem {
     color: var(--text-error);

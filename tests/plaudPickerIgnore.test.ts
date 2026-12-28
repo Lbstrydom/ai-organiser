@@ -64,17 +64,17 @@ async function open(over: Over = {}) {
 beforeEach(() => { installObsidianDomShims(); });
 afterEach(() => { document.body.replaceChildren(); });
 
-it('ignores every ticked row in one go, imports nothing, and lists them under Show ignored', async () => {
+it('ignores every ticked row in one go, imports nothing, and lists them under Show dismissed', async () => {
     const service = await open();
     expect(document.body.textContent).toContain('Nothing changes in Plaud.');
     expect(control('hide-ticked')[0].disabled).toBe(true);
     for (const i of [0, 2]) document.body.querySelectorAll<HTMLInputElement>('input[data-control="select"]')[i].click();
-    expect(control('hide-ticked')[0].textContent).toBe('Ignore 2');
+    expect(control('hide-ticked')[0].textContent).toBe('Dismiss 2');
     control('hide-ticked')[0].click();
     await flush();
     expect(service.declineMany.mock.calls.map(([l]) => l.map((r) => r.id))).toEqual([['a', 'c']]);
     expect(service.importMany).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain('Show ignored');
+    expect(document.body.textContent).toContain('Show dismissed');
     expect(document.body.querySelectorAll('input[data-control="select"]')).toHaveLength(1);
 });
 

@@ -1,6 +1,6 @@
 /**
  * SetupStatusRow: the one row at the top of a feature's settings section.
- * Shows `Not set up`, `Ready` or `Needs attention` (with the reason) plus a single
+ * Shows `Not set up`, `Ready` or `Needs attention` (with the reason), or `Not finished`, plus a single
  * "Set up" / "Review setup" button. The state is computed by `evaluateSetup`; this file
  * only renders it.
  */
@@ -8,7 +8,7 @@ import { Setting } from 'obsidian';
 import type { Translations } from '../../i18n/types';
 import type { SetupEvaluation, SetupState } from '../../core/setupState';
 
-/** Plain text for a state. Exported so tests and other surfaces use the same words. */
+/** Plain text for a state (with a full evaluation, use statusText). Exported so tests and other surfaces use the same words. */
 export function statusLabel(t: Translations, state: SetupState): string {
     switch (state) {
         case 'ready': return t.setup.statusReady;
@@ -19,6 +19,8 @@ export function statusLabel(t: Translations, state: SetupState): string {
 
 /** Status text with the reason appended when there is one. */
 export function statusText(t: Translations, evaluation: SetupEvaluation): string {
+    // "Not set up: Setup was not finished." says it twice.
+    if (evaluation.state !== 'ready' && evaluation.reason === 'incomplete') return t.setup.statusNotFinished;
     const base = statusLabel(t, evaluation.state);
     if (evaluation.state === 'ready' || !evaluation.reason) return base;
     return `${base}: ${t.setup.reasons[evaluation.reason]}`;
