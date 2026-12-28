@@ -132,7 +132,8 @@ export class MeetingProcessingQueue {
     private runnable(): JournalEntry[] {
         return Object.values(this.p.journal.get().entries)
             .filter((e) => e.stage === 'queued' || e.stage === 'transcribed' || e.stage === 'generated' || hasAutoAttempts(e))
-            .filter((e) => !this.waitingLarge.has(e.plaudId))
+            // A note being made again is not worked on before there is a note to write into
+            .filter((e) => !this.waitingLarge.has(e.plaudId) && e.again !== 'stub')
             .sort((a, b) => a.at.localeCompare(b.at));
     }
 
