@@ -168,7 +168,7 @@ export function meetingActionsButtonExtension(deps: ActionsButtonDeps) {
                     const id = lineBlockId(line.text);
                     const mark = id === null ? undefined : marks.lines.get(id);
                     // A line edited since the mark was worked out says nothing until it has been looked at again
-                    if (mark && line.text.includes(mark.text)) found.push({ at: line.to, side: 1, widget: new MarkWidget(line.text, marks, words, mark.state) });
+                    if (mark && mark.line === line.text) found.push({ at: line.to, side: 1, widget: new MarkWidget(line.text, marks, words, mark.state) });
                 }
             }
             for (const f of found.sort((a, b) => a.at - b.at || a.side - b.side)) builder.add(f.at, f.at, Decoration.widget({ widget: f.widget, side: f.side }));

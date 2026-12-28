@@ -328,7 +328,7 @@ export class MeetingActionsService {
             if (!read.ok) return null;
             const note = this.scannedNote(found, true);
             const ledger = await this.healRelabels(found.id, note.parsed.lines, read.value, true);
-            return noteMarks(note, ledger, this.meetingTasks(), this.elsewhere, !this.decisionsMayBeMissing() && !this.unread);
+            return noteMarks(text, note, ledger, this.meetingTasks(), this.elsewhere, !this.decisionsMayBeMissing() && !this.unread);
         });
     }
 

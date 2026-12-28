@@ -25,7 +25,7 @@ const ATTENTION: ReadonlySet<MarkState> = new Set(['failed', 'unknown', 'changed
 export function markSpan(doc: Document, line: string, marks: NoteMarks, words: MarkWords): HTMLElement | null {
     const id = lineBlockId(line);
     const mark = id === null ? undefined : marks.lines.get(id);
-    if (!mark || !line.includes(mark.text)) return null;
+    if (!mark || mark.line !== line) return null;
     const span = doc.createElement('span');
     span.className = ATTENTION.has(mark.state) ? 'ai-organiser-action-mark is-attention' : 'ai-organiser-action-mark';
     span.textContent = words.states[mark.state];

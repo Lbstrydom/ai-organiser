@@ -34,6 +34,7 @@ import { registerNamesMissingLine } from './ui/namesMissingLine';
 import { meetingActionsButtonExtension, meetingActionsButtonPostProcessor, refreshActionButtons, type ActionsButtonDeps } from './ui/meetingActionsButton';
 import { ActionMarks } from './ui/meetingActionMarks';
 import { markWords } from './ui/meetingActionMarkView';
+import { DECISIONS_SUBFOLDER } from './services/meetingPipeline/decisionFiles';
 import { plaudImportActive } from './services/plaudImport/plaudGate';
 import { noteFilingOn } from './services/filing/filingGate';
 import { inInboxFolder, openFileNote } from './commands/filingCommands';
@@ -1613,6 +1614,9 @@ export default class AIOrganiserPlugin extends Plugin {
         this.meetingActions?.onChange(() => actionMarks.invalidate());
         // Decisions made on another device arrive as files, with no signal of their own
         this.registerEvent(this.app.workspace.on('file-open', () => actionMarks.invalidate()));
+        const arrived = (file: { path: string }): void => { if (file.path.includes(`/${DECISIONS_SUBFOLDER}/`)) actionMarks.invalidate(); };
+        this.registerEvent(this.app.vault.on('create', arrived));
+        this.registerEvent(this.app.vault.on('modify', arrived));
         const actionsButton: ActionsButtonDeps = {
             marks: { cache: actionMarks, words: () => markWords(this.t) },
             active: () => plaudImportActive(this.settings) && this.meetingActions !== null,

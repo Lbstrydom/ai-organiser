@@ -30,7 +30,7 @@ async function ledgerWith(states: Array<[string, Partial<Revision>]>): Promise<M
     return ledger;
 }
 const of = async (ledger: MeetingActionsLedger, certain = true, text = NOTE): Promise<[boolean, Record<string, string>]> => {
-    const m = await noteMarks(scanned(text), ledger, [], () => false, certain);
+    const m = await noteMarks(text, scanned(text), ledger, [], () => false, certain);
     return [m.reviewed, Object.fromEntries([...m.lines].map(([k, v]) => [k, v.state]))];
 };
 
@@ -60,7 +60,7 @@ describe('where an action stands', () => {
 });
 
 const words = markWords(en);
-const MARKS: NoteMarks = { reviewed: true, lines: new Map([['aio-aaaaaa', { text: 'Call the bank', state: 'sent' as const }]]) };
+const MARKS: NoteMarks = { reviewed: true, lines: new Map([['aio-aaaaaa', { line: '- [ ] Call the bank ^aio-aaaaaa', state: 'sent' as const }]]) };
 function deps(marks: NoteMarks | null = MARKS) {
     const changed = vi.fn();
     const cache = new ActionMarks({ load: async () => marks, changed, shown: () => new Set(['M.md']) });
@@ -132,8 +132,9 @@ describe('the note in Live Preview', () => {
         v.dispatch({ changes: { from: v.state.doc.length, insert: '\n' } });
         expect(texts(v.dom)).toEqual(['In Google Tasks']);
         expect(button(v.dom).textContent).toBe('Reviewed');
-        const at = v.state.doc.toString().indexOf('bank');
-        v.dispatch({ changes: { from: at, to: at + 4, insert: 'broker' } });
+        // Words added in front keep the old words inside them: still not the line that was sent
+        const at = v.state.doc.toString().indexOf('Call the bank');
+        v.dispatch({ changes: { from: at, insert: 'Do not ' } });
         expect(texts(v.dom)).toEqual([]);
         v.destroy();
     });

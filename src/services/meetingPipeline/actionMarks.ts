@@ -10,8 +10,8 @@ import type { ApprovedTask } from '../inboxSweep/sweepLedger';
 export type MarkState = 'elsewhere' | 'sent' | 'waiting' | 'dismissed' | 'not-mine' | 'queued' | 'failed' | 'unknown' | 'changed' | 'quarantined';
 
 export interface NoteMarks {
-    /** By block id; `text` is the action's words as the mark was worked out for */
-    lines: ReadonlyMap<string, { text: string; state: MarkState }>;
+    /** By block id; `line` is the whole line of the note as the mark was worked out for */
+    lines: ReadonlyMap<string, { line: string; state: MarkState }>;
     /** Nothing here waits for the person's answer */
     reviewed: boolean;
 }
@@ -20,9 +20,10 @@ export interface NoteMarks {
  * `certain`: every decision is known on this device. Without that only what was finished is said (sent, dismissed, not mine), never what
  * may have moved on elsewhere.
  */
-export async function noteMarks(m: ScannedMeeting, ledger: MeetingActionsLedger, tasks: readonly ApprovedTask[], elsewhere: (rev: Revision) => boolean, certain: boolean): Promise<NoteMarks> {
+export async function noteMarks(text: string, m: ScannedMeeting, ledger: MeetingActionsLedger, tasks: readonly ApprovedTask[], elsewhere: (rev: Revision) => boolean, certain: boolean): Promise<NoteMarks> {
     const meeting = (await buildReviewModel([m], ledger, tasks, elsewhere, !certain)).meetings[0];
-    const lines = new Map<string, { text: string; state: MarkState }>();
+    const lines = new Map<string, { line: string; state: MarkState }>();
+    const written = text.split(/\r?\n/);
     if (!meeting || meeting.meetingId === null || meeting.blocked !== undefined) return { lines, reviewed: meeting?.done === true };
     const rows = new Map(meeting.rows.flatMap((r) => (r.line.blockId ? [[r.line.blockId, r] as const] : [])));
     for (const line of m.parsed.lines) {
@@ -44,7 +45,8 @@ export async function noteMarks(m: ScannedMeeting, ledger: MeetingActionsLedger,
             // Only what was handed to Google Tasks can have changed since it was sent
             else if (row.state === 'changed' && ledger.entries[key].revisions.some((r) => r.state === 'sent' || r.state === 'queued')) state = 'changed';
         }
-        if (state) lines.set(id, { text: line.text, state });
+        const raw = written.find((w) => w.trimEnd().endsWith(`^${id}`));
+        if (state && raw !== undefined) lines.set(id, { line: raw, state });
     }
     const reviewed = meeting.done === true || (certain && !meeting.unchosen && !meeting.rows.some((r) => isPendingState(r.state)));
     return { lines, reviewed };
