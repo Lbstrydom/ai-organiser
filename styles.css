@@ -11273,3 +11273,7 @@ button.ai-organiser-scribe-found {
 .ai-organiser-minutes-bulk-truncation:empty {
     display: none;
 }
+
+.ai-organiser-load-btn > span {
+    display: inline-flex;
+}
