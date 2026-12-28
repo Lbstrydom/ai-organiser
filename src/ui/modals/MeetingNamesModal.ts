@@ -290,7 +290,6 @@ export class MeetingNamesModal extends Modal {
         this.audio.pause();
         for (const c of [...this.parts.splice(0), ...this.cleanups.splice(0)]) c();
         this.contentEl.empty();
-        if (this.done > 0) new Notice(plural(this.t.doneCount, this.done), 5000);
     }
 
     // ---- which meeting -----------------------------------------------------------------------------------------------------------
@@ -651,12 +650,16 @@ export class MeetingNamesModal extends Modal {
         // The same names, but actions that still stand under another one: only those are moved.
         else if (r.next === 'done' && plan && (plan.moves.length > 0 || (plan.learned.length > 0 && this.headings.size + this.actionOf.size > 0))) { writing = true; this.rewrite(v.meetingId, plan, true); }
         else void this.cleanRecording(v.meetingId);
+        // Whether the note is being written again: then its own messages say what happens
+        const remade = r.next === 'rewrite-offered' || (r.next === 'done' && writing);
         this.saved = r.corrected ? this.sayCorrected(r.corrected) : this.t.saved[r.next];
         if (r.corrected) jobNotice('nameSpeakers', this.saved, 9000);
         this.doubles = (this.added?.evidence.sources.length ?? 0) > 0 ? this.names.doublesOf(v.meetingId).filter((d) => !this.twoPeople.has(`${d.from.id} ${d.into.id}`)) : [];
         this.view = null;
         // Not while the note is being written: that message offers the review when it is done.
         if (!writing) this.offer = await this.actionsToReview(v.meetingId);
+        // The window goes on or closes: said here, unless the corrected line, the remake or the offered review already says it
+        if (!r.corrected && !remade && !this.offer) jobNotice('nameSpeakers', r.next === 'done' ? this.t.savedUnchanged : this.saved, 9000);
         if (this.closed) return;
         if (this.doubles.length === 0 && !this.offer) { this.next(this.saved); return; }
         // The next step says it itself

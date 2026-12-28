@@ -11255,3 +11255,15 @@ button.ai-organiser-scribe-found {
 .ai-organiser-action-mark.is-attention { color: var(--text-warning); }
 .ai-organiser-meeting-review-button.is-reviewed { background: transparent; box-shadow: none; color: var(--text-muted); }
 @media print { .ai-organiser-action-mark, .ai-organiser-meeting-review-button { display: none; } }
+
+.ai-organiser-meeting-cleared {
+    display: flex;
+    align-items: center;
+    gap: var(--size-4-2);
+    padding: var(--size-4-2) var(--size-4-3);
+    color: var(--text-muted);
+}
+
+.ai-organiser-meeting-cleared .ai-organiser-meeting-count {
+    margin-inline-start: auto;
+}
