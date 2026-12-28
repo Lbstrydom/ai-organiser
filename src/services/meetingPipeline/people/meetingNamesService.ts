@@ -104,6 +104,7 @@ export interface NamesDeps {
      * cannot be done so (the summary is then made again, as before)
      */
     renameNote?(notePath: string, request?: RelabelRequest): Promise<Result<Rewritten> | null>;
+    labelsLeft?(notePath: string): Promise<boolean>;
     /** Only the actions, with the answer that counts */
     moveActions(notePath: string, request: RelabelRequest): Promise<Result<{ bottomKept?: BottomKept } | void>>;
     /** What the note of a meeting needs now, with what is stored */
@@ -146,6 +147,9 @@ interface VaultIndex { notes: Map<MeetingId, NoteInfo>; transcripts: Map<Meeting
 /** A meeting with speakers still to be named. `notePath` null: its note no longer exists. */
 export interface MissingRow { meetingId: MeetingId; title: string; recorded: string; notePath: string | null; count: number }
 /** Said on the workspace when the list of meetings with missing names changed */
+/** A finished note that still says "Speaker N" somewhere although its speakers have names. */
+export interface StaleRow { meetingId: MeetingId; title: string; recorded: string; notePath: string }
+
 export const NAMES_MISSING_EVENT = 'ai-organiser:names-missing';
 const MAX_TRANSCRIPT_BYTES = 2 * 1024 * 1024;
 const LOOK_SETTLE_MS = 1000;
@@ -174,6 +178,9 @@ export class MeetingNamesService {
     private index: VaultIndex | null = null;
     private rowCache: NamesRow[] | null = null;
     private missingRows: MissingRow[] = [];
+    private staleRows: StaleRow[] = [];
+    /** Per note, what it was when last looked at, and whether it had a label left then */
+    private readonly looked = new Map<string, { sig: string; left: boolean }>();
     /** Voice notes whose transcript has two speakers or more, found by the last look */
     private readonly severalSpeak = new Set<MeetingId>();
     private readonly transcriptLines = new Map<string, { sig: string; lines: TranscriptLine[] }>();
@@ -629,6 +636,27 @@ export class MeetingNamesService {
     /** Every meeting whose speakers have no name yet, newest first. Empty while "ask who was there" is off. */
     missing(): readonly MissingRow[] { return this.on() && !this.stopped ? this.missingRows : []; }
 
+    /** Finished notes, made on this computer, with speaker labels left. */
+    stale(): readonly StaleRow[] { return this.on() && !this.stopped ? this.staleRows : []; }
+
+    private async lookForStale(): Promise<boolean> {
+        const rows: StaleRow[] = [];
+        const journal = this.journal();
+        const written = this.store.get().written;
+        for (const [id, note] of this.vaultIndex().notes) {
+            const filed = written.get(id)?.filed;
+            const file = this.plugin.app.vault.getAbstractFileByPath(note.path);
+            if (!this.d.labelsLeft || !filed?.length || journal.get(id)?.stage !== 'written' || !(file instanceof TFile) || !this.d.allowed(note.path)) continue;
+            const sig = `${file.stat.mtime}:${file.stat.size}:${JSON.stringify(filed)}`;
+            let known = this.looked.get(note.path);
+            if (known?.sig !== sig) this.looked.set(note.path, known = { sig, left: await this.d.labelsLeft(note.path) });
+            if (known.left) rows.push({ meetingId: id, title: note.title, recorded: note.recorded, notePath: note.path });
+        }
+        if (this.stopped || JSON.stringify(rows) === JSON.stringify(this.staleRows)) return false;
+        this.staleRows = rows;
+        return true;
+    }
+
     /** Work the list out again; calls during a run give one more run. */
     lookForMissing(): Promise<void> {
         if (!this.on() || this.stopped || !this.started) return Promise.resolve();
@@ -669,7 +697,8 @@ export class MeetingNamesService {
             rows.push({ meetingId: id, title: note?.title ?? name, recorded: note?.recorded ?? /^\d{4}-\d{2}-\d{2}/.exec(name)?.[0] ?? '', notePath, count });
         }
         rows.sort((a, b) => b.recorded.localeCompare(a.recorded) || a.title.localeCompare(b.title));
-        if (this.stopped || JSON.stringify(rows) === JSON.stringify(this.missingRows)) return;
+        const staleChanged = await this.lookForStale();
+        if (this.stopped || (!staleChanged && JSON.stringify(rows) === JSON.stringify(this.missingRows))) return;
         this.missingRows = rows;
         this.d.emit();
         this.plugin.app.workspace.trigger?.(NAMES_MISSING_EVENT);

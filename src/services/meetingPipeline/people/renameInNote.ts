@@ -98,6 +98,34 @@ export function renamedNote(note: string, renames: readonly Rename[], writeId: s
 }
 
 /**
+ * The names speakers of this meeting had before, each with the name its speaker has now. One that could be somebody else's is left out.
+ */
+export function earlierNames(after: readonly { label: string; name: string }[], filed: FiledNames, present: readonly string[]): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const { label, name } of after) {
+        for (const old of filed.find((f) => f.label === label)?.names ?? []) {
+            if (isGenericSpeaker(old) || old === name || isGenericSpeaker(name)) continue;
+            const before = after.map((a) => (a.label === label ? { label, name: old } : a));
+            for (const r of renamesOf(before, after, present) ?? []) out.set(r.from, r.to);
+        }
+    }
+    return out;
+}
+
+/** The labels of speakers who have a name now, put right in the plugin's own blocks */
+export function namedBlocks(note: string, named: ReadonlyMap<string, string>): string {
+    const renames = [...named].map(([from, to]) => ({ from, to }));
+    let out = note;
+    for (const [open, close] of OWNED) {
+        const span = blockSpan(out, open, close);
+        if (!span) continue;
+        const block = out.slice(span.start, span.end).split('\n').map((line) => (line.startsWith('<!--') ? line : renameText(line, renames))).join('\n');
+        out = out.slice(0, span.start) + block + out.slice(span.end);
+    }
+    return out;
+}
+
+/**
  * Whether every one of `names` stands in the note's owned blocks, as a whole word. A person named now whom the summary does not mention at
  * all (someone who was there and never named, or named for the first time) cannot be put in by a change of names: only a new reading can.
  */

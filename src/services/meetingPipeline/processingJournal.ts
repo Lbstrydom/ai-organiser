@@ -145,6 +145,8 @@ export interface JournalEntry {
     source?: TranscriptSource;
     /** Set only on a recording from the meeting inbox folder (see `InboxOrigin`) */
     inbox?: InboxOrigin;
+    /** The person's note was gone and is made again: `stub` until the empty note is there, `made` from then on (see `remadeNote.ts`) */
+    again?: 'stub' | 'made';
     /** The note was given the "Name the speakers" line (see `namesWaitingBlock.ts`). Cleared only once the line is seen to be gone, so a failed removal is tried again at start. */
     namesLine?: true;
     /** The most speakers to look for in this recording, from its invite; absent: the setting */
@@ -253,6 +255,7 @@ function decodeEntry(raw: unknown): JournalEntry | null {
         ...(source ? { source } : {}),
         ...(inbox ? { inbox } : {}),
         ...(raw.namesLine === true ? { namesLine: true as const } : {}),
+        ...(raw.again === 'stub' || raw.again === 'made' ? { again: raw.again } : {}),
         ...(Number.isInteger(raw.maxSpeakers) && (raw.maxSpeakers as number) >= AZURE_SPEECH_MAX_SPEAKERS_MIN && (raw.maxSpeakers as number) <= AZURE_SPEECH_MAX_SPEAKERS_MAX ? { maxSpeakers: raw.maxSpeakers as number } : {}),
     };
 }

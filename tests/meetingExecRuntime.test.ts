@@ -261,7 +261,7 @@ describe('debt C3 and audit C r2: "Your move" after actions change without a rem
     /** The names service as the pipeline sees it, for one answer that counts: Speaker 9 is Ben */
     const ANSWER: NamedLines = { answers: ['a1'], labels: [{ label: 'Speaker 9', name: 'Ben' }], speakersSha256: 's', lines: LINES, present: [] };
     const NAMES: NamesPort = {
-        on: () => false, helpsSpelling: () => false, refresh: async () => undefined, answerCounts: () => null, namesStale: () => false, notePathOf: () => null,
+        on: () => false, helpsSpelling: () => false, refresh: async () => undefined, answerCounts: () => null, namesStale: () => false, notePathOf: () => null, confirmedLabels: () => [],
         decideAgain: async () => ok({ do: 'go', named: ANSWER }), knownActions: () => ({ speakersOf: {}, filed: [], said: () => false }), keepActionNames: async () => ok(undefined),
         plan: unused, phrasePeople: unused, namesOf: unused, holdStarted: unused, decide: unused, keepReceipt: unused, keepReceiptAgain: unused, writeEnded: unused,
     };

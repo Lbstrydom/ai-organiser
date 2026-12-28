@@ -30,6 +30,7 @@ import { DECISIONS_SUBFOLDER, DecisionFiles, decisionPorts } from './decisionFil
 import { blockIdFor, exportIdFor, nextSend } from './sendIdentity';
 import { readReportItems, type ReportItem } from '../inboxSweep/sweepReport';
 import type { ApprovedTask } from '../inboxSweep/sweepLedger';
+import { noteMarks, type NoteMarks } from './actionMarks';
 import { actionFingerprint, actionsForWrite, lineKey, type ActionLine, type ParsedActions } from './meetingActions';
 import { namedLabels, relabelText, type Renamed } from './keptActionNames';
 import { ownerHeading } from './meetingNoteFormat';
@@ -78,6 +79,9 @@ const TOOK_OVER = 'ai-organiser-actions-taken-over';
 
 const dayOf = (iso: string): string => iso.slice(0, 10);
 
+/** A meeting note as it was read, before it is known whether its id is its own */
+interface FoundNote { file: TFile; text: string; id: string | null; voice: boolean; recorded: string; status: string; relabels?: number }
+
 const sig = (lines: ReadonlyArray<{ heading: string; text: string; due?: string; ticked: boolean; blockId?: string }>): string => lines.map((l) => `${l.heading}|${l.text}|${l.due ?? ''}|${l.ticked}|${l.blockId ?? ''}`).join('\n');
 
 /** The mark as the note's text has it now: the properties Obsidian holds are read again only a moment after a write. */
@@ -110,11 +114,19 @@ export class MeetingActionsService {
         return next;
     }
 
+    /** Told when the record held here changed: open notes look again at what they show. */
+    private readonly listeners = new Set<() => void>();
+    onChange(fn: () => void): void { this.listeners.add(fn); }
+    private changed(): void {
+        dropMeetingIndex(this.plugin);
+        for (const fn of this.listeners) fn();
+    }
+
     constructor(private readonly plugin: AIOrganiserPlugin) {
         const adapter = plugin.app.vault.adapter;
         this.store = new MeetingActionsLedgerStore(plugin, {
             exists: (p) => adapter.exists(p), read: (p) => adapter.read(p), append: (p, t) => adapter.append(p, t), write: (p, t) => adapter.write(p, t), mkdir: (p) => adapter.mkdir(p),
-        }, () => `${plugin.manifest.dir ?? ''}/meeting-actions`, () => deviceId(plugin), () => dropMeetingIndex(plugin), () => this.me());
+        }, () => `${plugin.manifest.dir ?? ''}/meeting-actions`, () => deviceId(plugin), () => this.changed(), () => this.me());
         this.files = new DecisionFiles(decisionPorts(plugin.app, plugin.settings), () => normalisePath(`${getConfigFolderFullPath(plugin.settings)}/${DECISIONS_SUBFOLDER}`), () => this.me(),
             (text) => sha256Hex(new TextEncoder().encode(text).buffer));
     }
@@ -259,7 +271,7 @@ export class MeetingActionsService {
     async scan(): Promise<ScannedMeeting[]> {
         const { vault, metadataCache } = this.plugin.app;
         const policy = meetingGuardPolicy(this.plugin);
-        const found: Array<{ file: TFile; text: string; id: string | null; voice: boolean; recorded: string; status: string; relabels?: number }> = [];
+        const found: FoundNote[] = [];
         for (const file of vault.getMarkdownFiles()) {
             const fm = metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
             if (!fm || !('aio-meeting-id' in fm)) continue;
@@ -267,14 +279,22 @@ export class MeetingActionsService {
             // As it is before the text is read: an action moved meanwhile makes this reading an old one.
             const relabels = typeof fm['aio-meeting-id'] === 'string' ? this.relabels.get(fm['aio-meeting-id']) : undefined;
             try { text = await vault.cachedRead(file); } catch { continue; }
-            if (!hasMeetingClaim(text) || exclusionReason(file.path, text, policy) !== null) continue;
-            const identity = isMeetingNote(text);
-            const rec = typeof fm.recorded === 'string' ? dayOf(fm.recorded) : '';
-            found.push({ file, text, id: identity?.meetingId ?? null, voice: identity?.kind === 'voice', recorded: rec || dayOf(new Date(file.stat.ctime).toISOString()), status: statusIn(text), ...(relabels === undefined ? {} : { relabels }) });
+            const note = this.foundNote(file, fm, text, policy);
+            if (note) found.push({ ...note, ...(relabels === undefined ? {} : { relabels }) });
         }
         const count = new Map<string, number>();
         for (const f of found) if (f.id) count.set(f.id, (count.get(f.id) ?? 0) + 1);
-        const lists = meetingTaskListOn(this.plugin.settings);
+        return found.map((f) => this.scannedNote(f, f.id !== null && count.get(f.id) === 1));
+    }
+
+    private foundNote(file: TFile, fm: Record<string, unknown>, text: string, policy: ReturnType<typeof meetingGuardPolicy>): FoundNote | null {
+        if (!hasMeetingClaim(text) || exclusionReason(file.path, text, policy) !== null) return null;
+        const identity = isMeetingNote(text);
+        const rec = typeof fm.recorded === 'string' ? dayOf(fm.recorded) : '';
+        return { file, text, id: identity?.meetingId ?? null, voice: identity?.kind === 'voice', recorded: rec || dayOf(new Date(file.stat.ctime).toISOString()), status: statusIn(text) };
+    }
+
+    private scannedNote(f: FoundNote, ownId: boolean): ScannedMeeting {
         // Rows to send come only from a note that says clearly which heading holds its actions. Any other is reported as blocked, with
         // the reason, and has no rows: it is never mistaken for a note without actions.
         const sendable = (f: { text: string; voice: boolean; file: TFile }): { parsed: ParsedActions; blocked?: string } => {
@@ -283,12 +303,49 @@ export class MeetingActionsService {
             logger.debug('MeetingPipeline', `The actions of ${f.file.path} are not offered (${r.error})`);
             return { parsed: { lines: [], duplicateIds: new Set() }, blocked: r.error };
         };
-        return found.map((f) => ({
+        return {
             notePath: f.file.path, title: f.file.basename, recorded: f.recorded,
-            meetingId: f.id && count.get(f.id) === 1 ? f.id : null, voice: f.voice, ...sendable(f), actionsStatus: f.status,
+            meetingId: ownId ? f.id : null, voice: f.voice, ...sendable(f), actionsStatus: f.status,
             ...(f.relabels === undefined ? {} : { relabels: f.relabels }),
-            ...(lists ? { inLists: inListActions(f.text) } : {}),
-        }));
+            ...(meetingTaskListOn(this.plugin.settings) ? { inLists: inListActions(f.text) } : {}),
+        };
+    }
+
+    /**
+     * For the note itself: where each of its actions stands, from the note's text as the editor has it. Writes nothing to any note.
+     * Null: nothing is shown (not a meeting note that is offered for review, a shared meeting id, or an unreadable record).
+     */
+    marksFor(notePath: string, text: string): Promise<NoteMarks | null> {
+        return this.serial(async () => {
+            const { vault, metadataCache } = this.plugin.app;
+            const file = vault.getAbstractFileByPath(notePath);
+            if (!(file instanceof TFile)) return null;
+            const idOf = (f: TFile): unknown => (metadataCache.getFileCache(f)?.frontmatter as Record<string, unknown> | undefined)?.['aio-meeting-id'];
+            const fm = metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+            const found = fm ? this.foundNote(file, fm, text, meetingGuardPolicy(this.plugin)) : null;
+            if (!found?.id || vault.getMarkdownFiles().filter((f) => idOf(f) === found.id).length !== 1) return null;
+            const read = await this.recordToShow();
+            if (!read.ok) return null;
+            const note = this.scannedNote(found, true);
+            const ledger = await this.healRelabels(found.id, note.parsed.lines, read.value, true);
+            return noteMarks(text, note, ledger, this.meetingTasks(), this.elsewhere, !this.decisionsMayBeMissing() && !this.unread);
+        });
+    }
+
+    /**
+     * The record for something that is only shown. On a computer that is not the reviewing one it is read as it was synced; an old copy
+     * only says less.
+     */
+    private async recordToShow(): Promise<Result<MeetingActionsLedger>> {
+        if (this.reviewer() === 'this') {
+            const no = await this.cannotTell();
+            return no !== null ? err(no) : ok(this.store.get());
+        }
+        try {
+            const data = (await this.plugin.loadData()) as Record<string, unknown> | null;
+            const read = decodeLedger(data?.[MEETING_ACTIONS_KEY]);
+            return read.status === 'ok' ? ok(this.files.combined(read.ledger)) : err('meeting-actions-ledger-corrupt');
+        } catch { return err('meeting-actions-ledger-corrupt'); }
     }
 
     private meetingTasks(): ApprovedTask[] {
@@ -424,6 +481,19 @@ export class MeetingActionsService {
             // Asked of the note as it is now: an action of the person added since the window read it is not marked away
             if (to === 'reviewed' && !(await buildReviewModel([m], this.store.get(), this.meetingTasks(), this.elsewhere)).meetings[0]?.unchosen) return err(STATUS_CHANGED);
             return m.actionsStatus === to ? ok(undefined) : this.writeStatus(m, to);
+        });
+    }
+
+    /** What is on record for each decided action of a meeting: for a note made again after the person's note was gone. */
+    records(meetingId: string): Promise<Result<Array<{ blockId: string; revision: Revision }>>> {
+        return this.serial(async () => {
+            const no = await this.cannotTell();
+            if (no !== null) return err(no);
+            const ledger = this.store.get();
+            return ok([...this.decidedNow(meetingId)].flatMap((blockId) => {
+                const revision = currentRevision(ledger, lineKey(meetingId, blockId));
+                return revision ? [{ blockId, revision }] : [];
+            }));
         });
     }
 
@@ -578,19 +648,9 @@ export class MeetingActionsService {
      */
     standings(meetings: ReadonlyArray<{ meetingId: string; lines: readonly ActionLine[] }>): Promise<Result<Map<string, LineStanding>>> {
         return this.serial(async () => {
-            let ledger: MeetingActionsLedger;
-            if (this.reviewer() === 'this') {
-                const no = await this.cannotTell();
-                if (no !== null) return err(no);
-                ledger = this.store.get();
-            } else {
-                try {
-                    const data = (await this.plugin.loadData()) as Record<string, unknown> | null;
-                    const read = decodeLedger(data?.[MEETING_ACTIONS_KEY]);
-                    if (read.status !== 'ok') return err('meeting-actions-ledger-corrupt');
-                    ledger = this.files.combined(read.ledger);
-                } catch { return err('meeting-actions-ledger-corrupt'); }
-            }
+            const read = await this.recordToShow();
+            if (!read.ok) return err(read.error);
+            let ledger = read.value;
             const out = new Map<string, LineStanding>();
             for (const m of meetings) {
                 ledger = await this.healRelabels(m.meetingId, m.lines, ledger, true);

@@ -11,7 +11,7 @@ import { Result, err, ok } from '../../core/result';
 import { advance, type JournalEntry } from './processingJournal';
 import {
     GLANCE_OPEN, GLANCE_CLOSE, VOICE_OPEN, VOICE_CLOSE, MINUTES_OPEN, MINUTES_CLOSE, lintMeetingNote, renderNoteBody, withLayoutKey, withMeetingFrontmatter,
-    type NoteContent, type RenderOptions, isLevels,
+    type NoteContent, type RenderOptions, isLevels, drawActionIds, writtenActions,
 } from './meetingNoteFormat';
 import { actionsHeadingFor, layoutGuard } from './meetingActions';
 import { finalizeBrief } from './execBriefFinish';
@@ -143,6 +143,8 @@ export interface WriterPorts {
     answerCounts?(): string | null;
     /** Keeps what the write will need afterwards (which speaker each action came from) and gives the action ids; before the note changes */
     receipt?(writeId: string): Promise<Result<readonly string[]>>;
+    /** The ids the actions are written with, for a note made again: those the person decided on keep theirs */
+    keepIds?(drawn: readonly string[]): readonly string[];
     saveEntry(entry: JournalEntry): Promise<Result<void>>;
     uuid(): string;
     now(): Date;
@@ -173,6 +175,7 @@ export async function writeMeetingNote(entry: JournalEntry, content: NoteContent
             if (!ids.ok) return err(ids.error);
             opts = { ...opts, actionIds: ids.value };
         }
+        if (p.keepIds) opts = { ...opts, actionIds: p.keepIds(opts.actionIds?.length === writtenActions(content.actions).length ? opts.actionIds : drawActionIds(writtenActions(content.actions).length)) };
         const edited = await p.editNote(entry.notePath, text.value, (current) => {
             const plan = planWrite(current, entry, content, opts);
             if (plan.kind === 'refuse') { refusal = plan.code; return err(plan.code); }

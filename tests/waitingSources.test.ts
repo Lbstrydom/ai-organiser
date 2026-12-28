@@ -14,7 +14,7 @@ function plugin(over: { settings?: Record<string, unknown>; frontmatters?: Array
     const readOnly = {
         checkStatus: () => ({ at: 1, newCount: over.newCount ?? 0, code: over.code ?? null, state: 'idle' }),
         subscribe: () => () => undefined,
-        names: { isStarted: () => true, missing: () => [], list: () => over.namesRows ?? [] },
+        names: { isStarted: () => true, missing: () => [], stale: () => [], list: () => over.namesRows ?? [] },
         processing: { entries: () => Array.from({ length: over.underWay ?? 0 }, (_, i) => ({ plaudId: `p${i}`, stage: 'transcribing', attempts: 0, notePath: `Inbox/p${i}.md` })) },
         checkNow: forbidden('checkNow'), prepare: forbidden('prepare'), claim: forbidden('claim'), import: forbidden('import'),
     };

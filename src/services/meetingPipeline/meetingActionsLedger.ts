@@ -212,11 +212,12 @@ export function capRevisions(from: readonly Revision[]): Revision[] {
 /**
  * The current revision again for the same action under another fingerprint (a pure relabel of its heading or words): the decision, the
  * state, the export id and the Google task id stay exactly as they were, so the action is not "changed" and is not offered again.
- * Null unless the current revision is settled (sent, dismissed, not mine) and made for `from`.
+ * Also one still on its way to Google: its result is applied by the export id, to this revision too.
+ * Null when the current revision failed or was made for something else than `from`.
  */
 export function rekeyedRevision(l: MeetingActionsLedger, key: string, from: string, to: string, text: string, at: string): Omit<Revision, 'rev'> | null {
     const rev = currentRevision(l, key);
-    if (!rev || l.quarantine.includes(key) || rev.fingerprint !== from || (rev.state !== 'sent' && rev.state !== 'dismissed' && rev.state !== 'not-mine')) return null;
+    if (!rev || l.quarantine.includes(key) || rev.fingerprint !== from || rev.state === 'failed') return null;
     const next: Partial<Revision> = { ...rev, fingerprint: to, text, at };
     delete next.rev;
     // Its place is its own: after the one it repeats

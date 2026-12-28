@@ -105,6 +105,7 @@ export class PlaudRuntime {
             regenerate: (path, request) => this.processing.regenerate(path, request, { ownLayout: true }),
             renameNote: (path, request) => this.processing.renameNote(path, request),
             moveActions: (path, request) => this.processing.moveActions(path, request),
+            labelsLeft: (path) => this.processing.labelsLeft(path),
             decided: (id) => this.actions.decided(id),
             plan: async (id) => { const r = await this.processing.planNote(id); return r.ok ? ok(r.value.plan) : err(r.error); },
             correctNote: (id) => this.processing.correctNote(id),
