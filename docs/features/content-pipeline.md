@@ -24,7 +24,7 @@ Centralized document detection and extraction supporting Office documents (docx,
 - `DOCUMENT_EXTENSIONS_WITH_DOTS`: For file detection with dots
 
 **Document Extraction Service** (`src/services/documentExtractionService.ts`):
-- `extractText(file)`: Extract from vault files (uses officeparser for Office formats)
+- `extractText(file)`: Extract from vault files (Office formats through officeparser via `officeParsing.ts`; PDFs through Obsidian's pdf.js)
 - `extractFromUrl(url, onProgress?)`: Download and extract from external URLs (HTTPS only)
 - `canExtract(file)`: Check if file type is supported
 - RTF parsing with hex/unicode decode and readability validation
