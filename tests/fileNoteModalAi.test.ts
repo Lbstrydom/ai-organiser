@@ -56,7 +56,7 @@ proto.setText = function (this: HTMLElement, t: string) { this.textContent = t; 
 (globalThis as unknown as { activeDocument: Document }).activeDocument = document;
 
 const INPUT = { title: 'Scoring workshop', created: 0, later: undefined, now: new Date('2026-12-17T12:00:00').getTime(), projectFolder: null, earlier: [], folders: ['1 Projects/Scoring', '2 Areas/Partners'], archive: '4 Archive', undecidedActions: false, haveRoots: true };
-const ON = { noteFiling: true, filingAiSuggest: true, featureFlags: { 'inbox-sweep': true, provider: true }, enableSemanticSearch: true };
+const ON = { noteFiling: true, filingAiSuggest: true, featureFlags: { 'inbox-sweep': true, provider: true, 'semantic-search': true }, enableSemanticSearch: false };
 
 function open(over: Record<string, unknown> = {}, settings: Record<string, unknown> = {}) {
     const file = createTFile('0 Inbox/Scoring workshop.md') as TFile & { stat: unknown };
@@ -129,6 +129,14 @@ describe('Ask AI on: the browse area is the one place to look', () => {
         neighbours.mockResolvedValue([1, 2, 3].map((i) => ({ path: `3 Reference/Markets/n${i}.md`, score: 0.8 })));
         const { el } = openOn({ title: 'x' });
         await vi.waitFor(() => expect(el.textContent).toContain('3 Reference/Markets · 3 similar notes are here'));
+    });
+
+    it('shows none with semantic search off, whatever the old setting says', async () => {
+        neighbours.mockResolvedValue([1, 2, 3].map((i) => ({ path: `3 Reference/Markets/n${i}.md`, score: 0.8 })));
+        const { el } = open({}, { ...ON, featureFlags: { ...ON.featureFlags, 'semantic-search': false }, enableSemanticSearch: true });
+        await later();
+        expect(el.textContent).not.toContain('similar notes are here');
+        expect(neighbours).not.toHaveBeenCalled();
     });
 
     it('the AI scope follows the browsed level: the top, then a folder, then a deeper one', async () => {

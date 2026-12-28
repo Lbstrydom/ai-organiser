@@ -151,7 +151,7 @@ async function scan(port: CaptureVaultPort, deps: ScanDeps): Promise<ScanOutcome
     const revision = await policyRevisionOf(policy);
     const files = port.listFiles();
     const info = new Map(files.map((f) => [f.path, f]));
-    const inInbox = files.filter((f) => inbox.some((i) => isInsideOrEqual(f.path, i)));
+    const inInbox = files.filter((f) => inbox.some((i) => isInsideOrEqual(f.path, i)) && !(config.leftAlone ?? []).some((i) => isInsideOrEqual(f.path, i)));
     const notes = inInbox.filter((f) => f.extension.toLowerCase() === 'md').sort((a, b) => a.path.localeCompare(b.path));
     const referenced = new Set<string>();
 

@@ -6,10 +6,10 @@
  * `recoverAdds` finishes it on the next start. It never adds: it only finishes. An Undo goes the other way round, with a record of its own.
  * One at a time with filing and the sweep (`runExclusive`). Nothing here rejects.
  */
+import { inInbox } from '../../core/inboxScope';
 import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
-import { inAnyFolder } from '../../core/protectedPaths';
 import { isPeopleFile } from '../../core/peopleFiles';
 import { logger } from '../../utils/logger';
 import { readFrontmatterRecord } from '../../utils/frontmatterKeys';
@@ -64,7 +64,7 @@ const featureOn = (plugin: AIOrganiserPlugin): boolean => noteFilingOn(plugin.se
 /** Why this note is not one to add to another, or null. Without its text: what Obsidian and the lists know of it, for showing the button. */
 export function addRefusal(plugin: AIOrganiserPlugin, file: TFile, text?: string): 'add-not-here' | 'add-left-out' | null {
     const { settings } = plugin;
-    if (!featureOn(plugin) || file.extension !== 'md' || !inAnyFolder(file.path, settings.sweepInboxFolders ?? []) || isPeopleFile(file.path) || file.path === settings.sweepReportPath || heldForMeeting(plugin).has(file.path)) return 'add-not-here';
+    if (!featureOn(plugin) || file.extension !== 'md' || !inInbox(settings, file.path) || isPeopleFile(file.path) || file.path === settings.sweepReportPath || heldForMeeting(plugin).has(file.path)) return 'add-not-here';
     const policy = meetingGuardPolicy(plugin);
     if (text === undefined ? pathExclusion(file.path, policy) : exclusionReason(file.path, text, policy)) return 'add-left-out';
     const cache = plugin.app.metadataCache.getFileCache(file);

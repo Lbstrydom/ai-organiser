@@ -3,6 +3,7 @@
  * always chooses; a note that cannot be linked is listed with its reason instead of being offered. Choosing opens the usual review of
  * the exact change to the note, so nothing is written from here.
  */
+import { isMeetingInboxFile } from '../../core/inboxScope';
 import { App, ButtonComponent, FuzzySuggestModal, Modal, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
@@ -19,7 +20,7 @@ const DATE_KEYS = ['date', 'created', 'recorded'] as const;
 export function inboxCandidates(plugin: AIOrganiserPlugin): LinkCandidate[] {
     const inbox = plugin.settings.sweepInboxFolders.map(normalisePath).filter((f) => f !== '');
     return plugin.app.vault.getMarkdownFiles()
-        .filter((f) => notPeopleFile(f) && inbox.some((i) => isInsideOrEqual(normalisePath(f.path), i)))
+        .filter((f) => notPeopleFile(f) && !isMeetingInboxFile(plugin.settings, f.path) && inbox.some((i) => isInsideOrEqual(normalisePath(f.path), i)))
         .map((f) => {
             const fm = plugin.app.metadataCache.getFileCache(f)?.frontmatter as Record<string, unknown> | undefined;
             const raw = DATE_KEYS.map((k) => fm?.[k]).find((v) => typeof v === 'string' || v instanceof Date);

@@ -2,6 +2,7 @@
  * What the filing window knows about one note, gathered from the metadata cache and the plugin's settings (no note is read): the folders it may
  * go to, the archive, the project's folder, and where earlier meetings were filed. The window hands the result to `planFiling`.
  */
+import { listedFolder } from './listedFolders';
 import { waitsForDecision } from '../meetingPipeline/reviewModel';
 import type { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
@@ -23,7 +24,7 @@ export function planInputFor(plugin: AIOrganiserPlugin, file: TFile, now: number
     const roots = normaliseParaRoots(plugin.settings.paraRoots);
     // The plugin's own folders are never suggested, nor counted as where earlier meetings were filed.
     const owned = pluginOwnedFolders(plugin);
-    const folders = filingFoldersFor(plugin).filter((f) => !isPluginOwned(f, owned));
+    const folders = filingFoldersFor(plugin).filter((f) => !isPluginOwned(f, owned) && listedFolder(plugin.settings)(f));
     const archiveRoot = roots.find((r) => r.kind === 'archive');
     const archive = archiveRoot ? normalisePath(archiveRoot.path) : pluginArchiveFolder(plugin.settings);
     const service = getProjectService(plugin);

@@ -161,6 +161,8 @@ export interface CaptureJournal {
 /** Everything the processor and runtime read from settings, as a plain object (no Plugin needed). */
 export interface CaptureConfig {
     inboxFolders: readonly string[];
+    /** Folders inside an inbox that another reader owns (the meeting inbox); absent: none */
+    leftAlone?: readonly string[];
     destinationRoot: string;
     /** Epoch ms of setup completion: only captures created after this are picked up automatically */
     since: number;

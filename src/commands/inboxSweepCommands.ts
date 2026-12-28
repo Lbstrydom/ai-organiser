@@ -10,6 +10,7 @@
  * (a new flow there needs typed phase strings for one short loop); the setup flows are built from the
  * shared GuidedSetupModal inside this file instead of three modal classes.
  */
+import { isMeetingInboxFile } from '../core/inboxScope';
 import { actionIcon, actionName } from '../core/actionRegistry';
 import { Notice, Setting, TFile, TAbstractFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
@@ -56,7 +57,7 @@ function inboxFiles(plugin: AIOrganiserPlugin, inbox: readonly string[] = plugin
     const report = normalisePath(reportPath);
     return plugin.app.vault
         .getMarkdownFiles()
-        .filter((f) => notPeopleFile(f) && f.path !== report && folders.some((folder) => isInsideOrEqual(normalisePath(f.path), folder)))
+        .filter((f) => notPeopleFile(f) && f.path !== report && !isMeetingInboxFile(plugin.settings, f.path) && folders.some((folder) => isInsideOrEqual(normalisePath(f.path), folder)))
         .sort((a, b) => b.stat.mtime - a.stat.mtime);
 }
 

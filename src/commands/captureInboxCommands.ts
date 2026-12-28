@@ -9,6 +9,7 @@
  *
  * File events and "opened Obsidian" are only hints to look; they never start paid work on their own.
  */
+import { isMeetingInboxFile } from '../core/inboxScope';
 import { actionIcon, actionName } from '../core/actionRegistry';
 import { Notice, TAbstractFile, TFile, type Plugin } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
@@ -61,7 +62,7 @@ function inboxFolders(plugin: AIOrganiserPlugin): string[] {
     return plugin.settings.sweepInboxFolders.map(normalisePath).filter(Boolean);
 }
 
-const inInbox = (plugin: AIOrganiserPlugin, path: string): boolean => inboxFolders(plugin).some((f) => isInsideOrEqual(normalisePath(path), f));
+const inInbox = (plugin: AIOrganiserPlugin, path: string): boolean => !isMeetingInboxFile(plugin.settings, path) && inboxFolders(plugin).some((f) => isInsideOrEqual(normalisePath(path), f));
 
 function confirmText(plugin: AIOrganiserPlugin, title: string, body: string): Promise<boolean> {
     return new Promise<boolean>((resolve) => {

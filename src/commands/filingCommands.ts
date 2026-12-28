@@ -1,7 +1,7 @@
 import { Notice, TFile } from 'obsidian';
+import { inInbox } from '../core/inboxScope';
 import type AIOrganiserPlugin from '../main';
 import { actionIcon, actionName } from '../core/actionRegistry';
-import { inAnyFolder } from '../core/protectedPaths';
 import { noteFilingOn } from '../services/filing/filingGate';
 import { recoverAdds } from '../services/filing/addToNote';
 import { addMenuProvider } from '../ui/pluginMenu';
@@ -9,7 +9,7 @@ import { FileNoteModal } from '../ui/modals/FileNoteModal';
 
 /** The inbox folders: where the page offers filing and where the note button shows. */
 export function inInboxFolder(plugin: AIOrganiserPlugin, path: string): boolean {
-    return inAnyFolder(path, plugin.settings.sweepInboxFolders);
+    return inInbox(plugin.settings, path);
 }
 
 /** Open the filing window for one note (the note button, the page and the command all come here). */

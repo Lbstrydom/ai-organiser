@@ -3,6 +3,7 @@
  * guard, consent check) and exposes the import handshake the Plaud importer calls. It does nothing while automatic processing is off
  * or its consent is missing; existing entries then simply wait where they are.
  */
+import { rewriteOnRename } from '../../core/protectedPaths';
 import { DeclinedError } from '../adapters/declined';
 import { afterRemake, pruned, stillMissing, type LeftOutItem, type Remade, type ShownItem } from './leftOut';
 import { readLeftOut, writeLeftOut } from './leftOutStore';
@@ -868,6 +869,23 @@ export class ProcessingRuntime {
             uuid: () => crypto.randomUUID(),
             now: () => new Date(),
         };
+    }
+
+    /** A folder of recordings moved: the recorded paths follow, so a file already done is known by its new place. */
+    async filesMoved(oldPath: string, newPath: string): Promise<void> {
+        const j = this.store.get();
+        let moved = false;
+        for (const e of Object.values(j.entries)) {
+            for (const key of ['audioPath', 'notePath', 'transcriptPath'] as const) {
+                const path = e[key];
+                if (!path) continue;
+                const at = rewriteOnRename([path], oldPath, newPath);
+                if (at.changed) { e[key] = at.list[0]; moved = true; }
+            }
+        }
+        if (!moved) return;
+        const saved = await this.store.save(j);
+        if (!saved.ok) logger.warn('MeetingPipeline', `The journal still names the old folder (${saved.error})`);
     }
 
     /** Whether the note of this meeting is gone for good, as far as this computer's record goes: it was written, or waited for names. */

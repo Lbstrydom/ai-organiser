@@ -42,6 +42,8 @@ export interface PlaudEnv {
     /** The folders the capture inbox reads transcript files from (`[]` when the feature is off) */
     transcriptRoots(): string[];
     inboxFolders(): string[];
+    /** A note of the meeting reader's own folder inside an inbox: never linked */
+    meetingsOwn?(path: string): boolean;
     configDir(): string;
     /** The capture inbox is on and its setup is confirmed */
     captureReady(): boolean;
@@ -617,7 +619,7 @@ export class PlaudService {
             const path = normalisePath(notePath);
             if (!/\.md$/i.test(path)) return err('plaud-note-unreadable');
             if (this.env.vault.isProtected(path)) return err('plaud-note-protected');
-            if (!this.env.inboxFolders().some((f) => isInsideOrEqual(path, normalisePath(f)))) return err('plaud-note-not-in-inbox');
+            if (this.env.meetingsOwn?.(path) || !this.env.inboxFolders().some((f) => isInsideOrEqual(path, normalisePath(f)))) return err('plaud-note-not-in-inbox');
             const read = await this.env.vault.readText(path);
             if (!read.ok || read.value === null) return err('plaud-note-unreadable');
             const baseline = read.value;

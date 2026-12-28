@@ -501,7 +501,12 @@ describe('meeting inbox: where the folder may be', () => {
         };
         expect(code({})).toBe('Meeting inbox');
         expect(code({ sweepInboxFolders: ['0 Inbox'] })).toBe('Meeting inbox');
-        expect(code({ sweepInboxFolders: ['0 Inbox'], meetingInboxFolder: '0 Inbox/Meetings' })).toBe('meeting-inbox-overlaps');
+        expect(code({ sweepInboxFolders: ['0 Inbox'], plaudImportFolder: '0 Inbox', meetingInboxFolder: '0 Inbox/Recordings' })).toBe('0 Inbox/Recordings');
+        expect(code({ sweepInboxFolders: ['0 Inbox'], meetingInboxFolder: '0 Inbox' })).toBe('meeting-inbox-overlaps');
+        expect(code({ sweepInboxFolders: ['0 Inbox/Sub'], meetingInboxFolder: '0 Inbox' })).toBe('meeting-inbox-overlaps');
+        const minutes = { sweepInboxFolders: ['0 Inbox'], minutesOutputFolder: '0 Inbox/Meetings' };
+        for (const meetingInboxFolder of ['0 Inbox/Meetings', '0 Inbox/Meetings/x']) expect(code({ ...minutes, meetingInboxFolder })).toBe('meeting-inbox-overlaps');
+        expect(code({ ...minutes, meetingInboxFolder: '0 Inbox/Recordings' })).toBe('0 Inbox/Recordings');
         expect(code({ sweepInboxFolders: ['Work/Inbox'], meetingInboxFolder: 'work' })).toBe('meeting-inbox-overlaps');
         expect(code({ meetingInboxFolder: 'AI-Organiser' })).toBe('meeting-inbox-overlaps');
         expect(code({ protectedFolders: ['Meeting inbox'] })).toBe('meeting-inbox-folder-protected');
