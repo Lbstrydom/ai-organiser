@@ -68,4 +68,34 @@ describe('a written voice note with two speakers', () => {
         await r.names.lookForMissing();
         expect(r.names.stale()).toEqual([]);
     });
+
+    it.each(['', '### Unassigned\n'])('keeps dismissed, not mine and sent as they are when names are put into their words (heading "%s")', async (heading) => {
+        const c = importer({ featureFlags: { 'plaud-import': true, 'inbox-sweep': true, 'google-tasks-export': true }, tasksListId: 'list1' });
+        const entry = await seedMeeting(c, 1, TWO_SPEAKERS, { kind: 'voice', });
+        const at = (): string => c.files.get(entry.notePath)!;
+        c.files.set(entry.notePath, at().replace('aio-note-type: meeting', 'aio-note-type: voice'));
+        const r = await go(c);
+        await rest(r);
+        const view = await r.names.open(idOf(1));
+        if (!view.ok) throw new Error(view.error);
+        await r.names.answer(idOf(1), 'named', { labels: [{ label: 'Speaker 1', person: { name: 'Anna Berg' } }, { label: 'Speaker 2', person: { name: 'Bo Lund' } }], present: [] }, view.value.basis);
+        expect((await r.names.rewrite(idOf(1))).ok).toBe(true);
+        await rest(r);
+        const lines = `${heading}- [ ] Call Speaker 1 ^aio-aaaaaa\n- [ ] Thank Speaker 1 ^aio-bbbbbb\n- [ ] Mail Speaker 1 ^aio-cccccc\n`;
+        c.files.set(entry.notePath, at().replace(/## Actions\n[\s\S]*?(?=\n## |\n!\[\[|\n<!-- |$)/, () => `## Actions\n\n${lines}`));
+        await r.actions.claimReviewer();
+        const rows = async () => { const m = await r.actions.open(); if (!m.ok) throw new Error(m.error); return m.value.meetings.flatMap((meeting) => meeting.rows.map((row) => ({ row, meeting }))); };
+        const pick = async (words: string) => (await rows()).find((x) => x.row.line.text === words)!;
+        expect((await r.actions.settle([await pick('Call Speaker 1')], 'dismiss')).ok).toBe(true);
+        expect((await r.actions.settle([await pick('Thank Speaker 1')], 'not-mine')).ok).toBe(true);
+        expect((await r.actions.send([await pick('Mail Speaker 1')])).ok).toBe(true);
+        const record = (): unknown => Object.values(r.actions.store.get().entries).map((e) => [e.revisions.at(-1)!.state, e.revisions.at(-1)!.exportId]);
+        const before = record();
+        expect((await r.processing.putNames(entry.notePath)).ok).toBe(true);
+        expect(at()).toContain('Call Anna Berg');
+        expect(at()).toContain('Mail Anna Berg');
+        expect((await rows()).map((x) => [x.row.line.text, x.row.state])).toEqual([['Mail Anna Berg', 'queued']]);
+        expect(record()).toEqual(before);
+    });
 });
+

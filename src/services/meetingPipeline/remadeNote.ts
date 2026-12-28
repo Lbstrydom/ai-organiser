@@ -31,7 +31,7 @@ export interface Carried {
  * did not find is added. Its owner and date are whichever give back the recorded print; with none the review shows it as changed, and
  * it is not sent by itself.
  */
-export async function carryDecided(read: readonly MeetingAction[], decided: readonly Decided[], owners: readonly string[], myNames: readonly string[]): Promise<Carried> {
+export async function carryDecided(read: readonly MeetingAction[], decided: readonly Decided[], owners: readonly string[], myNames: readonly string[], voice = false): Promise<Carried> {
     const actions = writtenActions(read);
     const old: Array<string | undefined> = actions.map(() => undefined);
     for (const { blockId, revision } of decided) {
@@ -42,7 +42,7 @@ export async function carryDecided(read: readonly MeetingAction[], decided: read
         let due = found.due;
         search: for (const o of new Set([found.owner, ...owners, ''])) {
             for (const d of new Set([found.due, undefined, ...actions.map((a) => a.due)])) {
-                const line = { text: revision.text, due: d, heading: ownerHeading(o, myNames), ownerKind: ownerHeading(o, myNames) === 'Unassigned' ? 'unassigned' as const : 'other' as const };
+                const line = { text: revision.text, due: d, heading: ownerHeading(o, myNames), ownerKind: voice ? 'mine' as const : ownerHeading(o, myNames) === 'Unassigned' ? 'unassigned' as const : 'other' as const };
                 if (await actionFingerprint(line, revision.kind, revision.claimed === true) !== revision.fingerprint) continue;
                 owner = o;
                 due = d;

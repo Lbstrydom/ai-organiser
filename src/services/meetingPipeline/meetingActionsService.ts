@@ -613,12 +613,8 @@ export class MeetingActionsService {
         return out;
     }
 
-    /**
-     * Whether a revision is the decision about this line: its fingerprint is the line's, or the person dismissed it (or said it is not
-     * theirs) in exactly these words. Then only the heading or the date differ since, nothing was sent, and it stays dismissed.
-     */
+    /** Whether a revision is the decision about this line as it stands */
     private async standsFor(rev: Revision, line: Renamed['before']): Promise<boolean> {
-        if ((rev.state === 'dismissed' || rev.state === 'not-mine') && rev.text === line.text) return true;
         return await actionFingerprint(line, rev.kind, rev.claimed === true) === rev.fingerprint;
     }
 

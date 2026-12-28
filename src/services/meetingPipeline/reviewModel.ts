@@ -41,6 +41,8 @@ export interface ReviewRow {
     code?: string;
     /** The decision on record when the row was read (`revisionMark`); absent when there was none */
     seen?: string;
+    /** Changed since a decision that sent nothing */
+    unsent?: true;
     /** Information for the person and nothing else: no tick, state or send may depend on it */
     inList?: Pick<InList, 'tool' | 'task'>;
 }
@@ -146,7 +148,7 @@ export async function buildReviewModel(meetings: readonly ScannedMeeting[], ledg
             const decision = currentRevision(ledger, key);
             if (decision) Object.assign(base, { seen: revisionMark(decision) });
             if (status === 'quarantined') { rows.push({ ...base, state: 'quarantined', selectable: false }); continue; }
-            if (status === 'changed') { rows.push({ ...base, state: 'changed', selectable: false }); continue; }
+            if (status === 'changed') { const sent = ledger.entries[key].revisions.some((r) => r.state === 'sent' || r.state === 'queued'); rows.push({ ...base, state: 'changed', selectable: false, ...(sent ? {} : { unsent: true as const }) }); continue; }
             if (status === 'queued' || status === 'failed') {
                 const rev = currentRevision(ledger, key);
                 const task = rev?.exportId ? byExport.get(rev.exportId) : undefined;

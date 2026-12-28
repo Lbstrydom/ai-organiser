@@ -2196,7 +2196,7 @@ export class ProcessingRuntime {
             if (!records.ok) return err(records.error);
             if (records.value.length > 0) {
                 const owners = content.actions.map((a) => a.owner).concat(names?.confirmedLabels(entry.meetingId).map((c) => c.name) ?? [], this.plugin.settings.meetingMyNames);
-                const carried = await carryDecided(content.actions, records.value, owners, this.plugin.settings.meetingMyNames);
+                const carried = await carryDecided(content.actions, records.value, owners, this.plugin.settings.meetingMyNames, content.kind === 'voice');
                 content = { ...content, actions: carried.actions };
                 keepIds = (drawn) => carried.ids(drawn);
             }

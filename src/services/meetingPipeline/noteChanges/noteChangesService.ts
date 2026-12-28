@@ -294,7 +294,7 @@ export class NoteChangesService {
             checks.push({ blockId: c.blockId, expect: { rev: status.rev, state: status.state, sent: status.sent } });
             if (!decides) continue;
             const after = patchedLine(c.expect, patch, s.myNames) ?? c.expect;
-            decisions.push({ blockId: c.blockId, decision, line: { ...after, ownerKind: ownerKindOf(after.heading, s.myNames, false) }, expect: { rev: status.rev, state: status.state } });
+            decisions.push({ blockId: c.blockId, decision, line: { ...after, ownerKind: ownerKindOf(after.heading, s.myNames, isMeetingNote(s.text)?.kind === 'voice') }, expect: { rev: status.rev, state: status.state } });
         }
         // Every action inside a block that goes or moves is affected too: one sent or decided on meanwhile stops the save. Each line once.
         const checked = new Set(checks.map((c) => c.blockId));
