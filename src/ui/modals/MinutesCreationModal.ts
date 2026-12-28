@@ -552,7 +552,6 @@ export class MinutesCreationModal extends Modal {
 
         new Setting(topSection)
             .setName(t?.fieldMeetingContext || 'Meeting context')
-            .setDesc(t?.fieldMeetingContextDesc || 'Type of meeting \u2014 affects formality and emphasis')
             .addDropdown(dropdown => {
                 dropdown.addOption('internal', t?.contextInternal || 'Internal team meeting');
                 dropdown.addOption('board', t?.contextBoard || 'Board meeting');
@@ -2732,10 +2731,6 @@ export class MinutesCreationModal extends Modal {
         const documents = this.docController.getDocuments();
 
         if (documents.length === 0) {
-            listEl.createDiv({
-                text: t?.noDocumentsAttached || 'No documents attached',
-                cls: 'ai-organiser-minutes-document-empty'
-            });
             return;
         }
 

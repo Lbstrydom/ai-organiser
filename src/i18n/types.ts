@@ -3443,7 +3443,6 @@ export interface Translations {
         // Phase 2 TRA: Style + meeting context
         fieldStyle: string;
         fieldMeetingContext: string;
-        fieldMeetingContextDesc: string;
         contextInternal: string;
         contextBoard: string;
         contextExternal: string;
@@ -3582,7 +3581,6 @@ export interface Translations {
         removeDocument: string;
         documentExtracted: string;
         documentFailed: string;
-        noDocumentsAttached: string;
         noDocumentsFound: string;
         // Dictionary
         dictionarySection: string;

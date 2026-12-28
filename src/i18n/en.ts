@@ -1984,13 +1984,13 @@ export const en: Translations = {
         },
         translate: {
             title: "Translate note",
-            description: "The entire note content will be translated.",
+            description: "Your AI translates the whole note.",
             markedTitle: "Translate the marked text",
             markedDescription: "Only the text you marked is translated. The translation takes its place.",
             languageLabel: "Target language",
             translateButton: "Translate",
             insertAtCursor: "Add to my note",
-            insertAtCursorDesc: "Add translation at cursor instead of replacing note"
+            insertAtCursorDesc: "Otherwise the note is replaced."
         },
         summarizeSource: {
             title: "Summarize",
@@ -2257,7 +2257,7 @@ export const en: Translations = {
         },
         flashcardExport: {
             title: "Make flashcards",
-            description: "Generate flashcards from the current note and export to your preferred format.",
+            description: "Your AI writes the cards; you save them as a file.",
             sourceLabel: "Source",
             sourceCurrent: "Current note",
             sourceMultiNote: "Multiple notes",
@@ -2269,7 +2269,7 @@ export const en: Translations = {
             destinationFile: "File (flashcards folder)",
             destinationClipboard: "Clipboard",
             contextLabel: "Additional context (optional)",
-            contextDesc: "Provide focus areas or specific instructions for card generation",
+            contextDesc: "Focus or instructions for the cards",
             contextPlaceholder: "E.g., \"focus on key definitions and formulas\" or \"create cards for exam preparation\"",
             exportButton: "Generate flashcards",
             mathNoticeAnki: "Formulas are written as MathJax: turn MathJax on in Anki.",
@@ -3516,12 +3516,11 @@ export const en: Translations = {
         // Phase 2 TRA: Style + meeting context
         fieldStyle: "Minutes style",
         fieldMeetingContext: "Meeting context",
-        fieldMeetingContextDesc: "Type of meeting \u2014 affects formality and emphasis",
         contextInternal: "Internal team meeting",
         contextBoard: "Board meeting",
         contextExternal: "External / client meeting",
         fieldAgenda: "Agenda (one item per line)",
-        fieldAgendaDesc: "Load an agenda document to auto-fill meeting details and agenda items",
+        fieldAgendaDesc: "Your AI reads a document you pick and fills in the details and agenda.",
         fieldAgendaLoad: "Load from vault",
         agendaExtracting: "Extracting meeting details from document...",
         agendaExtracted: "Meeting details extracted from document",
@@ -3637,7 +3636,7 @@ export const en: Translations = {
         docMultiPickerEmpty: "No documents match your search.",
         // TranscribeOnlyModal (plan F3)
         transcribeOnlyTitle: "Write a recording out as text",
-        transcribeOnlyDescription: "Attach an audio file and produce a speaker-labelled transcript note. You can generate minutes from it later if you want.",
+        transcribeOnlyDescription: "Your providers write out the recording, with speaker labels, as a note. Minutes can be made from it later.",
         transcribeOnlyOutputFolderLabel: "Save transcript to",
         transcribeOnlySaveButton: "Save transcript",
         transcribeOnlyCancelButton: "Cancel",
@@ -3647,14 +3646,13 @@ export const en: Translations = {
         transcribeOnlyTranscribeFirst: "Transcribe before saving",
         // Context documents
         contextDocumentsSection: "Context documents",
-        contextDocumentsDesc: "Attach agendas, presentations, or spreadsheets to improve accuracy",
+        contextDocumentsDesc: "Agendas, slides or spreadsheets, sent to your AI with the transcript.",
         addDocument: "Add document",
         extractAll: "Extract all",
         extracting: "Extracting...",
         removeDocument: "Remove",
         documentExtracted: "Extracted ({chars} chars)",
         documentFailed: "Extraction failed",
-        noDocumentsAttached: "No documents attached",
         noDocumentsFound: "No documents found in vault",
         truncateOption: "Truncate",
         useFullOption: "Use full",
@@ -3695,7 +3693,7 @@ export const en: Translations = {
         participantListNoEntries: "No participants to save",
         // Dictionary
         dictionarySection: "Terminology dictionary",
-        dictionaryDesc: "Use a dictionary of names, terms, and acronyms for better transcription accuracy",
+        dictionaryDesc: "Names and terms, sent to your providers so they are spelled right.",
         dictionarySelect: "Select dictionary",
         dictionaryNone: "(none)",
         dictionaryCreateNew: "+ create new dictionary",
