@@ -1908,7 +1908,7 @@ export default class AIOrganiserPlugin extends Plugin {
     private setUpWaitingStatus(): void {
         const store = this.waitingStore;
         if (!store || Platform.isMobile) return;
-        const bar = new WaitingStatusBar(this, store, () => openWaitingPage(this));
+        const bar = new WaitingStatusBar(this, store, (at) => openWaitingPage(this, at));
         this.register(() => bar.dispose());
         this.app.workspace.onLayoutReady(() => bar.mount());
     }

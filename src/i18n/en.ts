@@ -5419,6 +5419,9 @@ export const en: Translations = {
     },
     process: {
         matchNotes: "Match {count} note[s] to [its|their] meeting[s]",
+        notesSameDay: "{count} note[s] from the same day",
+        notesMayBelong: "{count} note[s] that may belong to it",
+        matchAll: "Match all",
         title: "What's waiting for me",
         refresh: "Refresh",
         nothingEnabled: "Nothing to show: turn on Meetings from Plaud, Voice memos and photos in my inbox, Find tasks in my notes or Share notes with a Claude or ChatGPT project.",

@@ -7,11 +7,12 @@ import { uncoverWorkspace } from '../ui/utils/uncoverWorkspace';
 import { logger } from '../utils/logger';
 
 /** Show the page: the open one when there is one, a new tab otherwise. Also what the status item does. `at: 'inbox'` brings the inbox strip into view. */
-export function openWaitingPage(plugin: AIOrganiserPlugin, at?: 'inbox' | 'review'): void {
+export function openWaitingPage(plugin: AIOrganiserPlugin, at?: 'inbox' | 'review' | 'meetings'): void {
     const { workspace } = plugin.app;
     uncoverWorkspace(plugin.app);
     const showInbox = (leaf: { view: unknown }): void => {
         if (at === 'inbox' && leaf.view instanceof ProcessView) leaf.view.showInbox();
+        if (at === 'meetings' && leaf.view instanceof ProcessView) leaf.view.showMeetings();
         if (at === 'review' && leaf.view instanceof ProcessView) leaf.view.startReview();
     };
     const existing = workspace.getLeavesOfType(PROCESS_VIEW_TYPE)[0];

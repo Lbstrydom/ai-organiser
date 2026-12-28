@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { en } from '../src/i18n/en';
 import type { NamesRow } from '../src/services/meetingPipeline/people/meetingNamesService';
-import { buildSnapshot, collectMeetingNotes, meetingItems, moveToFiling, recordingItems, sliceRows, WAITING_PAGE_SIZE, type MeetingNote } from '../src/services/process/waitingModel';
+import { buildSnapshot, collectMeetingNotes, meetingItems, moveToFiling, foldNotes, recordingItems, sliceRows, WAITING_PAGE_SIZE, type MeetingNote } from '../src/services/process/waitingModel';
 import type { ProcessGroupResult, ProcessItem } from '../src/services/process/processProjection';
 import { uuidEndingIn as ID } from './helpers/testUtils';
 
@@ -183,5 +183,23 @@ describe('meetings without names, and filing', () => {
         const file = { sourceId: 'a', group: 'meetings' as const, title: 'A', actions: ['file' as const], route: { type: 'file-note' as const, path: 'I/a.md' }, path: 'I/a.md' };
         const moved = moveToFiling([{ group: 'meetings', items: [file] }, { group: 'filing', items: [{ ...file, sourceId: 'file:I/a.md', group: 'filing' }] }]);
         expect(moved.map((g) => g.items.map((i) => i.sourceId))).toEqual([[], ['a']]);
+    });
+});
+
+describe('a busy day on the page', () => {
+    const row = (id: string, type: 'names' | 'file-note') => ({ sourceId: id, group: 'meetings' as const, title: id, actions: ['open' as const], route: type === 'names' ? { type, meetingId: id } : { type, path: `I/${id}.md` }, path: `I/${id}.md` });
+    const note = (n: number) => ({ sourceId: `note:n${n}`, group: 'meetings' as const, title: `n${n}`, actions: ['join' as const], route: { type: 'join' as const, path: `I/n${n}.md`, meetingId: 'a' }, path: `I/n${n}.md`, uncounted: true });
+
+    it('folds forty notes under their meeting, and takes them along to the notes to file', () => {
+        const items = [row('a', 'file-note'), ...Array.from({ length: 40 }, (_, i) => note(i)), row('b', 'names')];
+        const [meetings, filing] = moveToFiling([{ group: 'meetings', items }, { group: 'filing', items: [] }]);
+        expect(meetings.items.map((i) => i.sourceId)).toEqual(['b']);
+        const folded = foldNotes(filing.items);
+        expect(folded.rows.map((i) => i.sourceId)).toEqual(['a']);
+        expect(folded.under.get('a')).toHaveLength(40);
+    });
+
+    it('leaves a single note as a row of its own', () => {
+        expect(foldNotes([row('a', 'names'), note(1)]).rows).toHaveLength(2);
     });
 });
