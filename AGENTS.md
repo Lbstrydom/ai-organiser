@@ -307,7 +307,7 @@ Repo-wide rules that bind *every* subsystem are in
 | Web reader | Bulk URL triage into notes ready for summarization | Changing article triage |
 | Quick peek | One-paragraph triage of embedded sources with action cards | Changing fast triage |
 | Kindle sync | Clippings import + Amazon cloud sync over `requestUrl` | Changing highlight import or auth |
-| Kindle Scribe import | Default-off: PDFs shared from a Scribe become one note per book or notebook, additions only; older copies go to the bin only when proven safe | Touching `services/scribe/`, the note markers or anything that moves a file |
+| Kindle Scribe import | Default-off: PDFs shared from a Scribe become one note per book or notebook, additions only; AI only after a click that names the company; older copies go to the bin only when proven safe | Touching `services/scribe/`, the note markers or anything that moves a file |
 | Newsletter digest | Apps Script fetch -> triage -> daily brief + optional podcast | Changing fetch, brief generation, or the scheduler |
 | Newsletter story memory | Consumption-aware cross-day recall + local-news fairness, so a running story compresses instead of repeating | Changing recall, the story ledger, the brief prompt, or listen tracking |
 | Newsletter read signal | Opt-in: the written brief stops retelling stories the reader already read. **Reading never suppresses audio** | Touching read credit, the recall join or the detector |
