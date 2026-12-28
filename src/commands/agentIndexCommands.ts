@@ -6,8 +6,7 @@
  *
  * The index is deterministic and holds structure only; see `services/agentIndex`.
  */
-import { JOB_ICONS } from '../core/jobIcons';
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { Notice, Setting, TFolder } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { Result, ok } from '../core/result';
@@ -211,25 +210,25 @@ export function registerAgentIndexCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'build-agent-index',
         name: actionName(t, 'build-agent-index'),
-        icon: 'list-tree',
+        icon: actionIcon('build-agent-index'),
         callback: () => { void runBuild(plugin); },
     });
     plugin.addCommand({
         id: 'check-agent-index',
         name: actionName(t, 'check-agent-index'),
-        icon: 'file-check',
+        icon: actionIcon('check-agent-index'),
         callback: () => { void runCheck(plugin); },
     });
     plugin.addCommand({
         id: 'copy-agent-instructions',
         name: actionName(t, 'copy-agent-instructions'),
-        icon: 'clipboard-copy',
+        icon: actionIcon('copy-agent-instructions'),
         callback: () => copyText(plugin, buildAgentInstructions(plugin.settings), t.agentIndex.instructionsCopied),
     });
     plugin.addCommand({
         id: 'copy-claude-permissions',
         name: actionName(t, 'copy-claude-permissions'),
-        icon: 'shield',
+        icon: actionIcon('copy-claude-permissions'),
         callback: () => {
             const text = buildClaudePermissions(plugin.settings);
             if (text === null) new Notice(t.agentIndex.noPermissions, 6000);
@@ -239,7 +238,7 @@ export function registerAgentIndexCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'write-agent-instructions',
         name: actionName(t, 'write-agent-instructions'),
-        icon: 'file-pen-line',
+        icon: actionIcon('write-agent-instructions'),
         // Hidden from the palette until the user turns the write on.
         checkCallback: (checking) => {
             if (!plugin.settings.agentInstructionsWrite) return false;
@@ -250,7 +249,7 @@ export function registerAgentIndexCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'setup-agent-index',
         name: actionName(t, 'setup-agent-index'),
-        icon: JOB_ICONS.setup,
+        icon: actionIcon('setup-agent-index'),
         callback: () => openAgentIndexSetup(plugin),
     });
     registerAutoRebuild(plugin);

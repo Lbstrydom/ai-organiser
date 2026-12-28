@@ -1,4 +1,4 @@
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { Editor, MarkdownFileInfo, MarkdownView, Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import type { DetectedContent } from '../utils/embeddedContentDetector';
@@ -9,7 +9,7 @@ export function registerQuickPeekCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'quick-peek',
         name: actionName(plugin.t, 'quick-peek'),
-        icon: 'zap',
+        icon: actionIcon('quick-peek'),
         editorCallback: (editor: Editor, ctx: MarkdownView | MarkdownFileInfo) => {
             const file = ctx.file;
             const fullContent = editor.getValue();

@@ -5,7 +5,7 @@
 
 import { setAsideDataBlocks } from '../utils/hiddenBlocks';
 import { aiErrorText } from '../services/aiFailure';
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { Editor, MarkdownView, Notice, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { logger } from '../utils/logger';
@@ -124,7 +124,7 @@ export function registerTranslateCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'smart-translate',
         name: actionName(plugin.t, 'smart-translate'),
-        icon: 'languages',
+        icon: actionIcon('smart-translate'),
         callback: () => {
             const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
             if (!view?.file) {

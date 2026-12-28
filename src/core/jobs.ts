@@ -4,6 +4,8 @@
  * modal (src/ui/modals/GuidedJobModal.ts) evaluates the rows and starts the flow.
  */
 
+import { actionIcon } from './actionRegistry';
+
 /** A row of the job's checklist. */
 export type JobPrerequisite =
     /** An action that must be ready (feature on, setup done). Remedy: turn it on or set it up. */
@@ -34,7 +36,7 @@ export const JOBS: readonly JobDef[] = Object.freeze([
     },
     {
         id: 'process-inbox',
-        icon: 'inbox',
+        icon: actionIcon('process-inbox'),
         input: 'none',
         required: [
             { kind: 'action', actionId: 'sweep-inbox', fixActionId: 'setup-inbox-sweep' },
@@ -71,3 +73,4 @@ export function evaluateJob(
     const requiredReady = rows.every((r) => r.optional || r.state === 'ready');
     return { rows, canStart: requiredReady && (job.input === 'none' || inputChosen) };
 }
+

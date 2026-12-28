@@ -695,7 +695,7 @@ export class MeetingNamesModal extends Modal {
         el.createEl('h3', { text: this.t.savedTitle });
         el.createEl('p', { text: offer.title });
         const row = el.createDiv({ cls: 'modal-button-container' });
-        this.button(row, plural(this.t.reviewNext, offer.count), 'review', () => { this.close(); this.review(offer.path); }, true);
+        markJob(this.button(row, plural(this.t.reviewNext, offer.count), 'review', () => { this.close(); this.review(offer.path); }, true), 'reviewActions');
         this.button(row, this.t.later, 'later', () => { this.offer = null; this.next(this.saved); });
     }
 

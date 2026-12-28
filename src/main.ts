@@ -63,7 +63,7 @@ import { commandReady, menuPortsFor, needsEditing, type MenuHost } from './ui/me
 import { buildWindow, type ContextKind, type PickerContextItem, type WindowContext } from './ui/fullWindow/windowModel';
 import type { PageId } from './ui/fullWindow/pages';
 import type { RequirementKind } from './core/actionRegistry';
-import { ACTION_BY_ID, readsOpenNote, actionName, type ActionDef } from './core/actionRegistry';
+import { actionIcon, ACTION_BY_ID, readsOpenNote, actionName, type ActionDef } from './core/actionRegistry';
 import { buildContext, checkRequirement } from './ui/modals/pickerRequirements';
 import { noticeWithAction, openSettingsPage } from './utils/noticeUtils';
 import { GuidedJobModal } from './ui/modals/GuidedJobModal';
@@ -1752,20 +1752,20 @@ export default class AIOrganiserPlugin extends Plugin {
         this.addCommand({
             id: 'open-welcome',
             name: actionName(this.t, 'open-welcome'),
-            icon: 'door-open',
+            icon: actionIcon('open-welcome'),
             callback: () => this.openWelcome(),
         });
         this.addCommand({
             id: 'open-feature-guide',
             name: actionName(this.t, 'open-feature-guide'),
-            icon: 'map',
+            icon: actionIcon('open-feature-guide'),
             callback: () => void openFeatureGuide(this),
         });
 
         this.addCommand({
             id: 'replace-model-name',
             name: actionName(this.t, 'replace-model-name'),
-            icon: 'replace',
+            icon: actionIcon('replace-model-name'),
             callback: () => new ReplaceModelNameModal(this).open(),
         });
 

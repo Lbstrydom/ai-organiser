@@ -7,7 +7,7 @@ import { setAsideDataBlocks } from '../utils/hiddenBlocks';
 import { jobNotice } from '../ui/components/jobNotice';
 import { JOB_ICONS } from '../core/jobIcons';
 import { toModelText } from '../utils/excalidrawContent';
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { MarkdownView, Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { getLanguageNameForPrompt } from '../services/languages';
@@ -46,7 +46,7 @@ export function registerSmartNoteCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'enhance-note',
         name: actionName(plugin.t, 'enhance-note'),
-        icon: JOB_ICONS.improve,
+        icon: actionIcon('enhance-note'),
         callback: () => openEnhanceModal(plugin)
     });
 }
@@ -62,7 +62,7 @@ export function registerMermaidChatCommand(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'edit-mermaid-diagram',
         name: actionName(plugin.t, 'edit-mermaid-diagram'),
-        icon: 'git-branch',
+        icon: actionIcon('edit-mermaid-diagram'),
         callback: () => executeEditMermaidDiagram(plugin)
     });
 }

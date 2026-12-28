@@ -6,6 +6,7 @@
  * cursor items (Digitise on an image line, Edit diagram in a mermaid fence, Quick peek on a source).
  */
 
+import { actionIcon } from '../core/actionRegistry';
 import { JOB_ICONS } from '../core/jobIcons';
 import { type App, Editor, MarkdownView, TFile } from 'obsidian';
 import { addMenuProvider, type MenuContribution } from './pluginMenu';
@@ -68,7 +69,7 @@ function quickPeekContribution(plugin: AIOrganiserPlugin, editor: Editor, file: 
     const lines = Array.from({ length: last - first + 1 }, (_, i) => editor.getLine(first - 1 + i)).join('\n');
     const sources = getQuickPeekSources(detectEmbeddedContent(plugin.app, lines, file ?? undefined)).map((src) => ({ ...src, lineNumber: src.lineNumber + first - 1 }));
     if (sources.length === 0) return [];
-    return [{ id: 'quick-peek', title: plugin.t.contextMenu.quickPeek, icon: 'zap', run: () => quickPeekFromSelection(plugin, editor, sources) }];
+    return [{ id: 'quick-peek', title: plugin.t.contextMenu.quickPeek, icon: actionIcon('quick-peek'), run: () => quickPeekFromSelection(plugin, editor, sources) }];
 }
 
 /**
@@ -96,14 +97,14 @@ export function editorContributions(plugin: AIOrganiserPlugin, editor: Editor, f
             out.push({ id: 'translate-selection', title: t.contextMenu.translate || 'Translate', icon: 'languages', run: () => { translateSelectionFromMenu(plugin, editor); } });
         }
         if (isFeatureEnabled(plugin.settings, 'smart-note')) {
-            out.push({ id: 'add-to-pending-integration', title: t.contextMenu.addToPending, icon: 'bookmark-plus', run: () => keepForLater(plugin, { file, editor }) });
+            out.push({ id: 'add-to-pending-integration', title: t.contextMenu.addToPending, icon: actionIcon('add-to-pending-integration'), run: () => keepForLater(plugin, { file, editor }) });
         }
     }
     if (cursorOnImageEmbed(editor) && isFeatureEnabled(plugin.settings, 'digitisation')) {
-        out.push({ id: 'digitise-image', title: t.contextMenu.digitise || 'AI: digitise', icon: 'scan', run: () => runCommand(plugin, 'digitise-image') });
+        out.push({ id: 'digitise-image', title: t.contextMenu.digitise || 'AI: digitise', icon: actionIcon('digitise-image'), run: () => runCommand(plugin, 'digitise-image') });
     }
     if (cursorInsideMermaidFence(editor, editor.getCursor().line) && isFeatureEnabled(plugin.settings, 'mermaid-chat')) {
-        out.push({ id: 'edit-mermaid-diagram', title: t.contextMenu.editDiagram || 'AI: edit diagram', icon: 'git-branch', run: () => runCommand(plugin, 'edit-mermaid-diagram') });
+        out.push({ id: 'edit-mermaid-diagram', title: t.contextMenu.editDiagram || 'AI: edit diagram', icon: actionIcon('edit-mermaid-diagram'), run: () => runCommand(plugin, 'edit-mermaid-diagram') });
     }
     out.push(...quickPeekContribution(plugin, editor, file, hasSelection));
     return out;
@@ -118,7 +119,7 @@ export function imageContributions(plugin: AIOrganiserPlugin, image: TFile): Men
     if (!IMAGE_EXTS.has(image.extension.toLowerCase()) || !isFeatureEnabled(plugin.settings, 'digitisation')) return [];
     const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
     if (view?.getMode() !== 'source' || linesEmbedding(plugin, view, image).length === 0) return [];
-    return [{ id: 'digitise-image', title: plugin.t.contextMenu.digitise || 'AI: digitise', icon: 'scan', run: () => digitiseClickedImage(plugin, view, image) }];
+    return [{ id: 'digitise-image', title: plugin.t.contextMenu.digitise || 'AI: digitise', icon: actionIcon('digitise-image'), run: () => digitiseClickedImage(plugin, view, image) }];
 }
 
 /**

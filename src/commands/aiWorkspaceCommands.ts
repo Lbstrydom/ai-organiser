@@ -4,7 +4,7 @@ import { openSettingsSection } from '../utils/noticeUtils';
  * `ai-workspaces` is enabled. Each one that shares text goes through the preview: nothing is copied or written before the
  * person confirms the exact notes.
  */
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { Notice, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { getProjectService } from '../services/projects/projectService';
@@ -91,7 +91,7 @@ export function registerAiWorkspaceCommands(plugin: AIOrganiserPlugin): void {
         plugin.addCommand({
             id: 'review-ai-handback',
             name: actionName(t, 'review-ai-handback'),
-            icon: 'inbox',
+            icon: actionIcon('review-ai-handback'),
             callback: () => {
                 const file = plugin.app.workspace.getActiveFile();
                 if (!file || file.extension !== 'md') { new Notice(t.handback.openNoteFirst, 5000); return; }
@@ -102,19 +102,19 @@ export function registerAiWorkspaceCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'open-ai-workspaces-settings',
         name: actionName(plugin.t, 'open-ai-workspaces-settings'),
-        icon: 'settings',
+        icon: actionIcon('open-ai-workspaces-settings'),
         callback: () => openSettingsSection(plugin, 'sub-ai-workspaces'),
     });
     plugin.addCommand({
         id: 'edit-ai-workspace',
         name: actionName(t, 'edit-ai-workspace'),
-        icon: 'messages-square',
+        icon: actionIcon('edit-ai-workspace'),
         callback: () => chooseProject(plugin, (project) => new AiWorkspaceModal(plugin.app, plugin, project.aioId).open()),
     });
     plugin.addCommand({
         id: 'copy-ai-instructions',
         name: actionName(t, 'copy-ai-instructions'),
-        icon: 'clipboard-copy',
+        icon: actionIcon('copy-ai-instructions'),
         callback: () => chooseProject(plugin, (project) => { void share(plugin, project, 'copy'); }),
     });
     // Desktop only: the live pack is written by a computer with Google Drive for desktop.
@@ -122,14 +122,14 @@ export function registerAiWorkspaceCommands(plugin: AIOrganiserPlugin): void {
         plugin.addCommand({
             id: 'refresh-ai-live-pack',
             name: actionName(t, 'refresh-ai-live-pack'),
-            icon: 'refresh-cw',
+            icon: actionIcon('refresh-ai-live-pack'),
             callback: () => chooseProject(plugin, (project) => { void refreshLive(plugin, project); }),
         });
     }
     plugin.addCommand({
         id: 'create-ai-context-pack',
         name: actionName(t, 'create-ai-context-pack'),
-        icon: 'package',
+        icon: actionIcon('create-ai-context-pack'),
         callback: () => chooseProject(plugin, (project) => { void share(plugin, project, 'pack'); }),
     });
 }

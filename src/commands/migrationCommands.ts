@@ -3,7 +3,7 @@
  * Commands for migrating notes to Obsidian Bases format
  */
 
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { MigrationModal } from '../ui/modals/MigrationModal';
@@ -18,7 +18,7 @@ export function registerMigrationCommands(plugin: AIOrganiserPlugin) {
     plugin.addCommand({
         id: 'upgrade-metadata',
         name: actionName(plugin.t, 'upgrade-metadata'),
-        icon: 'database',
+        icon: actionIcon('upgrade-metadata'),
         callback: () => {
             const modal = new MigrationModal(plugin.app, plugin);
             modal.open();
@@ -29,7 +29,7 @@ export function registerMigrationCommands(plugin: AIOrganiserPlugin) {
     plugin.addCommand({
         id: 'upgrade-folder-metadata',
         name: actionName(plugin.t, 'upgrade-folder-metadata'),
-        icon: 'folder-sync',
+        icon: actionIcon('upgrade-folder-metadata'),
         callback: () => {
             const activeFile = plugin.app.workspace.getActiveFile();
             if (!activeFile) {
@@ -53,7 +53,7 @@ export function registerMigrationCommands(plugin: AIOrganiserPlugin) {
     plugin.addCommand({
         id: 'move-ai-status-marks',
         name: actionName(plugin.t, 'move-ai-status-marks'),
-        icon: 'arrow-right-left',
+        icon: actionIcon('move-ai-status-marks'),
         callback: () => {
             if (aiStatusKey(plugin.settings) !== AIO_STATUS_KEY) {
                 new Notice(plugin.t.modals.aiStatusMove.notOptedIn, 8000);
