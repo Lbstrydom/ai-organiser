@@ -3,6 +3,7 @@
  * delete lines, so this parses what is there and never trusts what the pipeline once wrote.
  */
 import * as yaml from 'js-yaml';
+import { isMeetingNote } from './meetingClaim';
 import { sha256Hex } from '../attachmentDuplicateService';
 import { err, ok, type Result } from '../../core/result';
 import { MINE_HEADING, NOBODY_HEADING, OTHERS_HEADING } from './noteHeadings';
@@ -243,8 +244,10 @@ function actionPlaces(text: string, myNames: readonly string[]): Held[] {
 
 export function parseMeetingActions(text: string, myNames: readonly string[], voice: boolean): ParsedActions {
     const levels = isLevels(layoutOf(text));
+    // A voice note says so itself, and every reading of it must agree: whose a line is, is part of the print its decision is kept under
+    const own = voice || isMeetingNote(text)?.kind === 'voice';
     const out: ActionLine[] = [];
-    for (const place of actionPlaces(text, myNames)) linesOf(place, levels, myNames, voice, out);
+    for (const place of actionPlaces(text, myNames)) linesOf(place, levels, myNames, own, out);
     const seen = new Set<string>();
     const dup = new Set<string>();
     for (const l of out) if (l.blockId) { if (seen.has(l.blockId)) dup.add(l.blockId); seen.add(l.blockId); }

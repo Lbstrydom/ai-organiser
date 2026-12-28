@@ -207,9 +207,9 @@ export class MeetingActionsReviewModal extends Modal {
         for (const facts of this.agendas.get(notePath) ?? []) this.renderAgenda(shown.details, facts);
     }
 
-    private stateLabel(state: RowState): string {
+    private stateLabel(state: RowState, unsent?: true): string {
         const t = this.plugin.t.meetingPipeline;
-        const map: Partial<Record<RowState, string>> = { queued: t.stateQueued, sent: t.stateSent, failed: t.stateFailed, unknown: t.stateUnknown, changed: t.stateChanged, quarantined: t.stateQuarantined, done: t.stateDone, 'other-person': t.stateOther, 'needs-id': t.needsIdLine };
+        const map: Partial<Record<RowState, string>> = { queued: t.stateQueued, sent: t.stateSent, failed: t.stateFailed, unknown: t.stateUnknown, changed: unsent ? t.stateChangedDecided : t.stateChanged, quarantined: t.stateQuarantined, done: t.stateDone, 'other-person': t.stateOther, 'needs-id': t.needsIdLine };
         return map[state] ?? '';
     }
 
@@ -547,7 +547,7 @@ export class MeetingActionsReviewModal extends Modal {
         // Whose it is stays to be read when it is tracked or was sent.
         const owner = row.ownerKind === 'other' ? plainLine(row.line.heading).trim() : '';
         if (owner !== '') body.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${t.forOwner.replace('{name}', () => owner)}` });
-        const label = row.state === 'other-person' && owner !== '' ? '' : row.code === 'meeting-actions-sending-elsewhere' ? t.stateElsewhere : this.stateLabel(row.state);
+        const label = row.state === 'other-person' && owner !== '' ? '' : row.code === 'meeting-actions-sending-elsewhere' ? t.stateElsewhere : this.stateLabel(row.state, row.unsent);
         if (label !== '') body.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${label}` });
         if (row.ownerKind === 'unassigned' && row.state === 'open' && !list.closest('.ai-organiser-meeting-fold')) body.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${t.noOwner}` });
         if (row.inList) body.createSpan({ cls: 'ai-organiser-meeting-in-list', text: ` · ${(row.inList.tool === 'planner' ? t.inPlanner : t.inSharedList).replace('{task}', () => row.inList?.task ?? '')}` });

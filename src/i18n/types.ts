@@ -5878,6 +5878,7 @@ export interface Translations {
         noteUnclear: string;
         stateUnknown: string;
         stateChanged: string;
+        stateChangedDecided: string;
         stateQuarantined: string;
         stateDone: string;
         stateOther: string;

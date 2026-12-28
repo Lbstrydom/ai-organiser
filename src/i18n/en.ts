@@ -6767,6 +6767,7 @@ export const en: Translations = {
         noteUnclear: "It is not clear which part of this note holds its actions. Open the note and rename a second Next steps heading, or choose Repair in Update this meeting note.",
         stateUnknown: "Outcome unknown. The next send retries it.",
         stateChanged: "Changed since sent",
+        stateChangedDecided: "Changed since you decided",
         stateQuarantined: "History unknown",
         stateDone: "Done in the note",
         stateOther: "Someone else's",

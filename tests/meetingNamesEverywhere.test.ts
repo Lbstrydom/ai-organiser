@@ -104,18 +104,22 @@ describe('a saved name replaces Speaker N in the whole note', () => {
         expect(model.calls.prompts.length + model.calls.minutes.length).toBe(calls);
     });
 
-    it.each(['dismiss', 'not-mine'] as const)('a %s action recorded in these words gets the name and stays decided, also when its line has a date since', async (decision) => {
+    it.each(['dismiss', 'not-mine'] as const)('a %s action recorded in these words gets the name and stays decided, and one that got a date since is left and said to be changed', async (decision) => {
         const { c, r } = await unnamed();
         const m = await r.actions.open();
         if (!m.ok) throw new Error(m.error);
         const row = m.value.meetings[0].rows.find((x) => x.line.text === 'Send Speaker 1 the figures')!;
         expect((await r.actions.settle([{ row, meeting: m.value.meetings[0] }], decision)).ok).toBe(true);
-        c.files.set(pathOf(c), note(c).replace('Send Speaker 1 the figures', 'Send Speaker 1 the figures [due:: 2027-01-05]'));
         const before = sent(r);
         await save(r, 'Bo Lund', 'Anna Berg');
         expect(note(c)).toContain('Send Bo Lund the figures');
         expect(sent(r)).toEqual(before);
         expect(await offered(r)).toEqual([]);
+        // A date put on it afterwards is a change of the person's: said so, and nothing was ever sent for it
+        c.files.set(pathOf(c), note(c).replace('Send Bo Lund the figures', 'Send Bo Lund the figures [due:: 2027-01-05]'));
+        const after = await r.actions.open();
+        if (!after.ok) throw new Error(after.error);
+        expect(after.value.meetings[0].rows.find((x) => x.line.text === 'Send Bo Lund the figures')).toMatchObject({ state: 'changed', unsent: true });
     });
 
     it('an earlier name that is also a word changes who speaks, not the words of an action', () => {
