@@ -232,3 +232,44 @@ describe('a meeting is to review or done', { timeout: 30_000 }, () => {
         expect(w.elsewhere()).toEqual({ page: 0, counter: 0 });
     });
 });
+
+describe('what the note says of its own actions', () => {
+    const path = 'Meetings/One.md';
+    const marks = async (w: ReturnType<typeof world>): Promise<{ reviewed: boolean; lines: Array<[string, string]> } | null> => {
+        const m = await w.service.marksFor(path, w.text(path));
+        return m && { reviewed: m.reviewed, lines: [...m.lines].map(([k, v]) => [k, v.state]) };
+    };
+    const rows = async (w: ReturnType<typeof world>) => {
+        const model = await w.service.open();
+        if (!model.ok) throw new Error(model.error);
+        return model.value.meetings[0].rows.map((row) => ({ meeting: model.value.meetings[0], row }));
+    };
+
+    it('says nothing while an action waits, then what was decided, and leaves the note alone', async () => {
+        const w = world({ [path]: note(1, MINE) });
+        expect(await marks(w)).toEqual({ reviewed: false, lines: [] });
+        const changed = vi.fn();
+        w.service.onChange(changed);
+        const [mine] = await rows(w);
+        const dismissed = await w.service.dismissAll([mine]);
+        expect(dismissed.ok).toBe(true);
+        expect(changed).toHaveBeenCalled();
+        const before = w.text(path);
+        // The other person's action has no decision and stays plain
+        expect(await marks(w)).toEqual({ reviewed: true, lines: [['aio-aaaaaa', 'dismissed']] });
+        expect(w.text(path)).toBe(before);
+    });
+
+    it('says nothing of a line that was edited since it was dismissed', async () => {
+        const w = world({ [path]: note(1, MINE) });
+        const [mine] = await rows(w);
+        await w.service.dismissAll([mine]);
+        w.edit(path, (s) => s.replace('Draft the plan', 'Draft the budget'));
+        expect(await marks(w)).toEqual({ reviewed: false, lines: [] });
+    });
+
+    it('shows nothing for a meeting id two notes share', async () => {
+        const w = world({ [path]: note(1, MINE), 'Meetings/Copy.md': note(1, MINE) });
+        expect(await marks(w)).toBeNull();
+    });
+});
