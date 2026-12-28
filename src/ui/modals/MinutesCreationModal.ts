@@ -3153,6 +3153,7 @@ export class MinutesCreationModal extends Modal {
      */
     private configureLoadButton(btnEl: HTMLButtonElement, label: string): void {
         btnEl.classList.remove('mod-icon', 'clickable-icon', 'ai-organiser-btn-loaded');
+        btnEl.classList.add('ai-organiser-load-btn');
         btnEl.replaceChildren();
 
         const iconEl = document.createElement('span');
@@ -3160,7 +3161,7 @@ export class MinutesCreationModal extends Modal {
         btnEl.appendChild(iconEl);
 
         const textEl = document.createElement('span');
-        textEl.textContent = ` ${label}`;
+        textEl.textContent = label;
         btnEl.appendChild(textEl);
 
         setTooltip(btnEl, label);
@@ -3173,7 +3174,7 @@ export class MinutesCreationModal extends Modal {
     private markButtonLoaded(btnEl: HTMLButtonElement, filename: string): void {
         const display = this.truncateFilename(filename, 28);
         btnEl.classList.remove('mod-icon', 'clickable-icon');
-        btnEl.classList.add('ai-organiser-btn-loaded');
+        btnEl.classList.add('ai-organiser-btn-loaded', 'ai-organiser-load-btn');
         btnEl.replaceChildren();
 
         const iconEl = document.createElement('span');
@@ -3181,7 +3182,7 @@ export class MinutesCreationModal extends Modal {
         btnEl.appendChild(iconEl);
 
         const textEl = document.createElement('span');
-        textEl.textContent = ` ${display}`;
+        textEl.textContent = display;
         btnEl.appendChild(textEl);
 
         setTooltip(btnEl, filename);

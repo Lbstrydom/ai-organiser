@@ -26,7 +26,8 @@ export async function drawPage(plugin: AIOrganiserPlugin, tab: AIOrganiserSettin
     const back = el.createEl('button', { cls: 'ai-organiser-settings-back', text: `‹ ${p.back}`, attr: { type: 'button' } });
     back.addEventListener('click', () => tab.go(null));
     el.createEl('h2', { text: p.pages[page.id].name, cls: 'ai-organiser-settings-page-title', attr: { tabindex: '-1' } });
-    el.createEl('p', { text: p.pages[page.id].desc, cls: 'setting-item-description' });
+    // "Your AI" shows at once what works and what does not.
+    if (page.id !== 'your-ai') el.createEl('p', { text: p.pages[page.id].desc, cls: 'setting-item-description' });
 
     drawNeeds(plugin, tab, el, page, look, first);
     // The protected folders' first row already carries the name.

@@ -11255,3 +11255,25 @@ button.ai-organiser-scribe-found {
 .ai-organiser-action-mark.is-attention { color: var(--text-warning); }
 .ai-organiser-meeting-review-button.is-reviewed { background: transparent; box-shadow: none; color: var(--text-muted); }
 @media print { .ai-organiser-action-mark, .ai-organiser-meeting-review-button { display: none; } }
+
+/* A window that centres its text keeps setting names and descriptions on the left */
+.ai-organiser-modal-content .setting-item-info {
+    text-align: left;
+}
+
+/* A button that loads a file: its icon stands apart from the words */
+.ai-organiser-load-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--size-4-2);
+}
+
+/* Nothing in the list yet: no space kept for it */
+.ai-organiser-minutes-document-list:empty,
+.ai-organiser-minutes-bulk-truncation:empty {
+    display: none;
+}
+
+.ai-organiser-load-btn > span {
+    display: inline-flex;
+}
