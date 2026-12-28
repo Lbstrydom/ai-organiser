@@ -40,6 +40,7 @@ class World {
                 vault: {
                     getAbstractFileByPath: (p: string) => w.files.get(p) ?? null,
                     read: async (f: { path: string }) => w.disk.get(f.path) ?? '',
+                    readBinary: async (f: { path: string }) => new TextEncoder().encode(w.disk.get(f.path) ?? '').buffer,
                     cachedRead: async (f: { path: string }) => w.disk.get(f.path) ?? '',
                     process: async (f: { path: string }, fn: (d: string) => string) => { const next = fn(w.disk.get(f.path) ?? ''); w.disk.set(f.path, next); return next; },
                     createFolder: async (p: string) => { w.files.set(p, createTFolder(p)); },

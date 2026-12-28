@@ -132,7 +132,7 @@ consent and what cannot be undone. A failure message keeps what happened and wha
 |---|---|
 | Menus, lists and main actions (Name, Review, File) | icon and word |
 | Buttons that answer a question (Save, Cancel, Dismiss, Skip) | word only |
-| Signs nearly everyone knows (close, search, settings, back, play) | icon only, with a tooltip and an accessible name |
+| Signs nearly everyone knows (close, search, settings, back, play, trash) | icon only, with a tooltip and an accessible name |
 
 - One job, one icon, one word everywhere. The icon comes from the action registry; do not list icons a second time.
 - Same order everywhere: Name, Review, File.

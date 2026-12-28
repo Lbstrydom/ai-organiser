@@ -21,6 +21,8 @@ import { moveNoteToFolder, trashNoteIfUnchanged, type MoveSkipReason } from './m
 import { pluginArchiveFolder } from '../inboxSweep/sweepFiling';
 import { followNoteMove } from './followMove';
 import { renamesOf } from './renameLog';
+import { buildSnapshot } from '../inboxSweep/noteSnapshot';
+import { assertWritable } from '../../core/protectedPaths';
 import { putLaterLive, takeLaterLive } from './laterNote';
 import { readLive } from './liveText';
 import { readLaterDay } from '../rhythm/bringBackOn';
@@ -30,7 +32,18 @@ export type FileRequest = { path: string; to: { type: 'move'; folder: string } |
 
 export interface Receipt { file: TFile; from: string; to: string; later: string | null; /** Renames of the file before this filing */ renames: number; /** An Undo moved the note back but could not write its date: the next Undo does only that. */ dateOwed?: boolean }
 
-export type Filed = { kind: 'moved'; receipt: Receipt } | { kind: 'trashed' };
+/** What an Undo of a trash puts back: the note's own bytes, and the mark that keeps its meeting off the waiting page. */
+export interface TrashReceipt {
+    path: string;
+    bytes: ArrayBuffer;
+    /** The meeting this trash took off the list; null for another note, or when it was off already */
+    marked: string | null;
+    meeting: boolean;
+    /** Other notes that link to it */
+    links: number;
+}
+
+export type Filed = { kind: 'moved'; receipt: Receipt } | { kind: 'trashed'; receipt: TrashReceipt };
 
 export type FilingCode = 'filing-changed' | 'filing-protected' | 'filing-name-taken' | 'filing-folder-gone' | 'filing-gone' | 'filing-failed'
     | 'filing-in-progress' | 'filing-left-out' | 'filing-undo-unavailable' | 'filing-undo-date' | 'filing-undecided-actions';
@@ -76,6 +89,70 @@ export function filingDeps(plugin: AIOrganiserPlugin): FilingDeps {
 
 const fail = (code: FilingCode): Result<never> => err(code);
 
+/** The person is done with a meeting whose note they trash, so it does not come back as a meeting without a note. */
+async function markMeeting(plugin: AIOrganiserPlugin, id: string, done: boolean): Promise<boolean> {
+    const rest = plugin.settings.dismissedNoNoteMeetings.filter((x) => x !== id);
+    plugin.settings.dismissedNoNoteMeetings = done ? [...rest, id] : rest;
+    try {
+        await plugin.saveSettings();
+        return true;
+    } catch (e) {
+        logger.warn('Filing', 'The mark on a trashed meeting could not be saved', e);
+        return false;
+    }
+}
+
+/** What an Undo needs is read first; then the trash, only of the note as it was asked about. */
+async function trash(plugin: AIOrganiserPlugin, file: TFile, expectedHash: string): Promise<Result<Filed>> {
+    const { vault, metadataCache } = plugin.app;
+    const path = file.path;
+    const text = await readLive(plugin, file);
+    // What Undo keeps is the text the person was shown, nothing read in between
+    if ((await buildSnapshot(path, text, '')).contentHash !== expectedHash) return fail('filing-changed');
+    const onDisk = await vault.readBinary(file);
+    // The disk's own bytes, unless an open editor holds newer text than was saved
+    const bytes = new TextDecoder().decode(onDisk) === text ? onDisk : new TextEncoder().encode(text).buffer;
+    const id = readFrontmatterRecord(text)?.['aio-meeting-id'];
+    const meeting = typeof id === 'string' && id !== '';
+    const marked = meeting && !plugin.settings.dismissedNoNoteMeetings.includes(id) ? id : null;
+    const links = Object.entries(metadataCache.resolvedLinks ?? {}).filter(([from, to]) => from !== path && path in to).length;
+    // Marked before the note goes: the page reads again the moment it does.
+    // Unsaved, the meeting would be back after a restart: the note stays then.
+    if (marked && !(await markMeeting(plugin, marked, true))) {
+        await markMeeting(plugin, marked, false);
+        return fail('filing-failed');
+    }
+    let out;
+    try {
+        out = await trashNoteIfUnchanged(plugin, file, expectedHash);
+    } catch (e) {
+        if (marked) await markMeeting(plugin, marked, false);
+        throw e;
+    }
+    if (out.kind === 'skipped') {
+        if (marked) await markMeeting(plugin, marked, false);
+        return fail(REASON[out.reason]);
+    }
+    return ok({ kind: 'trashed' as const, receipt: { path, bytes, marked, meeting, links } });
+}
+
+/** Write the trashed note again at its old path. Anything there now stays as it is. */
+export function undoTrash(plugin: AIOrganiserPlugin, receipt: TrashReceipt): Promise<Result<void>> {
+    return runExclusive(async () => {
+        try {
+            const { vault } = plugin.app;
+            if (vault.getAbstractFileByPath(receipt.path) || await vault.adapter.exists(receipt.path)) return fail('filing-undo-unavailable');
+            if (!assertWritable(plugin.settings, 'create', receipt.path).ok) return fail('filing-protected');
+            await vault.createBinary(receipt.path, receipt.bytes);
+            if (receipt.marked) await markMeeting(plugin, receipt.marked, false);
+            return ok(undefined);
+        } catch (e) {
+            logger.error('Filing', 'Undo of a trash failed', e);
+            return fail('filing-failed');
+        }
+    });
+}
+
 /** The last step of an Undo. A failure is kept on the receipt, so trying again does this step and not the move. */
 async function putDateBack(receipt: Receipt, deps: FilingDeps): Promise<Result<void>> {
     receipt.dateOwed = receipt.later !== null && !(await deps.putLater(receipt.file, receipt.later));
@@ -91,9 +168,7 @@ export function fileNote(plugin: AIOrganiserPlugin, req: FileRequest, deps: Fili
             if (req.to.type === 'trash') {
                 // Decided here too, not only by what the window showed when it opened: a meeting with actions still to decide is never trashed.
                 if (await deps.undecided(file)) return fail('filing-undecided-actions');
-                const out = await trashNoteIfUnchanged(plugin, file, req.to.expectedHash);
-                if (out.kind === 'skipped') return fail(REASON[out.reason]);
-                return ok({ kind: 'trashed' as const });
+                return await trash(plugin, file, req.to.expectedHash);
             }
             if (await deps.leftOut(file, req.to.folder)) return fail('filing-left-out');
             const taken = await deps.takeLater(file, weeklyRhythmOn(plugin.settings));
