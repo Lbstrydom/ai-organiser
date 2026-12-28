@@ -5876,6 +5876,11 @@ export interface Translations {
         stateQuarantined: string;
         stateDone: string;
         stateOther: string;
+        /** At the end of an action line in the note */
+        markInGoogle: string;
+        markDismissed: string;
+        /** The heading button once nothing waits */
+        reviewedButton: string;
         forOwner: string;
         sendAsNew: string;
         sendAgain: string;

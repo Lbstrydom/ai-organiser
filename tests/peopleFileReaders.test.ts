@@ -60,7 +60,7 @@ const READERS: Record<string, Reader> = {
     'src/services/sketch/pageWatch.ts': { count: 1, why: 'looks for conflict copies of pictures by name' },
     'src/services/meetingPipeline/join/matchNotes.ts': { count: 1, why: BY_PROPERTY },
     'src/services/meetingPipeline/callPorts.ts': { count: 2, why: 'takes transcript files by their extension and notes by a property; a people file has neither' },
-    'src/services/meetingPipeline/meetingActionsService.ts': { count: 1, why: BY_PROPERTY },
+    'src/services/meetingPipeline/meetingActionsService.ts': { count: 2, why: BY_PROPERTY },
     'src/services/meetingPipeline/meetingDocs/meetingDocumentsPorts.ts': { count: 2, why: 'takes only notes with a transcript marker, and documents by their extension; a people file is neither' },
     'src/services/meetingPipeline/people/meetingNamesService.ts': { count: 1, why: 'it takes only transcript files and notes with a meeting id; a people file has neither marker' },
     'src/services/meetingPipeline/people/meetingPeopleStore.ts': { count: 1, why: 'reads the people files or the decision files themselves, by their exact kind' },
