@@ -5420,7 +5420,7 @@ export const en: Translations = {
         meetingNoteElsewhere: "No note. Make it on the computer that imports.",
         meetingNoteMaking: "Making the note…",
         meetingNoTranscript: "No note and no transcript",
-        meetingLabelsLeft: "Speaker labels left in the note",
+        meetingLabelsLeft: "Names to update in the note",
         transcriptLink: "Transcript",
         meetingSharedId: "Two notes claim this meeting. Open each to see which one to keep.",
         recordingsNew: "Choose which to bring in",

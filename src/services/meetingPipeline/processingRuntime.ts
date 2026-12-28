@@ -1361,7 +1361,10 @@ export class ProcessingRuntime {
         const kept = await names.keepActionNames(entry.meetingId, answer, request.learned);
         if (!kept.ok) return kept;
         // Everything may be in the right place and already named: then only what the person said about it was to be kept.
-        if (request.moves.length === 0 && !(await this.labelsLeft(notePath))) return ok({});
+        // Decisions that cannot be read are not "nothing left to name": say why, and write nothing
+        const left = request.moves.length === 0 ? await this.namesLeft(notePath) : ok(true);
+        if (!left.ok) return err(left.error);
+        if (!left.value) return ok({});
         // As a remake: nothing of the meeting is written into a note that is kept out
         if (!this.notePathAllowed(notePath) || exclusionReason(notePath, parsed.lines.map((l) => l.text).join('\n'), meetingGuardPolicy(this.plugin)) !== null) return err('plaud-process-kept-out');
         const done = await this.writeNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, request });
@@ -1374,15 +1377,21 @@ export class ProcessingRuntime {
      * words or heading, its own blocks, a copy of the talk. False when that cannot be told.
      */
     async labelsLeft(notePath: string): Promise<boolean> {
+        const left = await this.namesLeft(notePath);
+        return left.ok && left.value;
+    }
+
+    private async namesLeft(notePath: string): Promise<Result<boolean>> {
         const text = await this.vault.readText(notePath);
         const identity = text.ok && text.value !== null ? isMeetingNote(text.value) : null;
         const names = this.deps.names?.();
-        if (!identity || !text.ok || text.value === null || !names) return false;
+        if (!text.ok) return err('plaud-process-note-changed');
+        if (!identity || text.value === null || !names) return ok(false);
         const newest = new Map(names.confirmedLabels(identity.meetingId).map((c) => [c.label, c]));
-        if (newest.size === 0) return false;
+        if (newest.size === 0) return ok(false);
         const labels = [...newest.values()];
         const decided = await this.deps.actions().decided(identity.meetingId);
-        if (!decided.ok) return false;
+        if (!decided.ok) return err(decided.error);
         const mine = this.plugin.settings.meetingMyNames;
         const named = namedLabels(labels);
         const earlier = earlierNames(labels, names.knownActions(identity.meetingId).filed, []);
@@ -1390,7 +1399,7 @@ export class ProcessingRuntime {
         const tried = nameKeptActions(text.value, labels, mine, decided.value, service.rekeyCandidates(identity.meetingId), earlier).renamed;
         const rekeyable = await service.rekeyVerified(identity.meetingId, tried);
         const kept = nameKeptActions(text.value, labels, mine, decided.value, rekeyable, earlier).text;
-        return namedTalkCopy(namedBlocks(kept, named), new Map([...named, ...earlier])) !== text.value;
+        return ok(namedTalkCopy(namedBlocks(kept, named), new Map([...named, ...earlier])) !== text.value);
     }
 
     /** Put the saved names into a finished note that was named before: no name is typed again and no model is asked. */
@@ -1568,6 +1577,8 @@ export class ProcessingRuntime {
                     const finishOne = (out: string): Result<{ content: string }> => {
                         // Actions moved without a remake: a brief note's "Your move" is made again from the stored brief; a Bottom line the
                         // person edited is left as it is, and the move still goes ahead
+                        // No action moved by the person: only names change, and nothing is made again
+                        if (!now.layout && w.request?.moves.length === 0) return ok({ content: out });
                         if (!now.layout) { const moved = refreshFromStore(out, store, mine, current); bottomKept = moved.kept; return ok({ content: moved.text }); }
                         const done = finishRemake(current, out, now.layout, mine);
                         return done.ok ? ok({ content: this.withDropped(current, done.value, w.rendered === undefined ? null : pendingOf(w.baseline)) }) : err(done.error);
