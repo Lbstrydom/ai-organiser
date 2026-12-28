@@ -199,6 +199,18 @@ describe('a saved name replaces Speaker N in the whole note', () => {
         expect(earlierNames([{ label: 'Speaker 1', name: 'Zoë Mäkinen' }], [{ label: 'Speaker 1', names: ['Zoe Makinen'] }], [], []).get('Zoe Makinen')).toBe('Zoë Mäkinen');
     });
 
+    it('replaces no older name while the added transcript cannot be read', async () => {
+        const { c, r } = await unnamed();
+        c.settings.meetingTranscriptCorrections = ['John -> Jon'];
+        await save(r, 'John Berg', 'Cleo Dahl');
+        await save(r, 'Jon Berg', 'Cleo Dahl');
+        c.files.set(pathOf(c), note(c).replace(/Send [^\n]*? the figures/, 'Send John Berg the figures'));
+        vi.spyOn(r.processing.added, 'read').mockResolvedValue(err('unreadable'));
+        expect(await r.processing.labelsLeft(pathOf(c))).toBe(false);
+        vi.mocked(r.processing.added.read).mockRestore();
+        expect(await r.processing.labelsLeft(pathOf(c))).toBe(true);
+    });
+
     it('unnamed steps get no owner from their words', async () => {
         const { c, r } = await unnamed();
         await save(r, 'Bo Lund', 'Anna Berg');

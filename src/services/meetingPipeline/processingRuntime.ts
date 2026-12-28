@@ -1307,7 +1307,9 @@ export class ProcessingRuntime {
         })) return null;
         // Who else was there is read only when a name is to be changed by text
         const changes = written.some((w) => !isGenericSpeaker(w.name) && answer.labels.some((l) => l.label === w.label && l.name !== w.name));
-        const renames = renamesOf(written, answer.labels, [...answer.present, ...changes ? othersThere(await this.thereAt(entry.meetingId), answer.labels) : []]);
+        const there = changes ? await this.thereAt(entry.meetingId) : [];
+        if (there === null) return null;
+        const renames = renamesOf(written, answer.labels, [...answer.present, ...othersThere(there, answer.labels)]);
         if (renames === null) return null;
         const writeId = crypto.randomUUID();
         const wroteWith = glanceWriteId(text.value);
@@ -1348,23 +1350,27 @@ export class ProcessingRuntime {
         return done;
     }
 
-    /** Everybody known to have been at a meeting: as answered, invited, and speaking in its transcript or an added one */
-    private async thereAt(meetingId: string): Promise<string[]> {
+    /** Everybody known to have been at a meeting: as answered, invited, and speaking in its transcript or an added one. Null: that cannot be told. */
+    private async thereAt(meetingId: string): Promise<string[] | null> {
         const entry = this.entries().find((e) => e.meetingId === meetingId);
         const there = [...this.deps.names?.()?.presentAt(meetingId) ?? [], ...loadInvite(this.plugin.app, meetingId).invited.map((i) => i.name)];
         if (!entry?.transcriptPath) return there;
         const file = await this.vault.readText(entry.transcriptPath);
         const parsed = file.ok && file.value !== null ? parseTranscriptFile(file.value) : null;
         const added = await this.added.read({ meetingId, transcriptPath: entry.transcriptPath });
-        const more = added.ok && added.value ? [...added.value.value.lines.flatMap((l) => l.lines), ...added.value.value.splits] : [];
-        return [...there, ...[...parsed?.lines ?? [], ...more].flatMap((l) => (l.speaker ? [l.speaker] : []))];
+        if (!parsed || !added.ok) return null;
+        const more = added.value ? [...added.value.value.lines.flatMap((l) => l.lines), ...added.value.value.splits] : [];
+        return [...there, ...[...parsed.lines, ...more].flatMap((l) => (l.speaker ? [l.speaker] : []))];
     }
 
     /** The earlier names that may be replaced: surely the same person, and nobody else at the meeting is called so */
     private async earlierNamesOf(meetingId: string, labels: readonly { label: string; name: string }[], filed: FiledNames, present: readonly string[]): Promise<Map<string, string>> {
         const rules = this.spellingRules();
         const found = earlierNames(labels, filed, present, rules);
-        return found.size === 0 ? found : earlierNames(labels, filed, [...present, ...othersThere(await this.thereAt(meetingId), labels)], rules);
+        if (found.size === 0) return found;
+        // Not knowing who else was there is doubt: then no older name is replaced
+        const there = await this.thereAt(meetingId);
+        return there === null ? new Map() : earlierNames(labels, filed, [...present, ...othersThere(there, labels)], rules);
     }
 
     private spellingRules(): CorrectionRule[] { return parseCorrections(this.plugin.settings.meetingTranscriptCorrections ?? []).rules; }
