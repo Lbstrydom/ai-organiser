@@ -4777,13 +4777,6 @@
     overflow-y: auto;
 }
 
-.ai-organiser-minutes-document-empty {
-    color: var(--text-muted);
-    font-size: var(--font-ui-small);
-    font-style: italic;
-    padding: 8px;
-}
-
 .ai-organiser-minutes-document-item {
     display: flex;
     align-items: center;
