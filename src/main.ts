@@ -31,7 +31,10 @@ import { isInsideOrEqual, normalisePath } from './core/protectedPaths';
 import { meetingLivePreviewExtension } from './ui/meetingLivePreview';
 import { MeetingFilesLine } from './ui/meetingFilesLine';
 import { registerNamesMissingLine } from './ui/namesMissingLine';
-import { meetingActionsButtonExtension, meetingActionsButtonPostProcessor, type ActionsButtonDeps } from './ui/meetingActionsButton';
+import { meetingActionsButtonExtension, meetingActionsButtonPostProcessor, refreshActionButtons, type ActionsButtonDeps } from './ui/meetingActionsButton';
+import { ActionMarks } from './ui/meetingActionMarks';
+import { markWords } from './ui/meetingActionMarkView';
+import { DECISIONS_SUBFOLDER } from './services/meetingPipeline/decisionFiles';
 import { plaudImportActive } from './services/plaudImport/plaudGate';
 import { noteFilingOn } from './services/filing/filingGate';
 import { inInboxFolder, openFileNote } from './commands/filingCommands';
@@ -1603,7 +1606,20 @@ export default class AIOrganiserPlugin extends Plugin {
         this.waitingStore = startWaitingStore(this);
         this.setUpWaitingStatus();
         this.registerMarkdownPostProcessor(meetingFieldsPostProcessor);
+        const actionMarks = new ActionMarks({
+            load: (path, text) => this.meetingActions?.marksFor(path, text) ?? Promise.resolve(null),
+            changed: () => refreshActionButtons(this.app),
+            shown: () => new Set(this.app.workspace.getLeavesOfType('markdown').flatMap((l) => (l.view instanceof MarkdownView && l.view.file ? [l.view.file.path] : []))),
+        });
+        this.meetingActions?.onChange(() => actionMarks.invalidate());
+        // Decisions made on another device arrive as files, with no signal of their own
+        this.registerEvent(this.app.workspace.on('file-open', () => actionMarks.invalidate()));
+        const arrived = (file: { path: string }): void => { if (file.path.includes(`/${DECISIONS_SUBFOLDER}/`)) actionMarks.invalidate(); };
+        this.registerEvent(this.app.vault.on('create', arrived));
+        this.registerEvent(this.app.vault.on('modify', arrived));
+        this.registerEvent(this.app.metadataCache.on('changed', (file) => actionMarks.retry(file.path)));
         const actionsButton: ActionsButtonDeps = {
+            marks: { cache: actionMarks, words: () => markWords(this.t) },
             active: () => plaudImportActive(this.settings) && this.meetingActions !== null,
             label: () => this.t.meetingPipeline.reviewButton,
             open: (path) => { void import('./commands/plaudImportCommands').then((m) => m.reviewMeetingActions(this, path)).catch((e: unknown) => this.menuDeps().onError(e)); },
