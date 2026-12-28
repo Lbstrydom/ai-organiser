@@ -1761,7 +1761,7 @@ export default class AIOrganiserPlugin extends Plugin {
         this.addCommand({
             id: 'open-picker',
             name: this.t.commands.openCommandPicker || 'Open command picker',
-            icon: 'sparkles',
+            icon: 'ai-organiser',
             callback: () => this.openCommandPicker()
         });
 
