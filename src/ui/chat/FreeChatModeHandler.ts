@@ -9,6 +9,7 @@ import type { IEmbeddingService } from '../../services/embeddings/types';
 import { AttachmentIndexService } from '../../services/chat/attachmentIndexService';
 import { getMaxContentCharsForModel } from '../../services/tokenLimits';
 import { DocumentExtractionService } from '../../services/documentExtractionService';
+import { loadOfficeParser } from '../../services/officeParsing';
 import { IndexingChoiceModal } from '../modals/IndexingChoiceModal';
 import { resolveLocalOnnxEmbeddingService } from '../../services/embeddings/embeddingServiceFactory';
 import type { AIOrganiserSettings } from '../../core/settings';
@@ -733,8 +734,14 @@ export class FreeChatModeHandler implements ChatModeHandler {
             if (!OFFICE_EXTENSIONS.includes(ext)) {
                 return ok(buffer.toString('utf-8').slice(0, MAX_EXTERNAL_ATTACHMENT_CHARS));
             }
-            const officeParser = await import('officeparser');
             const ab: ArrayBuffer = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
+            if (ext === 'pdf') {
+                this.documentService ??= new DocumentExtractionService(this.app);
+                const pdf = await this.documentService.extractPdfBytes(ab, MAX_EXTERNAL_ATTACHMENT_CHARS);
+                return pdf.success ? ok((pdf.text ?? '').slice(0, MAX_EXTERNAL_ATTACHMENT_CHARS)) : err('attachment-read-failed');
+            }
+            const officeParser = await loadOfficeParser();
+            if (!officeParser) return err('attachment-read-failed');
             const result = await officeParser.parseOffice(ab);
             return ok(result.toText().slice(0, MAX_EXTERNAL_ATTACHMENT_CHARS));
         } catch (e) {

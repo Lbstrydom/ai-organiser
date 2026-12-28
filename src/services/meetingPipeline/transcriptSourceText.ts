@@ -3,6 +3,7 @@
  */
 import { Result, err, ok } from '../../core/result';
 import { logger } from '../../utils/logger';
+import { loadOfficeParser } from '../officeParsing';
 import type { TranscriptFormat } from './meetingTranscriptParse';
 import { bufferOf } from '../../utils/smallHelpers';
 
@@ -15,10 +16,9 @@ export async function transcriptText(bytes: Uint8Array, format: TranscriptFormat
         return ok(new TextDecoder(label).decode(bytes));
     }
     try {
-        const parser = (await import('officeparser')) as { parseOffice?: (input: ArrayBuffer) => Promise<{ toText: () => string } | string> };
-        if (typeof parser.parseOffice !== 'function') return err('meeting-transcript-unreadable');
-        const parsed = await parser.parseOffice(bufferOf(bytes));
-        return ok(typeof parsed === 'string' ? parsed : parsed.toText());
+        const parser = await loadOfficeParser();
+        if (!parser) return err('meeting-transcript-unreadable');
+        return ok((await parser.parseOffice(bufferOf(bytes))).toText());
     } catch (e) {
         logger.warn('MeetingPipeline', 'The Word transcript could not be read', e);
         return err('meeting-transcript-unreadable');

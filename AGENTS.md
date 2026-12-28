@@ -71,6 +71,8 @@ so treat them as more than style.
 - **Use the logger, not `console.log`.** Call `logger.debug/warn/error('Tag', msg)` from
   `src/utils/logger.ts`; debug and warn are suppressed unless `debugMode` is on, so user consoles stay quiet.
 
+- **officeparser is reached only through `services/officeParsing.ts`, and never gets a PDF** (its bundled pdf.js is old and loads a worker from a CDN). Read a PDF with Obsidian's pdf.js (`loadPdfJs`).
+
 **Writes and egress**
 - **Every command note-write goes through `applyNoteEdit`**, in every file of `src/commands/`, checked by a tool or not: never a direct
   `editor.setValue` / `replaceRange` / `vault.modify`. ESLint catches it only in the six command files listed in `eslint.config.mjs` and in
