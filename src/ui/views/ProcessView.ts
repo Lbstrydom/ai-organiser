@@ -210,7 +210,7 @@ export class ProcessView extends ItemView {
         // Used up like the inbox request. A short group above the meetings stays in view; a long one does not hide them.
         const toMeetings = this.wantMeetings && snap !== null;
         if (snap) this.wantMeetings = false;
-        const meetingsAt = meetingsHeading as HTMLElement | null;
+        const meetingsAt = meetingsHeading;
         if (toMeetings && meetingsAt) {
             this.contentEl.scrollTop = 0;
             if (meetingsAt.offsetTop > this.contentEl.clientHeight / 3) meetingsAt.scrollIntoView({ block: 'start' });
