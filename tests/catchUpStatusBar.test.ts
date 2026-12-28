@@ -94,8 +94,9 @@ describe('CatchUpStatusBar', () => {
         bar.refresh();
         await settle();
         expect(item.hidden).toBe(false);
-        expect(item.attrs['aria-label']).toBe('Newsletter audio: 3 days · 6 newsletters pending');
-        expect(item.text).toContain('3 days · 6 newsletters pending');
+        expect(item.attrs['aria-label']).toContain('Newsletter audio: 3 days · 6 newsletters pending');
+        expect(item.text).toBe('6 newsletters');
+        expect(item.attrs.title).toBeUndefined();
         bar.dispose();
     });
 
@@ -128,7 +129,8 @@ describe('CatchUpStatusBar', () => {
         bar.refresh();
         await settle();
         expect(item.hidden).toBe(false);
-        expect(item.attrs['aria-label']).toBe('2 not listened');
+        expect(item.attrs['aria-label']).toContain('2 not listened');
+        expect(item.text).toBe('2 to hear');
         bar.dispose();
     });
 
@@ -139,7 +141,6 @@ describe('CatchUpStatusBar', () => {
         bar.mount();
         bar.refresh();
         await settle();
-        expect(item.attrs.title).toContain('2 days left out because you already listened to them');
         expect(item.attrs['aria-label']).toContain('2 days left out because you already listened to them');
         bar.dispose();
     });
@@ -151,8 +152,8 @@ describe('CatchUpStatusBar', () => {
         bar.mount();
         bar.refresh();
         await settle();
-        expect(item.attrs['aria-label']).toBe('Waiting: last episode unheard · 2 days pending');
-        expect(item.attrs.title).toContain('This ends when you listen to it, mark it listened, or replace it.');
+        expect(item.attrs['aria-label']).toBe('Waiting: last episode unheard · 2 days pending. This ends when you listen to it, mark it listened, or replace it');
+        expect(item.text).toBe('1 to hear');
         bar.dispose();
     });
 
@@ -176,6 +177,7 @@ describe('CatchUpStatusBar', () => {
         bar.refresh();
         await settle();
         expect(item.attrs['aria-label']).toContain('2 days · 4 newsletters pending');
+        expect(item.text).toBe('4 newsletters · 1 to hear');
         expect(item.attrs['aria-label']).toContain('1 not listened');
         bar.dispose();
     });

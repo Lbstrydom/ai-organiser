@@ -588,6 +588,7 @@ SELECTED mode does. `Daily` is byte-identical (only its label changed). When Sma
 earlier episode is unheard and days an automatic run would cover are waiting, the window and the status bar say
 **"Waiting: your last episode is unheard, N days pending"** and what ends the wait (`deriveWaiting`, `autoPendingDays`
 counts closed days only, so the message is always true; every blocking episode is listed).
+On screen the status bar shows only a few words ("4 newsletters · 1 to hear"); the whole sentence is its hover text and accessible name.
 
 ### Replace an unheard episode (`catchUpReplace.ts`)
 

@@ -9901,6 +9901,7 @@
 
 .ai-organiser-catchup-status-icon {
     display: inline-flex;
+    margin-right: var(--size-2-2);
     vertical-align: middle;
 }
 

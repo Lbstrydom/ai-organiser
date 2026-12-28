@@ -1782,6 +1782,7 @@ export const en: Translations = {
             statusBarLabel: "Newsletter audio: {summary} pending",
             statusBarTooltip: "Listen to my newsletters: catch up on what you missed",
             statusBarUnheard: "{n} not listened",
+            statusBarToHear: "{n} to hear",
             autoReady: "Your newsletter audio for {range} is ready.",
             notAnEpisode: "Open a newsletter catch-up episode note first, then run this again.",
             ackFailed: "Your stories were marked as caught up, but the catch-up episodes could not be marked as listened. Run it again to retry.",
