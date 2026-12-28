@@ -23,14 +23,14 @@ export async function removable(record: ScribeRecord, folder: readonly FolderFil
     return (await sortCopies(record, folder, noteContent, hash, resolve)).offer;
 }
 
-type NoteContent = (path: string, sourceId: string, kind: 'book' | 'notebook', blocks: ReadonlyArray<{ id: string }>) => Promise<string | null>;
+type NoteContent = (path: string, sourceId: string, kind: 'book' | 'notebook', blocks: ReadonlyArray<{ id: string }>) => Promise<string | { path: string; content: string } | null>;
 export interface KeptCopy { name: string; why: 'incomplete' | 'unread' | 'changed' }
 
 /** The older copies, split into those that may be offered and those that stay, with the reason. */
 export async function sortCopies(record: ScribeRecord, folder: readonly FolderFile[], noteContent: NoteContent, hash: Hash, resolve: ResolveLink = () => null): Promise<{ offer: FolderFile[]; kept: KeptCopy[] }> {
     const offer: FolderFile[] = [];
     const kept: KeptCopy[] = [];
-    const notes = new Map<string, Map<string, FoundBlock> | null>();
+    const notes = new Map<string, { at: string; blocks: Map<string, FoundBlock> } | null>();
     for (const file of folder) {
         const entry = record.files[file.sha];
         const source = entry ? record.sources[entry.sourceId] : undefined;
@@ -39,10 +39,12 @@ export async function sortCopies(record: ScribeRecord, folder: readonly FolderFi
         if (!newer) continue;
         if (!entry.complete || entry.ids.length === 0) { kept.push({ name: file.name, why: 'incomplete' }); continue; }
         if (!notes.has(entry.sourceId)) {
-            const content = await noteContent(source.notePath, entry.sourceId, source.kind, source.blocks);
+            const read = await noteContent(source.notePath, entry.sourceId, source.kind, source.blocks);
+            const content = typeof read === 'string' ? read : read?.content ?? null;
             const byId = new Map<string, FoundBlock>();
             for (const found of findBlocks(content ?? '')) for (const mark of found.marks) byId.set(mark.id, found);
-            notes.set(entry.sourceId, content === null ? null : byId);
+            // Where the note was read: a picture link is followed from there
+            notes.set(entry.sourceId, content === null ? null : { at: typeof read === 'object' && read ? read.path : source.notePath, blocks: byId });
         }
         const inNote = notes.get(entry.sourceId);
         if (!inNote) { kept.push({ name: file.name, why: 'changed' }); continue; }
@@ -57,9 +59,9 @@ export async function sortCopies(record: ScribeRecord, folder: readonly FolderFi
             for (let hops = 0; holder.supersededBy && hops < blocks.size; hops++) holder = blocks.get(holder.supersededBy) ?? holder;
             if (holder.unread) unread = true;
             // Emptied or edited text is no proof: the older copy stays.
-            const there = inNote.get(holder.id);
-            const same = !holder.unread && !holder.supersededBy && inNote.has(id) && there !== undefined
-                && await unchanged(holder, there, { notePath: source.notePath, recordedPath: source.notePath, resolve }, hash);
+            const there = inNote.blocks.get(holder.id);
+            const same = !holder.unread && !holder.supersededBy && inNote.blocks.has(id) && there !== undefined
+                && await unchanged(holder, there, { notePath: inNote.at, recordedPath: source.notePath, resolve }, hash);
             if (!same) { safe = false; break; }
         }
         if (safe) offer.push(file);

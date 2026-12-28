@@ -353,9 +353,9 @@ export class ScribeRuntime {
     }
 
     /** The note's text, also after the person has moved it. */
-    private readonly noteContent = async (path: string, sourceId: string, kind: 'book' | 'notebook', blocks: ReadonlyArray<{ id: string }>): Promise<string | null> => {
+    private readonly noteContent = async (path: string, sourceId: string, kind: 'book' | 'notebook', blocks: ReadonlyArray<{ id: string }>): Promise<{ path: string; content: string } | null> => {
         const at = await noteOf(this.notes, { notePath: path, blocks }, sourceId, kind);
-        return at === null ? null : this.notes.read(at);
+        return at === null ? null : { path: at, content: await this.notes.read(at) };
     };
 
     plan(source: WaitingSource, into?: string): Promise<Result<SourcePlan>> {

@@ -132,7 +132,8 @@ export const titleOf = (file: ImportFile): string => (file.parsed.kind === 'book
 export async function noteOf(notes: NotePort, source: { notePath: string; blocks: ReadonlyArray<{ id: string }> } | undefined, sourceId: string, kind: 'book' | 'notebook'): Promise<string | null> {
     const at = source && notes.exists(source.notePath) ? source.notePath : null;
     const content = at ? await notes.read(at) : '';
-    if (at && findBlocks(content).some((f) => f.marks.some((m) => source!.blocks.some((b) => b.id === m.id)))) return at;
+    const ids = new Set(source?.blocks.map((b) => b.id));
+    if (at && findBlocks(content).some((f) => f.marks.some((m) => ids.has(m.id)))) return at;
     return (await notes.find(sourceId, kind)) ?? (at && namesSource(readFrontmatterRecord(content) ?? undefined, sourceId, kind) ? at : null);
 }
 
