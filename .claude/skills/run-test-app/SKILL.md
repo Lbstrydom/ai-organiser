@@ -7,17 +7,21 @@ description: Build this plugin, run it in a separate test Obsidian with made-up 
 
 Run every command from your own checkout (a linked worktree is best). Never `cd` to another one.
 
-**Other sessions may be on this computer.** In a new worktree run `npm run skills:hydrate` first. If
-`scripts/.claude-skills/fleet.mjs` then exists, run `npm run build:quick` and full test runs under its lease
-(`npm ci` and a single test file do not need it):
+**Other sessions may be on this computer.** In a new worktree run `npm ci` and `npm run skills:hydrate`.
+If `scripts/.claude-skills/fleet.mjs` then exists, run `npm run build:quick` and full test runs under its
+lease (`npm ci` and a single test file do not need it). `--wait` is in minutes; without it a busy lease
+refuses and the command does not run. `--id` is any name for you.
 
 ```
-node scripts/.claude-skills/fleet.mjs lease run --kind gate --id <your-branch-or-name> -- npm run build:quick
+node scripts/.claude-skills/fleet.mjs lease run --kind gate --id <your-name> --wait 30 -- npm run build:quick
 ```
+
+The test app is its own copy, so it cannot disturb another one. If whoever coordinates your sessions asks
+for a lease around every Obsidian run, follow that.
 
 ## Steps
 
-1. **Dependencies and build.** In a new worktree first run `npm ci`, then:
+1. **Build** (under the lease above, where it applies):
 
    ```
    npm run build:quick
