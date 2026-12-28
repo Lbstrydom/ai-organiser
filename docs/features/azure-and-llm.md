@@ -101,6 +101,12 @@ Azure OpenAI Whisper retires 2026-12-15 (`modelCapabilities.ts`: the date and th
 ### Tests
 `optionCapabilities`, `cloudServiceGeminiOverride`, `cloudServiceStreamBody` (baseline pin + options honoured), `cloudServiceStreamLifecycle`, `llmFacadeStreamFidelity`, `localServiceOptions`, and the registry-driven `adapterOptionFidelity` (expectations from `tests/fixtures/providerWireContract.ts`, with positive and negative controls). Stream tests stub `window.fetch` through `tests/helpers/streamHarness.ts`.
 
+## Claude Adaptive Thinking
+
+**Claude adaptive thinking** (`claudeAdapter.ts`, capability checks in `modelCapabilities.ts`): Opus and Sonnet from 4.6 support adaptive thinking (`claudeSupportsAdaptiveThinking`; Haiku excluded). The `claudeThinkingMode` setting (`standard` default | `adaptive`) controls it: in adaptive mode `applyThinkingParams()` sends `thinking: { type: 'adaptive' }` and raises `max_tokens` to at least 64000. Models that think when `thinking` is omitted (Opus and Sonnet 5.x, Haiku 5.5: `claudeThinksByDefault`) get `output_config.effort: 'low'` and a 4096 `max_tokens` floor on a standard-mode request (`claudeAlwaysThinkingParams`), because thinking shares `max_tokens`; `thinking: { type: 'disabled' }` is never sent (it is a 400 on Opus 5.5 and Sonnet 5.5). No Claude request sends `temperature` / `top_p` / `top_k`: Claude rejects them, and OpenAI-shaped builders drop them for a Claude model id (`isClaudeModelId`). `parseResponseContent()` skips thinking blocks; `parseStreamingChunk()` skips `thinking_delta` events.
+
+---
+
 ## Azure Audio Adapters (Azure AI Speech in-region + gpt-audio private)
 
 **Status**: ✅ Implemented (June 2026) — Clusters A–D via `/cycle --autonomous`, per-cluster GPT fix-gates + consolidated Gemini gate (R1 CONCERNS → **R2 APPROVE**). Plan archived (gitignored): `docs/completed/azure-audio-adapters.md`.
@@ -392,5 +398,6 @@ The settings section "Your AI" (`src/ui/settings/YourAiSection.ts`) has one line
 - The search key can be a key of any search company. `labelSearchKey` (`apiKeyHelpers.ts`) stores its company beside it on the device (`EMBEDDING_COMPANY`, with a hash of the key, so a key that an older version writes later counts as unlabelled). It runs at load, when the key is typed and when the keys move out of the settings. `getEmbeddingApiKey` uses the key only for that company; the key is never deleted, so going back works.
 - The keys for recordings (OpenAI or Groq) and for PDFs (Claude or Gemini) carry their company the same way (`labelKeys`, `labelTypedKey`, `SHARED_BOX`) and are handed out only to it.
 - `companyByShape` (`keyCompany.ts`) reads the beginning of a key. It is a hint that only keeps a key back from another company.
+- The order for search (`getEmbeddingApiKey`, secret storage first, then the settings): the search key, a key of the search company, then the main key only when the main AI is that same company. Never one company's key for another; without a key nothing is sent.
 - **`cloudApiKey` is never an Azure key.** With Azure as the main AI its field is not shown, so a key in there is a personal one: `resolvePlainTextKey`, `resolveApiKey` and the move to secret storage leave it alone.
 - Test: `embeddingKeyCompany`.
