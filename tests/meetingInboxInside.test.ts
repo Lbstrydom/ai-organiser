@@ -59,7 +59,7 @@ describe('moving the meeting inbox folder', () => {
     it('carries the setting and the recorded paths, and leaves the switch as it was', async () => {
         const settings = { ...on };
         const journal = { entries: { a: { audioPath: '0 Inbox/Recordings/a.m4a' }, b: { audioPath: 'Elsewhere/b.m4a' } } };
-        const save = vi.fn(async () => {});
+        const save = vi.fn(async () => ({ ok: true }));
         const processing = { filesMoved: (o: string, n: string) => ProcessingRuntime.prototype.filesMoved.call({ store: { get: () => journal, save } } as never, o, n) };
         const self = { plugin: { settings, saveSettings: vi.fn(async () => {}) }, processing, inboxTouched: vi.fn() };
         await PlaudRuntime.prototype.folderMoved.call(self as never, '0 Inbox/Recordings', '0 Inbox/Calls');

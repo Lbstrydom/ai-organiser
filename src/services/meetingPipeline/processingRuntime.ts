@@ -874,10 +874,16 @@ export class ProcessingRuntime {
         const j = this.store.get();
         let moved = false;
         for (const e of Object.values(j.entries)) {
-            const at = rewriteOnRename([e.audioPath], oldPath, newPath);
-            if (at.changed) { e.audioPath = at.list[0]; moved = true; }
+            for (const key of ['audioPath', 'notePath', 'transcriptPath'] as const) {
+                const path = e[key];
+                if (!path) continue;
+                const at = rewriteOnRename([path], oldPath, newPath);
+                if (at.changed) { e[key] = at.list[0]; moved = true; }
+            }
         }
-        if (moved) await this.store.save(j);
+        if (!moved) return;
+        const saved = await this.store.save(j);
+        if (!saved.ok) logger.warn('MeetingPipeline', `The journal still names the old folder (${saved.error})`);
     }
 
     /**

@@ -348,11 +348,10 @@ export class PlaudRuntime {
     async folderMoved(oldPath: string, newPath: string): Promise<void> {
         const s = this.plugin.settings;
         const folder = rewriteOnRename([s.meetingInboxFolder], oldPath, newPath);
+        // The setting first, before any wait: a second rename right after works from the new name.
+        if (folder.changed) { s.meetingInboxFolder = folder.list[0]; this.inboxTouched(); }
         await this.processing.filesMoved(oldPath, newPath);
-        if (!folder.changed) return;
-        s.meetingInboxFolder = folder.list[0];
-        this.inboxTouched();
-        await this.plugin.saveSettings();
+        if (folder.changed) await this.plugin.saveSettings();
     }
 
     /**
