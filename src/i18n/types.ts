@@ -4590,6 +4590,12 @@ export interface Translations {
         groupFailed: string;
         meetingActionsWaiting: string;
         meetingNoNote: string;
+        meetingNoteDeleted: string;
+        meetingNoteElsewhere: string;
+        meetingNoteMaking: string;
+        meetingNoTranscript: string;
+        meetingLabelsLeft: string;
+        transcriptLink: string;
         meetingSharedId: string;
         recordingsNew: string;
         recordingsSignedOut: string;
@@ -4618,7 +4624,7 @@ export interface Translations {
         inboxFind: string;
         inboxEmpty: string;
         groups: Record<'recordings' | 'meetings' | 'kindle' | 'captures' | 'handbacks' | 'held' | 'filing' | 'backToday', string>;
-        actions: Record<'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup' | 'file' | 'later' | 'done' | 'join' | 'notMeeting' | 'late' | 'import' | 'remove' | 'openTranscript' | 'nameTip' | 'reviewActionsTip', string>;
+        actions: Record<'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup' | 'file' | 'later' | 'done' | 'join' | 'notMeeting' | 'late' | 'import' | 'remove' | 'openTranscript' | 'makeNote' | 'putNames' | 'nameTip' | 'reviewActionsTip', string>;
     };
     scribe: {
         question: string;

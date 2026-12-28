@@ -151,12 +151,20 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
                     (p) => excluded(p) || (scan?.setAsidePaths.has(p) ?? false),
                 );
                 const dismissed = new Set(s.dismissedNoNoteMeetings);
-                const missing = (names?.missing() ?? [])
-                    .filter((r) => (r.notePath === null ? !dismissed.has(r.meetingId) : !excluded(r.notePath) && !(scan?.setAsidePaths.has(r.notePath) ?? false)))
-                    .map((r) => (r.notePath === null ? { ...r, transcriptPath: names?.transcriptPathOf(r.meetingId) ?? null } : r));
+                const listed = (path: string): boolean => !excluded(path) && !(scan?.setAsidePaths.has(path) ?? false);
+                const missing = (names?.missing() ?? []).filter((r) => (r.notePath === null ? !dismissed.has(r.meetingId) : listed(r.notePath)));
+                // A meeting whose note is gone: listed because nobody is named there, or because it waits for names
+                const gone = new Map([...namesRows.filter((r) => r.state === 'note-missing'), ...missing]
+                    .filter((r) => r.notePath === null && !dismissed.has(r.meetingId))
+                    .map((r) => {
+                        const can = runtime.processing.canMakeNote(r.meetingId);
+                        const make = !can.here ? 'elsewhere' as const : can.making ? 'making' as const : can.written ? 'deleted' as const : 'none' as const;
+                        return [r.meetingId, { make, title: r.title, recorded: r.recorded, transcriptPath: names?.transcriptPathOf(r.meetingId) ?? null }];
+                    }));
+                const stale = (names?.stale() ?? []).filter((r) => listed(r.notePath));
                 const rows = meetingItems({
-                    notes, names: namesRows, missing,
-                    text: { states: t.meetingNames.states, actionsWaiting: t.process.meetingActionsWaiting, sharedId: t.process.meetingSharedId, unnamed: t.meetingNames.missingLine, noNote: t.process.meetingNoNote },
+                    notes, names: namesRows.filter((r) => !(r.notePath === null && dismissed.has(r.meetingId))), missing, gone, stale,
+                    text: { states: t.meetingNames.states, actionsWaiting: t.process.meetingActionsWaiting, sharedId: t.process.meetingSharedId, unnamed: t.meetingNames.missingLine, noNote: t.process.meetingNoNote, noteDeleted: t.process.meetingNoteDeleted, noteElsewhere: t.process.meetingNoteElsewhere, noteMaking: t.process.meetingNoteMaking, noTranscript: t.process.meetingNoTranscript, labelsLeft: t.process.meetingLabelsLeft },
                     ...(filingOn ? { filing: { on: true, inInbox: (path: string) => inboxFolders.some((f) => inside(normalisePath(path), f)) } } : {}),
                 });
                 if (!meetingDocumentsOn(s)) return ok(rows);

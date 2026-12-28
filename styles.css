@@ -11250,3 +11250,5 @@ button.ai-organiser-scribe-found {
 
 /* Review meeting actions: speakers without a name, said above the meeting's actions */
 .ai-organiser-meeting-names-first { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--size-4-2); margin-block: var(--size-4-2); padding: var(--size-4-2) var(--size-4-3); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); background: var(--background-secondary); }
+
+.ai-organiser-process-transcript { font-size: var(--font-ui-smaller); }

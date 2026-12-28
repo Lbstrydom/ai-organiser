@@ -18,7 +18,7 @@ import type { ReportItem } from '../inboxSweep/sweepReport';
 export type ProcessGroup = 'recordings' | 'meetings' | 'kindle' | 'captures' | 'handbacks' | 'held' | 'filing' | 'backToday';
 export const PROCESS_GROUPS: readonly ProcessGroup[] = ['recordings', 'meetings', 'kindle', 'captures', 'handbacks', 'held', 'filing', 'backToday'];
 
-export type ProcessAction = 'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup' | 'file' | 'later' | 'done' | 'join' | 'notMeeting' | 'late' | 'import' | 'remove' | 'openTranscript';
+export type ProcessAction = 'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup' | 'file' | 'later' | 'done' | 'join' | 'notMeeting' | 'late' | 'import' | 'remove' | 'openTranscript' | 'makeNote' | 'putNames';
 
 /** Where a row leads. The owner's own window opens; the view never reimplements it. */
 export type ProcessRoute =
@@ -29,6 +29,8 @@ export type ProcessRoute =
     /** A meeting whose note is gone */
     | { type: 'no-note'; meetingId: string }
     | { type: 'meeting-review'; path: string }
+    /** A finished note that still has speaker labels although the speakers have names */
+    | { type: 'put-names'; path: string }
     | { type: 'file-note'; path: string }
     | { type: 'recordings' }
     /** An inbox note and the meeting it looks like it belongs to; null: the person chooses */
@@ -49,6 +51,8 @@ export interface ProcessItem {
     heldReason?: string;
     actions: ProcessAction[];
     route: ProcessRoute;
+    /** A transcript to open by a small link under the row */
+    transcript?: string;
     /** The note the row's "Open note" button opens, when it has one */
     path?: string;
     /** Listed but not counted as waiting (a note in a protected folder with a return date: the person changes it in the note itself) */

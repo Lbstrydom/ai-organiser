@@ -132,7 +132,7 @@ export interface ImportHow {
 }
 
 /** What the pipeline uses of "Ask who was there" */
-export type NamesPort = Pick<MeetingNamesService, 'on' | 'plan' | 'refresh' | 'helpsSpelling' | 'phrasePeople' | 'namesOf' | 'namesStale' | 'notePathOf'
+export type NamesPort = Pick<MeetingNamesService, 'on' | 'plan' | 'refresh' | 'helpsSpelling' | 'phrasePeople' | 'namesOf' | 'namesStale' | 'notePathOf' | 'confirmedLabels'
     | 'holdStarted' | 'decide' | 'decideAgain' | 'answerCounts' | 'knownActions' | 'keepActionNames' | 'keepReceipt' | 'keepReceiptAgain' | 'writeEnded'>;
 
 export interface ProcessingDeps {
@@ -1514,7 +1514,7 @@ export class ProcessingRuntime {
             const rekeyable = new Set<string>();
             const spoken = namedLabels(answer.labels);
             const earlier = earlierNames(answer.labels, known.filed, answer.present);
-            if (decided.ok && !w.swap) {
+            if (decided.ok && !w.swap && (w.rendered !== undefined || decided.value().size > 0)) {
                 const service = this.deps.actions();
                 const tried = nameKeptActions(w.baseline, answer.labels, mine, decided.value(), service.rekeyCandidates(meetingId), earlier).renamed;
                 const checked = await service.rekeyVerified(meetingId, tried);

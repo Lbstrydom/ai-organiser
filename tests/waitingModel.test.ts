@@ -148,7 +148,7 @@ describe('audit follow-ups', () => {
         const plugin = {
             t: getTranslations('en'),
             settings: { ...DEFAULT_SETTINGS, featureFlags: { 'plaud-import': true }, plaudAutoCheck: true, meetingNamesFirst: true, protectedFolders: ['Private'] },
-            plaudImport: { checkStatus: () => ({ newCount: 0, code: null }), names: { isStarted: () => true, missing: () => [], list: () => [names(1), { ...names(2), notePath: 'Private/m2.md' }] }, processing: { entries: () => [] } },
+            plaudImport: { checkStatus: () => ({ newCount: 0, code: null }), names: { isStarted: () => true, missing: () => [], stale: () => [], list: () => [names(1), { ...names(2), notePath: 'Private/m2.md' }] }, processing: { entries: () => [] } },
             app: { vault: { getMarkdownFiles: () => [], getAbstractFileByPath: () => null }, metadataCache: { getFileCache: () => null } },
         };
         const r = await readWaiting(plugin as never);
@@ -173,10 +173,23 @@ describe('meetings without names, and filing', () => {
         expect(row.detail).toContain('2 speakers without a name');
     });
 
-    it('offers no naming when the note is gone, only the transcript and taking it off, and does not count it', () => {
-        const [row] = meetingItems({ notes: [], names: [], missing: [missing(2, { notePath: null, transcriptPath: 'T/t.md' })], text });
-        expect(row).toMatchObject({ actions: ['openTranscript', 'remove'], path: 'T/t.md', uncounted: true });
-        expect(row.detail).toContain(en.process.meetingNoNote);
+    it.each([
+        ['deleted', ['makeNote', 'remove'], en.process.meetingNoteDeleted, 'T/t.md'],
+        ['none', ['makeNote', 'remove'], en.process.meetingNoNote, 'T/t.md'],
+        ['making', [], en.process.meetingNoteMaking, 'T/t.md'],
+        ['elsewhere', ['remove'], en.process.meetingNoteElsewhere, 'T/t.md'],
+        ['deleted', ['remove'], en.process.meetingNoTranscript, null],
+    ] as const)('a meeting whose note is gone (%s): what can be done, said plainly, not counted', (make, actions, says, transcriptPath) => {
+        const gone = new Map([[ID(2), { make, title: 'Budget', recorded: '2026-12-14', transcriptPath }]]);
+        const [row] = meetingItems({ notes: [], names: [], gone, text: { ...text, noteDeleted: en.process.meetingNoteDeleted, noteElsewhere: en.process.meetingNoteElsewhere, noteMaking: en.process.meetingNoteMaking, noTranscript: en.process.meetingNoTranscript } });
+        expect(row).toMatchObject({ actions, uncounted: true, ...(transcriptPath ? { transcript: transcriptPath } : {}) });
+        expect(row.detail).toContain(says);
+    });
+
+    it('a finished note with speaker labels left offers to put the names in', () => {
+        const stale = [{ meetingId: ID(3), title: 'Budget', recorded: '2026-12-14', notePath: 'P/m3.md' }];
+        const [row] = meetingItems({ notes: [], names: [], stale, text: { ...text, labelsLeft: en.process.meetingLabelsLeft } });
+        expect(row).toMatchObject({ actions: ['putNames', 'open'], route: { type: 'put-names', path: 'P/m3.md' }, detail: `2026-12-14 · ${en.process.meetingLabelsLeft}` });
     });
 
     it('a meeting that only needs filing is a note to file, listed once', () => {

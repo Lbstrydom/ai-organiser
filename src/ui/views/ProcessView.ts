@@ -48,7 +48,7 @@ let processViews = 0;
  * call and no Google call, and never claims the reviewing computer.
  */
 /** The main actions that are a job of their own: their button carries the job's icon. */
-const BUTTON_JOB: Partial<Record<ProcessAction, Job>> = { name: 'nameSpeakers', reviewActions: 'reviewActions', file: 'fileNote' };
+const BUTTON_JOB: Partial<Record<ProcessAction, Job>> = { name: 'nameSpeakers', reviewActions: 'reviewActions', file: 'fileNote', makeNote: 'meetingNote', putNames: 'nameSpeakers' };
 
 /** The job a waiting row leads to; a row about something else carries no icon. */
 function rowJob(item: ProcessItem): Job | undefined {
@@ -380,13 +380,13 @@ export class ProcessView extends ItemView {
 
     private row(list: HTMLElement, item: ProcessItem, notes?: ProcessItem[]): () => void {
         const t = this.plugin.t.process;
-        const label: Record<ProcessAction, string> = { review: t.actions.review, retry: t.actions.retry, open: t.actions.open, name: t.actions.name, reviewActions: t.actions.reviewActions, choose: t.actions.choose, setup: t.actions.setup, file: t.actions.file, later: t.actions.later, done: t.actions.done, join: t.actions.join, notMeeting: t.actions.notMeeting, late: t.actions.late, import: t.actions.import, remove: t.actions.remove, openTranscript: t.actions.openTranscript };
+        const label: Record<ProcessAction, string> = { review: t.actions.review, retry: t.actions.retry, open: t.actions.open, name: t.actions.name, reviewActions: t.actions.reviewActions, choose: t.actions.choose, setup: t.actions.setup, file: t.actions.file, later: t.actions.later, done: t.actions.done, join: t.actions.join, notMeeting: t.actions.notMeeting, late: t.actions.late, import: t.actions.import, remove: t.actions.remove, openTranscript: t.actions.openTranscript, makeNote: t.actions.makeNote, putNames: t.actions.putNames };
         const detail = item.group === 'handbacks' && item.detail ? (item.detail === 'new' ? t.handbackNew : plural(t.handbackWaiting, Number(item.detail))) : item.group === 'backToday' && item.detail ? t.backSince.replace('{date}', describeShortDay(item.detail, Date.now())) : item.detail;
         const job = rowJob(item);
         const release = renderActionRow(list, {
             title: item.title,
             ...(detail || item.agenda ? { detail: [detail, item.agenda?.text, item.agenda?.lastMet ? `${this.plugin.t.rhythm.lastMetLine.replace('{date}', describeShortDay(item.agenda.lastMet.day, Date.now()))} ${titleWithoutDay(item.agenda.lastMet.title, item.agenda.lastMet.day)}` : ''].filter(Boolean).join('\n') } : {}),
-            ...((item.agenda && item.agenda.waiting.length > 0) || item.lastTime !== undefined || notes ? { extra: (el: HTMLElement) => this.rowFolds(el, item, notes) } : {}),
+            ...((item.agenda && item.agenda.waiting.length > 0) || item.lastTime !== undefined || notes || item.transcript !== undefined ? { extra: (el: HTMLElement) => this.rowFolds(el, item, notes) } : {}),
             ...(item.heldReason ? { held: this.heldText(item.heldReason) } : {}),
             actions: item.actions.map((a) => ({ label: label[a], ...(BUTTON_JOB[a] ? { job: BUTTON_JOB[a] } : {}), ...(a === 'name' ? { tip: t.actions.nameTip } : a === 'reviewActions' ? { tip: t.actions.reviewActionsTip } : {}), onClick: () => { void this.go(item, a); } })),
         });
@@ -399,11 +399,17 @@ export class ProcessView extends ItemView {
     /** What stands under a row: the lines a person is waited for, and what is open from the last time of the meeting. */
     private rowFolds(el: HTMLElement, item: ProcessItem, notes?: ProcessItem[]): () => void {
         const releases = [
+            ...(item.transcript !== undefined ? [this.transcriptLink(el, item.transcript)] : []),
             ...(notes ? [this.notesFold(el, item, notes)] : []),
             ...(item.agenda && item.agenda.waiting.length > 0 ? [this.agendaFold(el, item)] : []),
             ...(item.lastTime !== undefined ? [mountLastTime(el.createDiv(), this.plugin, item.lastTime, { page: true, folds: this.openFolds })] : []),
         ];
         return () => { for (const r of releases) r(); };
+    }
+
+    private transcriptLink(el: HTMLElement, path: string): () => void {
+        const link = el.createEl('a', { text: this.plugin.t.process.transcriptLink, cls: 'ai-organiser-process-transcript', href: '#' });
+        return listen(link, 'click', (e) => { e.preventDefault(); void this.openNote(path); });
     }
 
     /** The notes that may belong to a meeting, closed until asked for; inside, all of them at once or one by one. */
@@ -441,6 +447,19 @@ export class ProcessView extends ItemView {
         return isGuidanceCode(code) ? formatGuidance(describeError(this.plugin.t, code)) : t.heldGeneric;
     }
 
+    private async makeNote(meetingId: string): Promise<void> {
+        const made = await this.plugin.plaudImport?.processing.makeNote(meetingId);
+        if (made && !made.ok) new Notice(formatGuidance(describeError(this.plugin.t, made.error)), 8000);
+        this.refresh();
+    }
+
+    private async putNames(path: string): Promise<void> {
+        const done = await this.plugin.plaudImport?.processing.putNames(path);
+        if (done && !done.ok) new Notice(formatGuidance(describeError(this.plugin.t, done.error)), 8000);
+        await this.plugin.plaudImport?.names?.lookForMissing();
+        this.refresh();
+    }
+
     private async go(item: ProcessItem, action: ProcessAction): Promise<void> {
         const route = item.route;
         try {
@@ -463,7 +482,8 @@ export class ProcessView extends ItemView {
                 }, plugin.t.filing.undo, undefined, plugin.t.filing.next);
                 return;
             }
-            if (route.type === 'no-note') { if (item.path) await this.openNote(item.path); return; }
+            if (route.type === 'no-note') { await this.makeNote(route.meetingId); return; }
+            if (route.type === 'put-names' && action === 'putNames') { await this.putNames(route.path); return; }
             if (route.type === 'names') { openMeetingNames(this.plugin, route.meetingId); return; }
             if (route.type === 'command') { (this.app as App & { commands: { executeCommandById: (id: string) => void } }).commands.executeCommandById(`ai-organiser:${route.id}`); return; }
             if (route.type === 'recordings') { const m = await import('../../commands/plaudImportCommands'); await m.importPlaudMeetings(this.plugin); return; }
