@@ -47,7 +47,7 @@ import { diarizationRecipient, egressMismatch, resolveMeetingEgress, transcripti
 import type { Recipient } from './meetingConsent';
 import { isStoredExecBrief, briefInputOf, type BriefInput, type ExecBriefV1 } from './execBrief';
 import { BRIEF_STORE_UNREADABLE, glanceWriteId, keepBriefIn, keepNoteCopyIn, parseBriefStore, refreshFromStore, withStoredBrief, type BottomKept, type ExecBriefStoreV1 } from './execBriefFinish';
-import { briefWithSpeakers, namesShown, noteWithSpeakers, renamedBrief, renamedNote, renamesOf, speakersNamed, writtenNames, type Naming } from './people/renameInNote';
+import { briefWithSpeakers, earlierNames, namedBlocks, namesShown, noteWithSpeakers, renamedBrief, renamedNote, renamesOf, speakersNamed, writtenNames, type Naming } from './people/renameInNote';
 import { generateMeetingContent, generateVoiceContent, normText, summaryBudgetChars, type GenerateMeetingPorts, type LlmReply } from './generateMeetingContent';
 import type { LevelsSource } from './levelsBuild';
 import { keepLevelsBrief, type LevelsKept } from './levelsKeep';
@@ -59,7 +59,7 @@ import { dueFor, fencedLines, hasStoredBrief, isLevels, isStoredLayout, withoutM
 import { isGlanceV2 } from './glanceSections';
 import { ADDED_PROPERTY, transcriptText as ownText, type AddedTranscript } from './addedTranscript';
 import { namesText, planConfirm, restText, wholeFixes, type Applied, type ConfirmPlan } from './confirmPlan';
-import { nameKeptActions, type Renamed } from './keptActionNames';
+import { nameKeptActions, namedLabels, namedTalkCopy, type Renamed } from './keptActionNames';
 import { correctActions, correctNoteText, openActionsWith, type NoteCorrection } from './noteSpelling';
 import { editedSpellings, writtenTexts, type EditedSpelling } from './editedSpellings';
 import { kindOf } from './meetingRecord';
@@ -1262,14 +1262,43 @@ export class ProcessingRuntime {
         if (decided.value.do !== 'go') return err('meeting-names-answer-changed');
         const answer = decided.value.named;
         const kept = await names.keepActionNames(entry.meetingId, answer, request.learned);
-        // Everything may be in the right place already: then only what the person said about it was to be kept.
         if (!kept.ok) return kept;
-        if (request.moves.length === 0) return ok({});
+        // Everything may be in the right place and already named: then only what the person said about it was to be kept.
+        if (request.moves.length === 0 && !(await this.labelsLeft(notePath))) return ok({});
         // As a remake: nothing of the meeting is written into a note that is kept out
         if (!this.notePathAllowed(notePath) || exclusionReason(notePath, parsed.lines.map((l) => l.text).join('\n'), meetingGuardPolicy(this.plugin)) !== null) return err('plaud-process-kept-out');
         const done = await this.writeNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, request });
         if (!done.ok) return err(done.error);
         return done.value.left === undefined ? ok(done.value.bottomKept ? { bottomKept: done.value.bottomKept } : {}) : err(done.value.left);
+    }
+
+    /**
+     * Whether the finished note of a meeting still says "Speaker N" (or an earlier name) somewhere the app may put the name: an action's
+     * words or heading, its own blocks, a copy of the talk. False when that cannot be told.
+     */
+    async labelsLeft(notePath: string): Promise<boolean> {
+        const text = await this.vault.readText(notePath);
+        const identity = text.ok && text.value !== null ? isMeetingNote(text.value) : null;
+        const names = this.deps.names?.();
+        if (!identity || !text.ok || text.value === null || !names) return false;
+        const newest = new Map(names.confirmedLabels(identity.meetingId).map((c) => [c.label, c]));
+        if (newest.size === 0) return false;
+        const labels = [...newest.values()];
+        const decided = await this.deps.actions().decided(identity.meetingId);
+        if (!decided.ok) return false;
+        const mine = this.plugin.settings.meetingMyNames;
+        const named = namedLabels(labels);
+        const earlier = earlierNames(labels, names.knownActions(identity.meetingId).filed, []);
+        const service = this.deps.actions();
+        const tried = nameKeptActions(text.value, labels, mine, decided.value, service.rekeyCandidates(identity.meetingId), earlier).renamed;
+        const rekeyable = await service.rekeyVerified(identity.meetingId, tried);
+        const kept = nameKeptActions(text.value, labels, mine, decided.value, rekeyable, earlier).text;
+        return namedTalkCopy(namedBlocks(kept, named), new Map([...named, ...earlier])) !== text.value;
+    }
+
+    /** Put the saved names into a finished note that was named before: no name is typed again and no model is asked. */
+    putNames(notePath: string): Promise<Result<{ bottomKept?: BottomKept }>> {
+        return this.moveActions(notePath, { moves: [], learned: [] });
     }
 
     /**
@@ -1404,11 +1433,13 @@ export class ProcessingRuntime {
             // Anything that does not check against the stored fingerprint keeps the label.
             let rekey: Renamed[] = [];
             const rekeyable = new Set<string>();
-            if (decided.ok && w.rendered !== undefined && !w.swap) {
+            const spoken = namedLabels(answer.labels);
+            const earlier = earlierNames(answer.labels, known.filed, answer.present);
+            if (decided.ok && !w.swap) {
                 const service = this.deps.actions();
-                const tried = nameKeptActions(w.baseline, answer.labels, mine, decided.value(), service.rekeyCandidates(meetingId)).renamed;
+                const tried = nameKeptActions(w.baseline, answer.labels, mine, decided.value(), service.rekeyCandidates(meetingId), earlier).renamed;
                 const checked = await service.rekeyVerified(meetingId, tried);
-                const plan = nameKeptActions(w.baseline, answer.labels, mine, decided.value(), checked).renamed;
+                const plan = nameKeptActions(w.baseline, answer.labels, mine, decided.value(), checked, earlier).renamed;
                 rekey = plan;
                 for (const r of plan) rekeyable.add(r.blockId);
             }
@@ -1468,13 +1499,16 @@ export class ProcessingRuntime {
                     if (content === null && w.request) return err(ACTIONS_CHANGED);
                     // The summary is new; open actions keep their words, so the ticked spellings are put into them here.
                     const spelled = w.fixes && w.fixes.length > 0 ? correctActions(content ?? next, w.fixes, decided.value()) : null;
-                    // The kept actions of a remake: a speaker who has a name now is named in the open actions too (never a decided one).
-                    const keptNames = w.rendered !== undefined ? nameKeptActions(spelled?.text ?? content ?? next, answer.labels, mine, decided.value(), rekeyable) : null;
+                    // A speaker who has a name now is named in the kept actions too (a decided one only when its record follows).
+                    const keptNames = nameKeptActions(spelled?.text ?? content ?? next, answer.labels, mine, decided.value(), rekeyable, earlier);
                     // The note must now change exactly the decided lines whose record was re-keyed, to the words it was re-keyed for.
                     const planned = (r: readonly Renamed[]): string => JSON.stringify([...r].map((x) => [x.blockId, x.after.text, x.after.heading]).sort());
-                    if (planned(keptNames?.renamed ?? []) !== planned(rekey)) return err('plaud-process-note-changed');
-                    named = keptNames ? keptNames.headings + keptNames.lines : 0;
-                    const written = finish(keptNames && named > 0 ? keptNames.text : spelled?.text ?? content ?? next);
+                    if (planned(keptNames.renamed) !== planned(rekey)) return err('plaud-process-note-changed');
+                    named = keptNames.headings + keptNames.lines;
+                    const actions = named > 0 ? keptNames.text : spelled?.text ?? content ?? next;
+                    const everywhere = namedTalkCopy(namedBlocks(actions, spoken), new Map([...spoken, ...earlier]));
+                    if (everywhere !== actions) named++;
+                    const written = finish(everywhere);
                     if (!written.ok) return written;
                     found = (content !== null && (moves ?? []).length > 0) || (spelled?.actions ?? 0) > 0 || named > 0;
                     return written;

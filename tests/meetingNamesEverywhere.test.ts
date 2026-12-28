@@ -57,7 +57,7 @@ async function unnamed(): Promise<{ c: Computer; r: PlaudRuntime }> {
     return { c, r };
 }
 
-const offered = async (r: PlaudRuntime): Promise<string[]> => { const m = await r.actions.open(); if (!m.ok) throw new Error(m.error); return m.value.meetings.flatMap((x) => x.rows.map((row) => row.line.text)); };
+const offered = async (r: PlaudRuntime): Promise<string[]> => { const m = await r.actions.open(); if (!m.ok) throw new Error(m.error); return m.value.meetings.flatMap((x) => x.rows.filter((row) => row.state === 'open' || row.state === 'other-person').map((row) => row.line.text)); };
 const sent = (r: PlaudRuntime): unknown[] => Object.values(r.actions.store.get().entries).map((e) => [e.revisions.at(-1)!.state, e.revisions.at(-1)!.exportId]);
 
 beforeEach(() => { resetModel(); review.answer = 'accept'; stubWindow(); model.suggest = async () => ok([]); });

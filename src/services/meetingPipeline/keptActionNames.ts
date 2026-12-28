@@ -47,16 +47,18 @@ export function relabelText(text: string, named: ReadonlyMap<string, string>): s
  * `rekeyable`: decided actions whose record is re-keyed with this change (checked by the caller against the stored fingerprint): they
  * are treated like open ones, and `renamed` lists what changed for them.
  */
-export function nameKeptActions(note: string, labels: ReadonlyArray<{ label: string; name: string }>, myNames: readonly string[], decided: ReadonlySet<string>, rekeyable: ReadonlySet<string> = new Set()): KeptNames {
+export function nameKeptActions(note: string, labels: ReadonlyArray<{ label: string; name: string }>, myNames: readonly string[], decided: ReadonlySet<string>, rekeyable: ReadonlySet<string> = new Set(), earlier: ReadonlyMap<string, string> = new Map()): KeptNames {
     const one = toOrderOne(note, myNames);
-    const out = namedInSection(one, labels, myNames, decided, rekeyable);
+    const out = namedInSection(one, labels, myNames, decided, rekeyable, earlier);
     return one === note ? out : { ...out, text: out.text === one ? note : toOrderTwo(out.text, myNames) };
 }
 
-function namedInSection(note: string, labels: ReadonlyArray<{ label: string; name: string }>, myNames: readonly string[], decided: ReadonlySet<string>, rekeyable: ReadonlySet<string>): KeptNames {
+function namedInSection(note: string, labels: ReadonlyArray<{ label: string; name: string }>, myNames: readonly string[], decided: ReadonlySet<string>, rekeyable: ReadonlySet<string>, earlier: ReadonlyMap<string, string>): KeptNames {
     const named = namedLabels(labels);
+    // In an action's words also a name a speaker had before; headings by name are moved by the plan, not here
+    const words = new Map([...named, ...earlier]);
     const none: KeptNames = { text: note, headings: 0, lines: 0, renamed: [] };
-    if (named.size === 0) return none;
+    if (words.size === 0) return none;
     const parsed = parseMeetingActions(note, myNames, false);
     const eligible = (l: ActionLine): boolean => l.blockId !== undefined && !parsed.duplicateIds.has(l.blockId) && (!decided.has(l.blockId) || rekeyable.has(l.blockId));
 
@@ -113,10 +115,10 @@ function namedInSection(note: string, labels: ReadonlyArray<{ label: string; nam
         if (!eligible(l)) continue;
         const m = ACTION.exec(lines[l.line - 1]);
         if (!m) continue;
-        const out = relabelText(m[2], named);
+        const out = relabelText(m[2], words);
         const k = l.why === undefined ? -1 : whyLineOf(lines, fenced, l.line - 1);
         const why = k < 0 ? null : WHY_LINE.exec(lines[k])!;
-        const said = why ? relabelText(why[2], named) : '';
+        const said = why ? relabelText(why[2], words) : '';
         const renamedWhy = why !== null && said !== why[2];
         if (out !== m[2]) lines[l.line - 1] = m[1] + out;
         if (why && renamedWhy) lines[k] = why[1] + said + why[3];
@@ -131,4 +133,22 @@ function namedInSection(note: string, labels: ReadonlyArray<{ label: string; nam
         if (b && (a.text !== b.text || a.heading !== b.heading)) renamed.push({ blockId: a.blockId!, before: { text: b.text, due: b.due, heading: b.heading, ownerKind: b.ownerKind }, after: { text: a.text, due: a.due, heading: a.heading, ownerKind: a.ownerKind } });
     }
     return { text: out, headings, lines: changed, renamed };
+}
+
+/** A speaker's label where a line of a copy of the talk says who speaks: after the list mark and the time, before the colon or the time */
+const SPEAKS = /^([ \t]*(?:[-*>][ \t]+)?(?:[[(]?(?:\d+:)?\d{1,2}:\d{2}[\])]?[ \t]*)?(?:\*\*)?)([^*:[(\n]{1,60}?)(?=[ \t]*(?:\*\*|:|\[|\(|\r?$))/;
+
+/**
+ * Who speaks, named in a copy of the talk that stands in the note under its own "Transcript" heading (an older layout). Only the label in
+ * front of a line changes; what was said stays as it was said.
+ */
+export function namedTalkCopy(note: string, named: ReadonlyMap<string, string>): string {
+    if (named.size === 0) return note;
+    const lines = note.split('\n');
+    const fenced = fencedLines(lines);
+    let inside = false;
+    return lines.map((line, i) => {
+        if (!fenced[i] && /^##[ \t]/.test(line)) { inside = /^##[ \t]+Transcript[ \t]*\r?$/.test(line); return line; }
+        return inside && !fenced[i] ? line.replace(SPEAKS, (all, lead: string, who: string) => (named.has(who) ? lead + named.get(who)! : all)) : line;
+    }).join('\n');
 }

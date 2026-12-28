@@ -40,7 +40,7 @@ async function deleted(over: object = {}): Promise<{ c: Computer; r: PlaudRuntim
     await rest(r);
     return { c, r, path };
 }
-const offered = async (r: PlaudRuntime): Promise<string[]> => { const m = await r.actions.open(); if (!m.ok) throw new Error(m.error); return m.value.meetings.flatMap((x) => x.rows.map((row) => row.line.text)); };
+const offered = async (r: PlaudRuntime): Promise<string[]> => { const m = await r.actions.open(); if (!m.ok) throw new Error(m.error); return m.value.meetings.flatMap((x) => x.rows.filter((row) => row.state === 'open' || row.state === 'other-person').map((row) => row.line.text)); };
 
 beforeEach(() => { resetModel(); review.answer = 'accept'; stubWindow(); });
 afterEach(() => { for (const r of running.splice(0)) r.stop(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
