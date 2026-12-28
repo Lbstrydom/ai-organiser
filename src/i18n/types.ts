@@ -4963,6 +4963,8 @@ export interface Translations {
         reasonSimilar: string;
         aiSettingName: string;
         aiSettingDesc: string;
+        leftOutName: string;
+        leftOutDesc: string;
         aiAsk: string;
         aiAskIn: string;
         aiPick: string;

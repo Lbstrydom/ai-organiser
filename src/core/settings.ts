@@ -559,6 +559,8 @@ export interface AIOrganiserSettings {
     meetingInboxEnabled: boolean;
     /** Meeting pipeline: the folder it watches. Files are read, never moved or deleted; it may not overlap an inbox folder. */
     meetingInboxFolder: string;
+    /** Folders the person never files into: not listed or suggested in the filing window, still found by name */
+    filingLeftOutFolders: string[];
     meetingSummaryStyle: 'classic' | 'sections'; // Layout of a newly generated meeting summary; 'classic' (default) is today's glance, unchanged
     /** Meeting pipeline: write the minutes and actions from the whole transcript in one call, with the words behind each action. Default off. */
     meetingReadWhole: boolean;
@@ -1289,6 +1291,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     meetingTranscriptImport: false,
     meetingInboxEnabled: false,
     meetingInboxFolder: 'Meeting inbox',
+    filingLeftOutFolders: [],
     meetingUsePlaudTranscript: false,
     meetingSummaryStyle: 'classic',                    // New capability ships off: the sections layout is an explicit choice
     meetingReadWhole: false,
@@ -1927,6 +1930,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (typeof o.meetingTranscriptImport !== 'boolean') o.meetingTranscriptImport = false;
         if (typeof o.meetingInboxEnabled !== 'boolean') o.meetingInboxEnabled = false;
         if (typeof o.meetingInboxFolder !== 'string') o.meetingInboxFolder = 'Meeting inbox';
+        if (!Array.isArray(o.filingLeftOutFolders)) o.filingLeftOutFolders = [];
         if (typeof o.meetingUsePlaudTranscript !== 'boolean') o.meetingUsePlaudTranscript = false;
         if (o.meetingSummaryStyle !== 'sections') o.meetingSummaryStyle = 'classic';
         if (o.meetingReadWhole !== true) o.meetingReadWhole = false;

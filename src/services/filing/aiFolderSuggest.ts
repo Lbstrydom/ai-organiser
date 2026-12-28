@@ -5,6 +5,8 @@
  * guarded note text and folder paths are sent, never another note. No embedding call is made: similar notes come from stored embeddings
  * only. The answer is checked against the list, so the AI cannot name any other folder. Nothing here moves or creates anything.
  */
+import { listedFolder } from './listedFolders';
+import { isFeatureEnabled } from '../../services/featureService';
 import { TFile, TFolder } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { err, ok, type Result } from '../../core/result';
@@ -81,7 +83,7 @@ export function filingTargets(plugin: AIOrganiserPlugin): string[] {
         ...feedsConfiguredPaths(s),
     ].map(normalisePath).filter((p) => p !== '');
     const owned = pluginOwnedFolders(plugin);
-    return otherFolders(plugin).filter((f) => !away.some((a) => isInsideOrEqual(f, a)) && !isPluginOwned(f, owned));
+    return otherFolders(plugin).filter((f) => !away.some((a) => isInsideOrEqual(f, a)) && !isPluginOwned(f, owned) && listedFolder(s)(f));
 }
 
 /** A level the AI may look in: the top (null), or any folder that holds an allowed folder (the archive, Later and Feeds never do) */
@@ -443,7 +445,7 @@ async function suggestUnguarded(plugin: AIOrganiserPlugin, req: AiRequest): Prom
     const scope = req.scope;
     // A level whose path holds an excluded term is never sent (its name would be); a changed rule is caught by the revision re-check below.
     if (scope !== null && holdsExcludedTerm(scope, policy.excludedTerms)) return err('filing-ai-out-term');
-    const near = plugin.settings.enableSemanticSearch ? (await similarNotesFor(plugin.vectorStore, file.path, new Set(targets))).map((n) => folderOf(n.path)) : [];
+    const near = isFeatureEnabled(plugin.settings, 'semantic-search') ? (await similarNotesFor(plugin.vectorStore, file.path, new Set(targets))).map((n) => folderOf(n.path)) : [];
     const candidates = candidateFolders({ targets, near: [...new Set(near)], scope, excludedTerms: policy.excludedTerms });
     if (candidates.length === 0) return err('filing-ai-no-folders');
     const note = noteForPrompt(judged.snapshot.text);

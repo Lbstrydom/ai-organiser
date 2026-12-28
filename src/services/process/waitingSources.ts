@@ -3,6 +3,7 @@
  * here starts a provider call or a Google call or claims a role: opening the page only looks. The one place that reads vault files is Back today's agenda
  * (`withAgendas`: person notes and the sweep report, only with a people folder set).
  */
+import { isMeetingInboxFile } from '../../core/inboxScope';
 import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { logger } from '../../utils/logger';
@@ -73,7 +74,7 @@ function scanFiling(plugin: AIOrganiserPlugin, excluded: (path: string) => boole
             hasHandoff: hasHandoffHeading(cache?.headings),
         };
     });
-    return scanInbox(files, { inboxFolders: plugin.settings.sweepInboxFolders, now: Date.now(), filingOn, ...(rhythmOn ? { rhythmOn: true, isProtected: protectedTester(plugin) } : {}), claimed, excluded });
+    return scanInbox(files, { inboxFolders: plugin.settings.sweepInboxFolders, now: Date.now(), filingOn, ...(rhythmOn ? { rhythmOn: true, isProtected: protectedTester(plugin) } : {}), claimed, excluded: (path: string) => excluded(path) || isMeetingInboxFile(plugin.settings, path) });
 }
 
 /** What is in the inbox folders, from the metadata cache alone: meeting notes, captures still to read, plain notes. Filing need not be on. */
@@ -82,7 +83,7 @@ function countInbox(plugin: AIOrganiserPlugin, excluded: (path: string) => boole
     if (!isFeatureEnabled(s, 'capture-inbox') && !isFeatureEnabled(s, 'inbox-sweep')) return null;
     const folders = s.sweepInboxFolders.map(normalisePath).filter(Boolean);
     if (folders.length === 0) return null;
-    const inInbox = (path: string): boolean => folders.some((f) => isInsideOrEqual(normalisePath(path), f));
+    const inInbox = (path: string): boolean => folders.some((f) => isInsideOrEqual(normalisePath(path), f)) && !isMeetingInboxFile(s, path);
     const { metadataCache } = plugin.app;
     let meetings = 0;
     let other = 0;
@@ -165,7 +166,7 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
                 const rows = meetingItems({
                     notes, names: namesRows.filter((r) => !(r.notePath === null && dismissed.has(r.meetingId))), missing, gone, stale,
                     text: { states: t.meetingNames.states, actionsWaiting: t.process.meetingActionsWaiting, sharedId: t.process.meetingSharedId, unnamed: t.meetingNames.missingLine, noNote: t.process.meetingNoNote, noteDeleted: t.process.meetingNoteDeleted, noteElsewhere: t.process.meetingNoteElsewhere, noteMaking: t.process.meetingNoteMaking, noTranscript: t.process.meetingNoTranscript, labelsLeft: t.process.meetingLabelsLeft },
-                    ...(filingOn ? { filing: { on: true, inInbox: (path: string) => inboxFolders.some((f) => inside(normalisePath(path), f)) } } : {}),
+                    ...(filingOn ? { filing: { on: true, inInbox: (path: string) => !isMeetingInboxFile(s, path) && inboxFolders.some((f) => inside(normalisePath(path), f)) } } : {}),
                 });
                 if (!meetingDocumentsOn(s)) return ok(rows);
                 const all = joinNotes ? withPlaceholders(rows, joinNotes, new Map(notes.map((n) => [n.meetingId, n.title])), t.meetingJoin) : rows;

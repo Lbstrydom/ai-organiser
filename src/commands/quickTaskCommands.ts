@@ -6,6 +6,7 @@
  *
  * Offered from the file menu, the editor menu and the command picker, only while Google Tasks export is on.
  */
+import { inInbox } from '../core/inboxScope';
 import { doneNotice } from '../ui/components/doneNotice';
 import { openTasksSetup } from './inboxSweepCommands';
 import { actionIcon, actionName } from '../core/actionRegistry';
@@ -13,7 +14,7 @@ import { Notice, TFile } from 'obsidian';
 import { addMenuProvider } from '../ui/pluginMenu';
 import type AIOrganiserPlugin from '../main';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
-import { inAnyFolder, normalisePath } from '../core/protectedPaths';
+import { normalisePath } from '../core/protectedPaths';
 import { isFeatureEnabled } from '../services/featureService';
 import { logger } from '../utils/logger';
 import { buildSnapshot } from '../services/inboxSweep/noteSnapshot';
@@ -67,7 +68,7 @@ export async function runQuickTask(plugin: AIOrganiserPlugin, file: TFile, selec
         const note: NoteProposals = { path: file.path, contentHash: snap.contentHash, items: [], dropped: 0, truncated: false };
         await review(plugin, [note], resolveSweepContexts(plugin.settings), undefined, {
             text: startingText(selection),
-            allowSwept: inAnyFolder(file.path, plugin.settings.sweepInboxFolders),
+            allowSwept: inInbox(plugin.settings, file.path),
         });
     } catch (e) {
         logger.error('Sweep', 'Quick task failed', e);

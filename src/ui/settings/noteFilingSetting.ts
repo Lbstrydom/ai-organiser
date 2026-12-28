@@ -28,4 +28,13 @@ export function renderNoteFilingSetting(el: HTMLElement, plugin: AIOrganiserPlug
             plugin.settings.filingAiSuggest = value;
             await plugin.saveSettings();
         }));
+    const more = el.createEl('details', { cls: 'ai-organiser-more-options' });
+    more.createEl('summary', { text: plugin.t.settingsPages.more.replace('{n}', '1') });
+    new Setting(more)
+        .setName(t.leftOutName)
+        .setDesc(t.leftOutDesc)
+        .addTextArea((area) => area.setValue(plugin.settings.filingLeftOutFolders.join('\n')).onChange(async (value) => {
+            plugin.settings.filingLeftOutFolders = value.split('\n').map((f) => f.trim()).filter(Boolean);
+            await plugin.saveSettings();
+        }));
 }

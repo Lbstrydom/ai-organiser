@@ -7,6 +7,7 @@
  * the note's view would say "open a note". Here such a command is judged on the note's own view,
  * and that view gets the focus before the command runs.
  */
+import { inInbox } from '../core/inboxScope';
 import { actionsToReview } from '../services/meetingPipeline/reviewModel';
 import type { App, CachedMetadata, TFile, WorkspaceLeaf } from 'obsidian';
 import { getNewsletterOutputFullPath, type AIOrganiserSettings } from '../core/settings';
@@ -101,7 +102,7 @@ export function isEmptyNote(file: TFile, cache: CachedMetadata | null): boolean 
 
 /** A folder's one fact: it is an inbox folder, or stands in one. */
 export const folderFactsOf = (settings: AIOrganiserSettings, path: string): Set<MenuFact> =>
-    new Set<MenuFact>(inAnyFolder(path, settings.sweepInboxFolders) ? ['inbox'] : []);
+    new Set<MenuFact>(inInbox(settings, path) ? ['inbox'] : []);
 
 /** What the clicked file is, by the same tests the commands use. No file is read here: a menu opens at once, whatever the note's length. */
 export function menuFactsOf(app: App, settings: AIOrganiserSettings, file: TFile, roles: readonly ContextRole[], known: NoteKnowledge = NOTHING_KNOWN): Set<MenuFact> {
@@ -115,7 +116,7 @@ export function menuFactsOf(app: App, settings: AIOrganiserSettings, file: TFile
     facts.add('note');
     facts.add(roles.includes('project') ? 'project' : 'adoptable');
     if (roles.includes('minutes')) facts.add('minutes');
-    if (inAnyFolder(file.path, settings.sweepInboxFolders)) facts.add('inbox');
+    if (inInbox(settings, file.path)) facts.add('inbox');
     const cache = app.metadataCache.getFileCache(file);
     const frontmatter = (cache?.frontmatter ?? {}) as Record<string, unknown>;
     if (meetingIdentityOf(frontmatter) !== null) {
