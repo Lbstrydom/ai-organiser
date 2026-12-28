@@ -13,6 +13,8 @@ vi.mock('../src/services/meetingPipeline/meetingEgress', async (orig) => {
 
 import { ok } from '../src/core/result';
 import { parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
+import { namedTalkCopy, nameKeptActions, relabelText } from '../src/services/meetingPipeline/keptActionNames';
+import { renameText } from '../src/services/meetingPipeline/people/renameInNote';
 import type { AnswerValue, NamesView } from '../src/services/meetingPipeline/people/meetingNamesService';
 import type { PlaudRuntime } from '../src/services/plaudImport/plaudRuntime';
 import { importer, launcher, model, resetModel, rest, review, seedMeeting, stubWindow, type Computer } from './helpers/meetingNamesWorld';
@@ -103,6 +105,32 @@ describe('a saved name replaces Speaker N in the whole note', () => {
         expect(note(c)).toContain('Send Bo Lund the figures');
         expect(await r.processing.labelsLeft(pathOf(c))).toBe(false);
         expect(model.calls.prompts.length + model.calls.minutes.length).toBe(calls);
+    });
+
+    it.each(['dismiss', 'not-mine'] as const)('a %s action recorded in these words gets the name and stays decided, also when its line has a date since', async (decision) => {
+        const { c, r } = await unnamed();
+        const m = await r.actions.open();
+        if (!m.ok) throw new Error(m.error);
+        const row = m.value.meetings[0].rows.find((x) => x.line.text === 'Send Speaker 1 the figures')!;
+        expect((await r.actions.settle([{ row, meeting: m.value.meetings[0] }], decision)).ok).toBe(true);
+        c.files.set(pathOf(c), note(c).replace('Send Speaker 1 the figures', 'Send Speaker 1 the figures [due:: 2027-01-05]'));
+        const before = sent(r);
+        await save(r, 'Bo Lund', 'Anna Berg');
+        expect(note(c)).toContain('Send Bo Lund the figures');
+        expect(sent(r)).toEqual(before);
+        expect(await offered(r)).toEqual([]);
+    });
+
+    it('an earlier name that is also a word changes who speaks, not the words of an action', () => {
+        const note = '## Actions\n\n### Ann\n- [ ] Book the room in May ^aio-abc123\n';
+        expect(nameKeptActions(note, [], [], new Set(), new Set(), new Map([['May', 'Maja Lind']])).text).toBe(note);
+        expect(namedTalkCopy('## Transcript\n\nMay: Hello in May.\n', new Map([['May', 'Maja Lind']]))).toContain('Maja Lind: Hello in May.');
+    });
+
+    it('a name that already stands in full is not doubled', () => {
+        const renames = [{ from: 'Anna', to: 'Anna Berg' }, { from: 'Lund', to: 'Bo Lund' }];
+        expect(renameText('Anna Berg and Anna; Bo Lund and Lund', renames)).toBe('Anna Berg and Anna Berg; Bo Lund and Bo Lund');
+        expect(relabelText('Anna Berg asks Anna', new Map([['Anna', 'Anna Berg']]))).toBe('Anna Berg asks Anna Berg');
     });
 
     it('unnamed steps get no owner from their words', async () => {

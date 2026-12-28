@@ -73,8 +73,20 @@ export function renameText(text: string, renames: readonly Rename[]): string {
     if (renames.length === 0) return text;
     const byFrom = new Map(renames.map((r) => [r.from, r.to]));
     const pattern = [...byFrom.keys()].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|');
-    return text.replace(new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${pattern})(?![\\p{L}\\p{M}\\p{N}])`, 'gu'), (m) => byFrom.get(m) ?? m);
+    return text.replace(new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${pattern})(?![\\p{L}\\p{M}\\p{N}])`, 'gu'), (m, offset: number) => {
+        const to = byFrom.get(m) ?? m;
+        return standsInFull(text, offset, m, to) ? m : to;
+    });
 }
+
+/** Whether the old name found at `at` is already part of the new one there ("Anna" inside "Anna Berg"), so it is not doubled */
+export function standsInFull(text: string, at: number, from: string, to: string): boolean {
+    for (let i = to.indexOf(from); i >= 0 && to !== from; i = to.indexOf(from, i + 1)) if (at >= i && text.startsWith(to, at - i)) return true;
+    return false;
+}
+
+/** A first name, or a whole earlier one, that is also a word of its own ("May", "Will"): in running words it is never changed */
+export const isWordToo = (name: string): boolean => WORD_TOO.test(name);
 
 const OWNED: ReadonlyArray<readonly [string, string]> = [[GLANCE_OPEN, GLANCE_CLOSE], [VOICE_OPEN, VOICE_CLOSE], [MINUTES_OPEN, MINUTES_CLOSE], [DECISIONS_OPEN, DECISIONS_CLOSE]];
 

@@ -1568,6 +1568,8 @@ export class ProcessingRuntime {
                     const finishOne = (out: string): Result<{ content: string }> => {
                         // Actions moved without a remake: a brief note's "Your move" is made again from the stored brief; a Bottom line the
                         // person edited is left as it is, and the move still goes ahead
+                        // No action moved by the person: only names change, and nothing is made again
+                        if (!now.layout && w.request?.moves.length === 0) return ok({ content: out });
                         if (!now.layout) { const moved = refreshFromStore(out, store, mine, current); bottomKept = moved.kept; return ok({ content: moved.text }); }
                         const done = finishRemake(current, out, now.layout, mine);
                         return done.ok ? ok({ content: this.withDropped(current, done.value, w.rendered === undefined ? null : pendingOf(w.baseline)) }) : err(done.error);
