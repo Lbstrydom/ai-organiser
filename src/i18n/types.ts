@@ -1731,6 +1731,7 @@ export interface Translations {
             statusBarLabel: string;       // "Newsletter audio: {summary} pending"
             statusBarTooltip: string;
             statusBarUnheard: string;     // "{n} not listened"
+            statusBarToHear: string;      // on screen: "{n} to hear"
             autoReady: string;            // "Your newsletter audio for {range} is ready."
             notAnEpisode: string;
             ackFailed: string;
