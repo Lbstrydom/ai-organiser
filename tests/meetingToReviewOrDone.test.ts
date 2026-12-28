@@ -81,7 +81,7 @@ function world(notes: Record<string, string>) {
             vault: {
                 getMarkdownFiles: () => [...files.values()],
                 getAbstractFileByPath: (p: string) => files.get(p) ?? null,
-                read: async (f: TFile) => { const text = texts.get(f.path)!; arrive(f.path); return text; },
+                read: async (f: TFile) => { const text = behind.get(f.path) ?? texts.get(f.path)!; arrive(f.path); return text; },
                 cachedRead: async (f: TFile) => behind.get(f.path) ?? texts.get(f.path)!,
                 modify: async (f: TFile, text: string) => { texts.set(f.path, text); },
                 process: async (f: TFile, fn: (s: string) => string) => { texts.set(f.path, fn(texts.get(f.path)!)); return texts.get(f.path)!; },

@@ -1427,7 +1427,7 @@ describe('after Confirm something true is said, once', () => {
         mockNotices.length = 0;
         button(w, 'Confirm').click();
         await settle(r);
-        return mockNotices.filter((m) => m.startsWith('Saved'));
+        return [...mockNotices];
     };
 
     it('the summary is being made', async () => {
