@@ -8,11 +8,12 @@
 import { Result, ok, err } from '../../core/result';
 import { logger } from '../../utils/logger';
 import { buildFrontmatter, updateFrontmatterInContent, type KindleHighlightStyle } from '../kindle/kindleNoteBuilder';
+import { readFrontmatterRecord } from '../../utils/frontmatterKeys';
 import type { ScribePictures } from './scribeDocument';
 import type { BookItem, ParsedBook, ParsedNotebook } from './scribeParse';
 import { baseName, planFile, type Hash, type Planned } from './scribePlan';
 import {
-    applyUpdate, continues, crossedOutMaths, findBlocks, itemBody, pageBody, renderBlock, safeReading, writtenText,
+    applyUpdate, continues, crossedOutMaths, findBlocks, itemBody, pageBody, renderBlock, namesSource, safeReading, unchanged, wordsOf, writtenText, type ResolveLink,
     type NoteBlock, type NoteUpdate,
 } from './scribeNote';
 import type { Block, RecordPort, ScribeRecord, Source } from './scribeRecord';
@@ -37,6 +38,7 @@ export interface NotePort {
     edit(path: string, baseline: string, recompute: (current: string) => string): Promise<Result<void>>;
     /** Create a picture unless one is already there; returns its vault path. */
     picture(notePath: string, fileName: string, bytes: Uint8Array): Promise<Result<string>>;
+    resolve: ResolveLink;
 }
 
 export interface ImportEnv {
@@ -123,13 +125,28 @@ function missingReadings(task: Task, readings: ScribeRecord['readings']): number
 
 export const titleOf = (file: ImportFile): string => (file.parsed.kind === 'book' ? file.parsed.title : baseName(file.name));
 
+/**
+ * The note of a book or notebook: the one at the recorded path only while it is still that note (filing frees the name, and another
+ * note may take it), else wherever it is.
+ */
+export async function noteOf(notes: NotePort, source: { notePath: string; adopted?: boolean; blocks: ReadonlyArray<{ id: string }> } | undefined, sourceId: string, kind: 'book' | 'notebook'): Promise<string | null> {
+    const at = source && notes.exists(source.notePath) ? source.notePath : null;
+    const content = at ? await notes.read(at) : '';
+    const ids = new Set(source?.blocks.map((b) => b.id));
+    if (at && findBlocks(content).some((f) => f.marks.some((m) => ids.has(m.id)))) return at;
+    // A book note taken over from another importer may name its book only in its links, with no block of ours yet.
+    const named = (): boolean => namesSource(readFrontmatterRecord(content) ?? undefined, sourceId, kind)
+        || (source?.adopted === true && kind === 'book' && content.includes(`asin=${sourceId.slice('book-'.length)}`));
+    return (await notes.find(sourceId, kind)) ?? (at && named() ? at : null);
+}
+
 async function planSourceNow(env: PlanEnv, sourceId: string, files: readonly ImportFile[], into?: string): Promise<Result<SourcePlan>> {
     const loaded = await env.record.load();
     if (!loaded.ok) return err(loaded.error);
     const record: ScribeRecord = loaded.value;
     const kind = files[0].parsed.kind;
     const source = record.sources[sourceId];
-    let notePath: string | null = into ?? (source && env.notes.exists(source.notePath) ? source.notePath : await env.notes.find(sourceId, kind));
+    let notePath: string | null = into ?? (await noteOf(env.notes, source, sourceId, kind));
     const adopted = into !== undefined || (source?.adopted === true && notePath !== null);
     const content = notePath ? await env.notes.read(notePath) : '';
     // A record whose note is gone starts a new note with everything.
@@ -330,8 +347,8 @@ async function updateNote(env: ImportEnv, plan: SourcePlan, path: string, built:
     const expectedOf = async (id: string): Promise<string | undefined> => {
         const block = found.find((f) => f.marks.some((m) => m.id === id && !m.superseded));
         if (!block) return undefined;
-        const text = writtenText(block.body);
-        return recorded.get(id)?.written === (await env.hash(text)) ? text : undefined;
+        const at = { notePath: path, recordedPath: plan.source?.notePath ?? path, resolve: env.notes.resolve };
+        return (await unchanged(recorded.get(id), block, at, env.hash)) ? writtenText(block.body) : undefined;
     };
 
     // A note that will not say that an AI read it says so inside the first new reading: nothing else of it changes. A
@@ -388,27 +405,43 @@ async function updateNote(env: ImportEnv, plan: SourcePlan, path: string, built:
 
 async function commit(env: ImportEnv, plan: SourcePlan, path: string, built: readonly Built[]): Promise<Result<void>> {
     const content = await env.notes.read(path);
-    const hashes = new Map<string, string>();
+    const hashes = new Map<string, { written: string; words: string }>();
     for (const found of findBlocks(content)) {
-        const hash = await env.hash(writtenText(found.body));
-        for (const mark of found.marks) if (!mark.superseded) hashes.set(mark.id, hash);
+        const both = { written: await env.hash(writtenText(found.body)), words: await env.hash(wordsOf(found.body, found.marks)) };
+        for (const mark of found.marks) if (!mark.superseded) hashes.set(mark.id, both);
     }
     const made = new Map<Built, string>();
     for (const b of built) made.set(b, await env.hash(writtenText(b.block.body)));
+    // What is shown to be unchanged is recorded as it stands now, before the recorded path (which shows it) is replaced.
+    const loaded = await env.record.load();
+    if (!loaded.ok) return err(loaded.error);
+    const prior = loaded.value.sources[plan.sourceId];
+    const still = new Map<string, { written: string; words: string }>();
+    for (const found of findBlocks(content)) {
+        for (const mark of found.marks) {
+            const known = prior?.blocks.find((b) => b.id === mark.id);
+            const now = hashes.get(mark.id);
+            if (now && await unchanged(known, found, { notePath: path, recordedPath: prior?.notePath ?? path, resolve: env.notes.resolve }, env.hash)) still.set(mark.id, now);
+        }
+    }
     const saved = await env.record.change((record) => {
         const old = plan.source ? record.sources[plan.sourceId] : undefined;
         const blocks = new Map((old?.blocks ?? plan.known).map((b) => [b.id, b]));
+        for (const [id, now] of still) {
+            const block = blocks.get(id);
+            if (block) blocks.set(id, { ...block, ...now });
+        }
         for (const b of built) {
             for (const task of [b.task, ...b.alsoIds]) {
                 const { fp, kind, place, color, date, shape, thumb } = task.candidate;
                 const fields = { fp, kind, ...(place !== undefined ? { place } : {}), ...(color ? { color } : {}), ...(date ? { date } : {}), ...(shape ? { shape } : {}), ...(thumb ? { thumb } : {}) };
                 // Text that is not exactly what the import made (the person's words stayed in it) is never its own to replace later.
                 const inNote = hashes.get(task.id);
-                const written = inNote === undefined ? undefined : inNote === made.get(b) ? inNote : '';
+                const written = inNote === undefined ? undefined : inNote.written === made.get(b) ? inNote : { written: '', words: '' };
                 const before = blocks.get(task.id);
                 // An unchanged retry that failed again, or a block the person edited, keeps what was recorded.
                 if (b.task.retry && b.unread && !b.declined) continue;
-                blocks.set(task.id, { ...fields, ...before, id: task.id, ...(written !== undefined ? { written } : {}), ...(b.unread ? { unread: true } : { unread: undefined }) });
+                blocks.set(task.id, { ...fields, ...before, id: task.id, ...written, ...(b.unread ? { unread: true } : { unread: undefined }) });
                 if (task.replaces) {
                     const gone = blocks.get(task.replaces.id);
                     if (gone) blocks.set(gone.id, { ...gone, supersededBy: task.id, supersededAt: task.file.mtime });

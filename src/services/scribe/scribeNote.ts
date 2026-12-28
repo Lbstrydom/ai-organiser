@@ -5,6 +5,7 @@
  * written again. Nothing outside the import's own blocks is changed, and an own block is only replaced while its text is
  * still exactly what was written.
  */
+import { isRecord } from '../../utils/typeGuards';
 import { formatHighlight, type KindleHighlightStyle } from '../kindle/kindleNoteBuilder';
 import type { BookItem } from './scribeParse';
 
@@ -62,6 +63,54 @@ const PAGE_HEADING = /^## Page \d+$/m;
 
 /** The part of a block that shows whether the person changed it: everything but the generated page heading. */
 export const writtenText = (body: string): string => body.replace(/\r\n/g, '\n').trim().replace(PAGE_HEADING, '').trim();
+
+/** The ASIN a note records: this plugin's property, a plain one, or the nested one of the Kindle Sync plugin. */
+export function asinsOf(front: Record<string, unknown> | undefined): string[] {
+    const nested = front?.['kindle-sync'];
+    return [front?.kindle_asin, front?.asin, isRecord(nested) ? nested.asin : undefined].filter((v): v is string => typeof v === 'string');
+}
+
+/** Whether a note's properties say it is the note of this book or notebook. */
+export const namesSource = (front: Record<string, unknown> | undefined, sourceId: string, kind: 'book' | 'notebook'): boolean =>
+    kind === 'book' ? asinsOf(front).includes(sourceId.slice('book-'.length)) : front?.kindle_notebook === sourceId;
+
+/** Where a link of a note leads, as Obsidian follows it; null when it leads nowhere. */
+export type ResolveLink = (link: string, notePath: string) => string | null;
+
+/** A link to one of a block's own pictures (`<id>.jpg`, `<id>-<n>.jpg`), whatever folder it names. */
+const ownPicture = (marks: readonly Mark[]): RegExp => new RegExp(`\\[\\[((?:[^\\[\\]|#\\n]*/)?((?:${marks.map((m) => m.id).join('|')})(?:-\\d+)?\\.jpg))(?=[|\\]])`, 'g');
+
+/** The text with each of its own picture links pointing where `to` says; a link `to` cannot place stays as written. */
+const repointed = (text: string, marks: readonly Mark[], to: (link: string, name: string) => string | null): string =>
+    text.replace(ownPicture(marks), (whole, link: string, name: string) => { const next = to(link, name); return next === null ? whole : `[[${next}`; });
+
+export interface Written {
+    /** Hash of the block's text exactly as the import wrote it */
+    written?: string;
+    /** Hash of the same text with its picture links naming the file alone, so it holds wherever the pictures are */
+    words?: string;
+}
+
+export const wordsOf = (body: string, marks: readonly Mark[]): string => repointed(writtenText(body), marks, (_link, name) => name);
+
+/**
+ * Whether a block still says what the import wrote. Obsidian rewrites the picture links when the pictures move, and that is no change
+ * by the person: only the folder of the block's own pictures is looked past. Anything that cannot be shown to be unchanged is changed.
+ */
+export async function unchanged(recorded: Written | undefined, block: FoundBlock, at: { notePath: string; recordedPath: string; resolve: ResolveLink }, hash: (text: string) => Promise<string>): Promise<boolean> {
+    if (!recorded?.written) return false;
+    const text = writtenText(block.body);
+    if (recorded.written === (await hash(text))) return true;
+    if (recorded.words && recorded.words === (await hash(wordsOf(block.body, block.marks)))) return true;
+    // A record from before `words`: the text is tried with the path each picture has now (it stayed, the link was shortened), and with
+    // the folder beside the note as the record knows it (the pictures moved).
+    const slash = at.recordedPath.lastIndexOf('/');
+    const beside = `${at.recordedPath.slice(0, slash + 1)}attachments/${at.recordedPath.slice(slash + 1).replace(/\.md$/, '')}`;
+    for (const place of [(link: string) => at.resolve(link, at.notePath), (_link: string, name: string) => `${beside}/${name}`]) {
+        if (recorded.written === (await hash(repointed(text, block.marks, place)))) return true;
+    }
+    return false;
+}
 
 export interface NoteUpdate {
     /** New blocks with their place in the file: the ids of every block of the file, in file order. */

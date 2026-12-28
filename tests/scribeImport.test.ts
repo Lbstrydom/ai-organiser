@@ -9,7 +9,7 @@ import { ok, err, type Result } from '../src/core/result';
 import { THUMB_H, THUMB_W, type DocInk, type DocPage, type ScribeDocument, type ScribePictures } from '../src/services/scribe/scribeDocument';
 import { parseScribeDocument, type ParsedBook, type ParsedNotebook } from '../src/services/scribe/scribeParse';
 import { baseName, identify } from '../src/services/scribe/scribePlan';
-import { onlyBlocks, planSource, runSource, type ImportEnv, type ImportFile, type NotePort } from '../src/services/scribe/scribeImport';
+import { onlyBlocks, noteOf, planSource, runSource, type ImportEnv, type ImportFile, type NotePort } from '../src/services/scribe/scribeImport';
 import { decodeRecord, emptyRecord, type RecordPort, type ScribeRecord } from '../src/services/scribe/scribeRecord';
 import { moveToBin, removable, sortCopies, type FolderFile } from '../src/services/scribe/scribeCleanup';
 import type { NodeDeps } from '../src/services/offload/fingerprint';
@@ -93,6 +93,7 @@ function world() {
         create: (p, c) => { notes.set(p, c); return Promise.resolve(ok(undefined)); },
         edit: (p, _baseline, recompute) => { notes.set(p, recompute(notes.get(p) ?? '')); return Promise.resolve(ok(undefined)); },
         picture: (_note, name) => Promise.resolve(ok(`Kindle/attachments/${name}`)),
+        resolve: (link) => `Kindle/attachments/${link.slice(link.lastIndexOf('/') + 1)}`,
     };
     const store: RecordPort = {
         load: () => Promise.resolve(ok(structuredClone(record))),
@@ -569,5 +570,83 @@ describe('why an older copy stays', () => {
         const changed = made.content.replace('The first passage.', 'The first passage. My comment.');
         const copies = await sortCopies(w.record(), [inFolder(old), inFolder(newer)], () => Promise.resolve(changed), hash);
         expect(copies).toEqual({ offer: [], kept: [{ name: 'b.pdf', why: 'changed' }] });
+    });
+});
+
+describe('a note or its pictures that have moved', () => {
+    it('keeps an older record able to tell, after a later share has updated its path', async () => {
+        const s = await setUp('', true);
+        await s.w.run('notebook-aa', s.newer);
+        expect(s.w.record().sources['notebook-aa'].notePath).toBe(s.to);
+        s.w.env.notes.resolve = () => null;
+        expect(await offered(s)).toEqual(['Plans.pdf']);
+    });
+
+    it('still knows a book note taken over through its link only', async () => {
+        const w = world();
+        const content = '[Open](kindle://book?action=open&asin=B000000001)';
+        w.notes.set('Kindle/Old.md', content);
+        const source = { notePath: 'Kindle/Old.md', adopted: true, blocks: [] };
+        expect(await noteOf(w.env.notes, source, BOOK, 'book')).toBe('Kindle/Old.md');
+        expect(await noteOf(w.env.notes, { ...source, adopted: false }, 'book-B000000002', 'book')).toBeNull();
+    });
+
+    it('never writes into another note that took its old place', async () => {
+        for (const theirs of ['My own words.', '---\nkindle_notebook: notebook-zz\n---\n<!-- aio:scribe ff:ff -->\nTheirs.\n<!-- /aio:scribe -->']) {
+            const w = world();
+            const made = await w.run('notebook-aa', file(notebookDoc([p1]), 'Plans.pdf', 1));
+            w.notes.delete(made.report.notePath);
+            w.notes.set('Projects/Plans.md', made.content);
+            w.notes.set(made.report.notePath, theirs);
+            const again = await w.run('notebook-aa', file(notebookDoc([p1, p2]), 'Plans (1).pdf', 2));
+            expect(again.report).toMatchObject({ notePath: 'Projects/Plans.md', created: false, added: 1 });
+            expect(w.notes.get(made.report.notePath)).toBe(theirs);
+        }
+    });
+
+    /** As Obsidian writes a picture link after the pictures moved: the name alone, a part of the path, or the new path. */
+    const FORMS = ['', 'attachments Plans/', 'Projects/Garden/attachments/'];
+    const relinked = (content: string, folder: string): string => content.replace(/\[\[Kindle\/attachments\//g, `[[${folder}`);
+    const setUp = async (folder: string, older = false) => {
+        const w = world();
+        const old = file(notebookDoc([p1, p2]), 'Plans.pdf', 1);
+        const newer = file(notebookDoc([p2more, p1]), 'Plans (1).pdf', 2);
+        await w.run('notebook-aa', old);
+        const made = await w.run('notebook-aa', newer);
+        // A record of the version before knows only the text exactly as written
+        if (older) await w.env.record.change((r) => { for (const b of r.sources['notebook-aa'].blocks) delete b.words; });
+        const to = 'Projects/Garden/Plans.md';
+        const moved = relinked(made.content, folder);
+        w.notes.delete(made.report.notePath);
+        w.notes.set(to, moved);
+        const read = (p: string): Promise<string | null> => Promise.resolve(w.notes.get(p) ?? w.notes.get(to) ?? null);
+        return { w, old, newer, to, moved, read, folder: [inFolder(old), inFolder(newer)] };
+    };
+    const offered = async (s: Awaited<ReturnType<typeof setUp>>): Promise<string[]> =>
+        (await removable(s.w.record(), s.folder, s.read, hash, s.w.env.notes.resolve)).map((f) => f.name);
+
+    it('offers the same older copy as before the move, also for a record of the version before', async () => {
+        for (const older of [false, true]) for (const folder of FORMS) expect([older, folder, await offered(await setUp(folder, older))]).toEqual([older, folder, ['Plans.pdf']]);
+    });
+
+    it('still keeps the copy when the person changed the words, or pointed a link at another picture', async () => {
+        for (const older of [false, true]) {
+            for (const change of [(s: string) => s.replace('reading 1', 'reading 1, corrected'), (s: string) => s.replace(/(\[\[)[^\]|]*?(\.jpg)/, '$1holiday$2')]) {
+                const s = await setUp('', older);
+                s.w.notes.set(s.to, change(s.moved));
+                expect(await offered(s)).toEqual([]);
+            }
+        }
+    });
+
+    it('adds a later share to the same note in its new place, replacing the page once', async () => {
+        for (const older of [false, true]) for (const folder of FORMS) {
+            const s = await setUp(folder, older);
+            const again = await s.w.run('notebook-aa', file(notebookDoc([{ id: 'p2d', cells: range(400, 160) }, p1]), 'Plans (2).pdf', 3));
+            expect(again.report).toMatchObject({ notePath: s.to, created: false });
+            expect(s.w.notes.size).toBe(1);
+            expect(again.content.match(/^## Page \d+$/gm)).toHaveLength(2);
+            expect(again.content).not.toContain('New reading');
+        }
     });
 });
