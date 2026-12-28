@@ -28,10 +28,6 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
 
         // Section header (main h1 section)
         this.createSectionHeader(this.plugin.t.features['semantic-search'].label, 'brain', 1, sectionEl);
-        sectionEl.createEl('p', {
-            text: t.settings.semanticSearch.description,
-            cls: 'setting-item-description'
-        });
 
         // Embedding Provider
         // Note: Claude does not offer embedding APIs - use Voyage AI (Anthropic's recommended partner)

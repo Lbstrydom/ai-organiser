@@ -88,13 +88,6 @@ export class NewsletterSettingsSection extends BaseSettingSection {
 
         this.createSectionHeader(this.plugin.t.features.newsletter.label, 'mail', 2);
 
-        if (nl?.description) {
-            this.containerEl.createEl('p', {
-                text: nl.description,
-                cls: 'setting-item-description'
-            });
-        }
-
         // Script URL
         new Setting(this.containerEl)
             .setName(nl?.scriptUrl || 'Apps script URL')

@@ -302,7 +302,6 @@ export interface Translations {
             azureFastModelClaudePlaceholder: string;
         };
         minutes: {
-            description: string;
             outputFolder: string;
             outputFolderDesc: string;
             defaultTimezone: string;
@@ -333,7 +332,6 @@ export interface Translations {
             diarisationDeepgram: string;
         };
         kindle: {
-            description: string;
             region: string;
             regionDesc: string;
             regionChangedCookiesCleared: string;
@@ -626,7 +624,6 @@ export interface Translations {
         };
         semanticSearch: {
             usesKey: string;
-            description: string;
             enableSemanticSearch: {
                 name: string;
                 description: string;
@@ -725,7 +722,6 @@ export interface Translations {
             azureAutomatic: string;
         };
         bases: {
-            description: string;
             enableStructuredMetadata: string;
             enableStructuredMetadataDesc: string;
             autoDetectContentType: string;
@@ -743,7 +739,6 @@ export interface Translations {
             moveMarksButton: string;
         };
         export: {
-            description: string;
             outputFolder: string;
             outputFolderDesc: string;
             themeHeader: string;
@@ -760,7 +755,6 @@ export interface Translations {
             fontSizeDesc: string;
         };
         newsletter: {
-            description: string;
             enabled: string;
             scriptUrl: string;
             scriptUrlDesc: string;
@@ -894,7 +888,6 @@ export interface Translations {
             };
         };
         audioNarration: {
-            description: string;
             azureNote: string;
             voice: string;
             voiceDesc: string;
@@ -1071,7 +1064,6 @@ export interface Translations {
             getApiKey: string;
         };
         digitisation: {
-            description: string;
             defaultMode: string;
             defaultModeDesc: string;
             resetToDefault: string;
@@ -1302,7 +1294,6 @@ export interface Translations {
         slideChecksDesc: string;
     };
     canvas: {
-        settingsDescription: string;
         outputFolder: string;
         outputFolderDesc: string;
         openAfterCreate: string;
@@ -1327,7 +1318,6 @@ export interface Translations {
         edgeRelated: string;
         edgeLooselyRelated: string;
         chooseFolder: string;
-        chooseFolderDesc: string;
     };
 
     // Smart Digitisation (Phase 3)
@@ -1947,7 +1937,6 @@ export interface Translations {
             markedTitle: string;
             markedDescription: string;
             languageLabel: string;
-            languageDesc: string;
             translateButton: string;
             insertAtCursor: string;
             insertAtCursorDesc: string;
@@ -2219,12 +2208,10 @@ export interface Translations {
             title: string;
             description: string;
             sourceLabel: string;
-            sourceDesc: string;
             sourceCurrent: string;
             sourceMultiNote: string;
             sourceScreenshot: string;
             styleLabel: string;
-            styleDesc: string;
             formatLabel: string;
             destinationLabel: string;
             destinationDesc: string;
@@ -3455,7 +3442,6 @@ export interface Translations {
         fieldChair: string;
         // Phase 2 TRA: Style + meeting context
         fieldStyle: string;
-        fieldStyleDesc: string;
         fieldMeetingContext: string;
         fieldMeetingContextDesc: string;
         contextInternal: string;
@@ -3468,7 +3454,6 @@ export interface Translations {
         agendaExtracted: string;
         agendaLoadedRaw: string;
         fieldTranscript: string;
-        fieldTranscriptDesc: string;
         fieldTranscriptLoad: string;
         fieldTranscriptLoadText: string;
         fieldDualOutput: string;
@@ -3530,7 +3515,6 @@ export interface Translations {
         errorAudioNotFound: string;
         // Audio attach helper (plan F1 — unconditional attach UI)
         audioSectionHeading: string;
-        audioSectionDescription: string;
         audioAttachFile: string;
         audioPickVault: string;
         audioRecordNow: string;

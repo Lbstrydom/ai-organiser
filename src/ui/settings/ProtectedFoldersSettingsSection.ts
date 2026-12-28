@@ -28,7 +28,6 @@ export class ProtectedFoldersSettingsSection extends BaseSettingSection {
 
     display(): void {
         const t = this.plugin.t;
-        this.createSectionHeader(t.protectedFolders.sectionTitle, 'shield', 2);
         const evaluation = evaluateSetup('protected-folders', this.plugin.settings, {
             existingFolders: toFolderSet(
                 this.plugin.app.vault.getAllLoadedFiles().filter((f): f is TFolder => f instanceof TFolder).map((f) => f.path),

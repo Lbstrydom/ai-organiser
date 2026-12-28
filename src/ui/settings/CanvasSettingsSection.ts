@@ -12,11 +12,6 @@ export class CanvasSettingsSection extends BaseSettingSection {
     display(): void {
         const t = this.plugin.t;
         this.createSectionHeader(this.plugin.t.features.canvas.label, 'layout-grid', 2);
-        this.containerEl.createEl('p', {
-            text: t.canvas.settingsDescription,
-            cls: 'setting-item-description'
-        });
-
         addFolderPicker(
             new Setting(this.containerEl)
                 .setName(t.canvas.outputFolder)

@@ -115,7 +115,6 @@ export class FlashcardExportModal extends Modal {
         // Source selection dropdown
         new Setting(contentEl)
             .setName(modalT?.sourceLabel || 'Source')
-            .setDesc(modalT?.sourceDesc || 'Where to get the content for flashcard generation')
             .addDropdown(dropdown => {
                 const sourceLabels: Record<FlashcardSource, string> = {
                     'current-note': modalT?.sourceCurrent || 'Current note',
@@ -142,9 +141,7 @@ export class FlashcardExportModal extends Modal {
         // Card style selection dropdown (disabled for screenshot)
         new Setting(contentEl)
             .setName(modalT?.styleLabel || 'Card style')
-            .setDesc(this.selectedSource === 'screenshot'
-                ? (modalT?.screenshotStyleLocked || 'Screenshot source always uses multiple choice style')
-                : (modalT?.styleDesc || 'Choose between standard Q&A or multiple choice format'))
+            .setDesc(this.selectedSource === 'screenshot' ? (modalT?.screenshotStyleLocked || 'Screenshot source always uses multiple choice style') : '')
             .addDropdown(dropdown => {
                 for (const style of FLASHCARD_STYLES) {
                     dropdown.addOption(style.id, style.name);

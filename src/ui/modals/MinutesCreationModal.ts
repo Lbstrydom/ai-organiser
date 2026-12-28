@@ -531,7 +531,6 @@ export class MinutesCreationModal extends Modal {
         const st = this.plugin.t.settings?.minutes;
         new Setting(topSection)
             .setName(t?.fieldStyle || 'Minutes style')
-            .setDesc(t?.fieldStyleDesc || 'Choose the output format')
             .addDropdown(dropdown => {
                 dropdown.addOption('smart-brevity', st?.styleSmartBrevity || 'Smart Brevity \u2014 fast executive scan');
                 dropdown.addOption('standard', st?.styleStandard || 'Standard \u2014 key points, decisions, actions');
@@ -599,8 +598,7 @@ export class MinutesCreationModal extends Modal {
             });
 
         const transcriptSetting = new Setting(topSection)
-            .setName(t?.fieldTranscript || 'Transcript')
-            .setDesc(t?.fieldTranscriptDesc || 'Paste or edit the transcript text');
+            .setName(t?.fieldTranscript || 'Transcript');
 
         // Standalone status banner — inserted AFTER the setting element, not inside it
         const transcriptStatusBanner = this.createStatusBanner();
