@@ -21,6 +21,7 @@ import { moveNoteToFolder, trashNoteIfUnchanged, type MoveSkipReason } from './m
 import { pluginArchiveFolder } from '../inboxSweep/sweepFiling';
 import { followNoteMove } from './followMove';
 import { renamesOf } from './renameLog';
+import { buildSnapshot } from '../inboxSweep/noteSnapshot';
 import { assertWritable } from '../../core/protectedPaths';
 import { putLaterLive, takeLaterLive } from './laterNote';
 import { readLive } from './liveText';
@@ -89,13 +90,15 @@ export function filingDeps(plugin: AIOrganiserPlugin): FilingDeps {
 const fail = (code: FilingCode): Result<never> => err(code);
 
 /** The person is done with a meeting whose note they trash, so it does not come back as a meeting without a note. */
-async function markMeeting(plugin: AIOrganiserPlugin, id: string, done: boolean): Promise<void> {
+async function markMeeting(plugin: AIOrganiserPlugin, id: string, done: boolean): Promise<boolean> {
     const rest = plugin.settings.dismissedNoNoteMeetings.filter((x) => x !== id);
     plugin.settings.dismissedNoNoteMeetings = done ? [...rest, id] : rest;
     try {
         await plugin.saveSettings();
+        return true;
     } catch (e) {
         logger.warn('Filing', 'The mark on a trashed meeting could not be saved', e);
+        return false;
     }
 }
 
@@ -104,6 +107,8 @@ async function trash(plugin: AIOrganiserPlugin, file: TFile, expectedHash: strin
     const { vault, metadataCache } = plugin.app;
     const path = file.path;
     const text = await readLive(plugin, file);
+    // What Undo keeps is the text the person was shown, nothing read in between
+    if ((await buildSnapshot(path, text, '')).contentHash !== expectedHash) return fail('filing-changed');
     const onDisk = await vault.readBinary(file);
     // The disk's own bytes, unless an open editor holds newer text than was saved
     const bytes = new TextDecoder().decode(onDisk) === text ? onDisk : new TextEncoder().encode(text).buffer;
@@ -112,7 +117,11 @@ async function trash(plugin: AIOrganiserPlugin, file: TFile, expectedHash: strin
     const marked = meeting && !plugin.settings.dismissedNoNoteMeetings.includes(id) ? id : null;
     const links = Object.entries(metadataCache.resolvedLinks ?? {}).filter(([from, to]) => from !== path && path in to).length;
     // Marked before the note goes: the page reads again the moment it does.
-    if (marked) await markMeeting(plugin, marked, true);
+    // Unsaved, the meeting would be back after a restart: the note stays then.
+    if (marked && !(await markMeeting(plugin, marked, true))) {
+        await markMeeting(plugin, marked, false);
+        return fail('filing-failed');
+    }
     let out;
     try {
         out = await trashNoteIfUnchanged(plugin, file, expectedHash);

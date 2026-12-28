@@ -16,12 +16,13 @@ describe('fileNote: one filing, one result', () => {
     let protectedFolders: string[];
 
     let dismissed: string[];
+    let saveFails: boolean;
     let links: Record<string, Record<string, number>>;
     const bytes = (t: string): ArrayBuffer => new TextEncoder().encode(t).buffer as ArrayBuffer;
 
     const plugin = () => ({
         settings: { protectedFolders, paraRoots: [], sweepInboxFolders: [], outputRoot: 'AI-Organiser', get dismissedNoNoteMeetings() { return dismissed; }, set dismissedNoNoteMeetings(v: string[]) { dismissed = v; } },
-        saveSettings: async () => undefined,
+        saveSettings: async () => { if (saveFails) throw new Error('disk'); },
         app: {
             vault: {
                 getAbstractFileByPath: (p: string) => files.get(p) ?? null,
@@ -37,7 +38,7 @@ describe('fileNote: one filing, one result', () => {
     });
 
     beforeEach(() => {
-        files = new Map(); texts = new Map(); later = null; protectedFolders = []; dismissed = []; links = {};
+        files = new Map(); texts = new Map(); later = null; protectedFolders = []; dismissed = []; links = {}; saveFails = false;
         files.set('0 Inbox/a.md', createTFile('0 Inbox/a.md'));
         texts.set('0 Inbox/a.md', 'Call the dentist');
         files.set('2 Areas/Health', createTFolder('2 Areas/Health'));
@@ -167,6 +168,13 @@ describe('fileNote: one filing, one result', () => {
         texts.set('0 Inbox/a.md', MEETING);
         const r = await fileNote(plugin() as never, { path: '0 Inbox/a.md', to: { type: 'trash', expectedHash: await hashOf('older') } }, deps);
         expect([r.ok, dismissed]).toEqual([false, []]);
+    });
+
+    it('a mark that cannot be saved keeps the note', async () => {
+        saveFails = true;
+        texts.set('0 Inbox/a.md', MEETING);
+        const r = await fileNote(plugin() as never, { path: '0 Inbox/a.md', to: { type: 'trash', expectedHash: await hashOf(MEETING) } }, deps);
+        expect([!r.ok && r.error, dismissed, trashFile.mock.calls.length]).toEqual(['filing-failed', [], 0]);
     });
 
     it('counts the other notes that link to it', async () => {
