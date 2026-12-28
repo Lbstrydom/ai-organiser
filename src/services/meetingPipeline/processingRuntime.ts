@@ -48,7 +48,7 @@ import { diarizationRecipient, egressMismatch, resolveMeetingEgress, transcripti
 import type { Recipient } from './meetingConsent';
 import { isStoredExecBrief, briefInputOf, type BriefInput, type ExecBriefV1 } from './execBrief';
 import { BRIEF_STORE_UNREADABLE, glanceWriteId, keepBriefIn, keepNoteCopyIn, parseBriefStore, refreshFromStore, withStoredBrief, type BottomKept, type ExecBriefStoreV1 } from './execBriefFinish';
-import { briefWithSpeakers, earlierNames, namedBlocks, namesShown, noteWithSpeakers, renamedBrief, renamedNote, renamesOf, speakersNamed, writtenNames, type Naming } from './people/renameInNote';
+import { briefWithSpeakers, earlierNames, othersThere, sameSpelt, namedBlocks, namesShown, noteWithSpeakers, renamedBrief, renamedNote, renamesOf, wordIn, speakersNamed, writtenNames, type Naming } from './people/renameInNote';
 import { generateMeetingContent, generateVoiceContent, normText, summaryBudgetChars, type GenerateMeetingPorts, type LlmReply } from './generateMeetingContent';
 import type { LevelsSource } from './levelsBuild';
 import { keepLevelsBrief, type LevelsKept } from './levelsKeep';
@@ -105,6 +105,7 @@ import { inTalkTime } from './replyTimes';
 import { stripInnerNotes } from '../../utils/minutesUtils';
 import { distinctSpeakers, formatClock, parseTranscriptFile, type TranscriptLine } from './transcriptFile';
 import { plaudTranscriptSource } from './plaudTranscript';
+import type { FiledNames } from './people/relabelActions';
 import { correctLines, parseCorrections, type CorrectionRule } from './transcriptCorrections';
 import { importMeetingTranscript, reconcileTranscriptImports, type TranscriptFileInfo, type TranscriptImported, type NewTranscript, type TranscriptImportPorts , uniquePath } from './transcriptImport';
 import { addCallTranscriptOn, noteChangesOn, partCoverageOn } from '../plaudImport/plaudGate';
@@ -133,7 +134,7 @@ export interface ImportHow {
 }
 
 /** What the pipeline uses of "Ask who was there" */
-export type NamesPort = Pick<MeetingNamesService, 'on' | 'plan' | 'refresh' | 'helpsSpelling' | 'phrasePeople' | 'namesOf' | 'namesStale' | 'notePathOf' | 'confirmedLabels'
+export type NamesPort = Pick<MeetingNamesService, 'on' | 'plan' | 'refresh' | 'helpsSpelling' | 'phrasePeople' | 'namesOf' | 'namesStale' | 'notePathOf' | 'confirmedLabels' | 'presentAt'
     | 'holdStarted' | 'decide' | 'decideAgain' | 'answerCounts' | 'knownActions' | 'keepActionNames' | 'keepReceipt' | 'keepReceiptAgain' | 'writeEnded'>;
 
 export interface ProcessingDeps {
@@ -1297,7 +1298,18 @@ export class ProcessingRuntime {
             if (!planned.ok || planned.value.plan.do === 'correct' || (planned.value.plan.do === 'rewrite' && planned.value.plan.reason !== 'names')) return null;
             used = planned.value.used;
         }
-        const renames = renamesOf(writtenNames(answer.labels, names.knownActions(entry.meetingId).filed), answer.labels, answer.present);
+        const written = writtenNames(answer.labels, names.knownActions(entry.meetingId).filed);
+        // A label that had another person's name then is no correction to make by text: what was said of that name may be about them
+        const rules = this.spellingRules();
+        if (written.some((w) => {
+            const now = answer.labels.find((l) => l.label === w.label)?.name ?? w.name;
+            return !isGenericSpeaker(w.name) && !sameSpelt(w.name, now, rules) && !wordIn(w.name, now) && !wordIn(now, w.name);
+        })) return null;
+        // Who else was there is read only when a name is to be changed by text
+        const changes = written.some((w) => !isGenericSpeaker(w.name) && answer.labels.some((l) => l.label === w.label && l.name !== w.name));
+        const there = changes ? await this.thereAt(entry.meetingId) : [];
+        if (there === null) return null;
+        const renames = renamesOf(written, answer.labels, [...answer.present, ...othersThere(there, answer.labels)]);
         if (renames === null) return null;
         const writeId = crypto.randomUUID();
         const wroteWith = glanceWriteId(text.value);
@@ -1338,14 +1350,39 @@ export class ProcessingRuntime {
         return done;
     }
 
+    /** Everybody known to have been at a meeting: as answered, invited, and speaking in its transcript or an added one. Null: that cannot be told. */
+    private async thereAt(meetingId: string): Promise<string[] | null> {
+        const entry = this.entries().find((e) => e.meetingId === meetingId);
+        const there = [...this.deps.names?.()?.presentAt(meetingId) ?? [], ...loadInvite(this.plugin.app, meetingId).invited.map((i) => i.name)];
+        if (!entry?.transcriptPath) return there;
+        const file = await this.vault.readText(entry.transcriptPath);
+        const parsed = file.ok && file.value !== null ? parseTranscriptFile(file.value) : null;
+        const added = await this.added.read({ meetingId, transcriptPath: entry.transcriptPath });
+        if (!parsed || !added.ok) return null;
+        const more = added.value ? [...added.value.value.lines.flatMap((l) => l.lines), ...added.value.value.splits] : [];
+        return [...there, ...[...parsed.lines, ...more].flatMap((l) => (l.speaker ? [l.speaker] : []))];
+    }
+
+    /** The earlier names that may be replaced: surely the same person, and nobody else at the meeting is called so */
+    private async earlierNamesOf(meetingId: string, labels: readonly { label: string; name: string }[], filed: FiledNames, present: readonly string[]): Promise<Map<string, string>> {
+        const rules = this.spellingRules();
+        const found = earlierNames(labels, filed, present, rules);
+        if (found.size === 0) return found;
+        // Not knowing who else was there is doubt: then no older name is replaced
+        const there = await this.thereAt(meetingId);
+        return there === null ? new Map() : earlierNames(labels, filed, [...present, ...othersThere(there, labels)], rules);
+    }
+
+    private spellingRules(): CorrectionRule[] { return parseCorrections(this.plugin.settings.meetingTranscriptCorrections ?? []).rules; }
+
     /**
      * Only the actions of a finished note, moved to the people of the answer that counts. No model is asked and nothing else changes.
      */
-    moveActions(notePath: string, request: RelabelRequest): Promise<Result<{ bottomKept?: BottomKept }>> {
+    moveActions(notePath: string, request: RelabelRequest): Promise<Result<{ bottomKept?: BottomKept; unchanged?: true }>> {
         return contained('moveActions', 'plaud-process-note-changed', () => this.moveActionsNow(notePath, request));
     }
 
-    private async moveActionsNow(notePath: string, request: RelabelRequest): Promise<Result<{ bottomKept?: BottomKept }>> {
+    private async moveActionsNow(notePath: string, request: RelabelRequest): Promise<Result<{ bottomKept?: BottomKept; unchanged?: true }>> {
         const text = await this.vault.readText(notePath);
         const identity = text.ok && text.value !== null ? isMeetingNote(text.value) : null;
         const entry = identity ? this.entries().find((e) => e.meetingId === identity.meetingId) : undefined;
@@ -1364,12 +1401,12 @@ export class ProcessingRuntime {
         // Decisions that cannot be read are not "nothing left to name": say why, and write nothing
         const left = request.moves.length === 0 ? await this.namesLeft(notePath) : ok(true);
         if (!left.ok) return err(left.error);
-        if (!left.value) return ok({});
+        if (!left.value) return ok({ unchanged: true });
         // As a remake: nothing of the meeting is written into a note that is kept out
         if (!this.notePathAllowed(notePath) || exclusionReason(notePath, parsed.lines.map((l) => l.text).join('\n'), meetingGuardPolicy(this.plugin)) !== null) return err('plaud-process-kept-out');
         const done = await this.writeNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, request });
         if (!done.ok) return err(done.error);
-        return done.value.left === undefined ? ok(done.value.bottomKept ? { bottomKept: done.value.bottomKept } : {}) : err(done.value.left);
+        return done.value.left === undefined ? ok({ ...(done.value.bottomKept ? { bottomKept: done.value.bottomKept } : {}), ...(done.value.same ? { unchanged: true as const } : {}) }) : err(done.value.left);
     }
 
     /**
@@ -1394,7 +1431,7 @@ export class ProcessingRuntime {
         if (!decided.ok) return err(decided.error);
         const mine = this.plugin.settings.meetingMyNames;
         const named = namedLabels(labels);
-        const earlier = earlierNames(labels, names.knownActions(identity.meetingId).filed, []);
+        const earlier = await this.earlierNamesOf(identity.meetingId, labels, names.knownActions(identity.meetingId).filed, []);
         const service = this.deps.actions();
         const tried = nameKeptActions(text.value, labels, mine, decided.value, service.rekeyCandidates(identity.meetingId), earlier).renamed;
         const rekeyable = await service.rekeyVerified(identity.meetingId, tried);
@@ -1403,7 +1440,7 @@ export class ProcessingRuntime {
     }
 
     /** Put the saved names into a finished note that was named before: no name is typed again and no model is asked. */
-    putNames(notePath: string): Promise<Result<{ bottomKept?: BottomKept }>> {
+    putNames(notePath: string): Promise<Result<{ bottomKept?: BottomKept; unchanged?: true }>> {
         return this.moveActions(notePath, { moves: [], learned: [] });
     }
 
@@ -1520,11 +1557,12 @@ export class ProcessingRuntime {
      */
     private async writeNamed(
         names: NamesPort, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; rendered?: string; heard?: readonly TranscriptLine[]; request?: RelabelRequest; addedCounts?(): string | null; fixes?: readonly CorrectionRule[]; swap?: NamedSwap; layout?: RemakeLayout; renderFor?: (current: string) => { rendered: string; layout?: RemakeLayout }; store?: Result<ExecBriefStoreV1 | null> },
-    ): Promise<Result<{ left?: string; stayed?: number; bottomKept?: BottomKept; named?: number; unchanged?: 'kept' | 'swapped' }>> {
+    ): Promise<Result<{ left?: string; stayed?: number; bottomKept?: BottomKept; named?: number; unchanged?: 'kept' | 'swapped'; same?: true }>> {
         const mine = this.plugin.settings.meetingMyNames;
         const known = names.knownActions(meetingId, w.heard);
         // Actions moved without a remake: the brief the note was written with, read before the lock, makes "Your move" again
         const store = w.store ?? (w.layout ? ok(null) : await this.briefStore(meetingId));
+        const older = await this.earlierNamesOf(meetingId, answer.labels, known.filed, answer.present);
         const result = w.rendered === undefined ? {} : { result: { own: await appLinesOf(this.recordPorts(), meetingId, w.baseline) } };
         return this.deps.actions().relabel(meetingId, async (decided) => {
             if (!decided.ok && w.rendered === undefined) return { moved: 'no', result: ok<{ left?: string; stayed?: number; bottomKept?: BottomKept }>({ left: decided.error }) };
@@ -1540,7 +1578,7 @@ export class ProcessingRuntime {
             let rekey: Renamed[] = [];
             const rekeyable = new Set<string>();
             const spoken = namedLabels(answer.labels);
-            const earlier = earlierNames(answer.labels, known.filed, answer.present);
+            const earlier = older;
             if (decided.ok && !w.swap && (w.rendered !== undefined || decided.value().size > 0)) {
                 const service = this.deps.actions();
                 const tried = nameKeptActions(w.baseline, answer.labels, mine, decided.value(), service.rekeyCandidates(meetingId), earlier).renamed;
@@ -1631,7 +1669,7 @@ export class ProcessingRuntime {
             const moved = !found || (!edited.ok && edited.error === 'rejected') ? 'no' : edited.ok ? 'yes' : 'maybe';
             const kept = bottomKept ? { bottomKept } : {};
             // Nothing the person can see changed (the write id of the glance block does not count): the remake says so.
-            const extra = { ...(named > 0 ? { named } : {}), ...(w.rendered !== undefined && after !== null && (w.swap ? sameBodyAndIds(after, w.baseline) : withoutGlanceWriteId(after) === withoutGlanceWriteId(w.baseline)) ? { unchanged: w.swap ? 'swapped' as const : 'kept' as const } : {}) };
+            const extra = { ...(w.rendered === undefined && after !== null && after === replaced ? { same: true as const } : {}), ...(named > 0 ? { named } : {}), ...(w.rendered !== undefined && after !== null && (w.swap ? sameBodyAndIds(after, w.baseline) : withoutGlanceWriteId(after) === withoutGlanceWriteId(w.baseline)) ? { unchanged: w.swap ? 'swapped' as const : 'kept' as const } : {}) };
             return { moved, result: edited.ok ? ok(decided.ok ? { ...(stayed > 0 ? { stayed } : {}), ...kept, ...extra } : { left: decided.error, ...kept, ...extra }) : err(edited.error) };
         });
     }

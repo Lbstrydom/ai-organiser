@@ -5423,6 +5423,8 @@ export const en: Translations = {
         meetingNoteMaking: "Making the note…",
         meetingNoTranscript: "No note and no transcript",
         meetingLabelsLeft: "Names to update in the note",
+        putNamesRunning: "Putting the names in…",
+        putNamesNothing: "No name could be put in, so the note is unchanged. Change a name by hand if one is still wrong.",
         transcriptLink: "Transcript",
         meetingSharedId: "Two notes claim this meeting. Open each to see which one to keep.",
         recordingsNew: "Choose which to bring in",

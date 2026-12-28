@@ -643,11 +643,13 @@ export class MeetingNamesService {
         const rows: StaleRow[] = [];
         const journal = this.journal();
         const written = this.store.get().written;
-        for (const [id, note] of this.vaultIndex().notes) {
+        // A voice note has labels to put right too, whether one person speaks in it or more
+        const { notes, voices } = this.vaultIndex();
+        for (const [id, note] of [...notes, ...[...voices].filter(([v]) => !notes.has(v))]) {
             const filed = written.get(id)?.filed;
             const file = this.plugin.app.vault.getAbstractFileByPath(note.path);
             if (!this.d.labelsLeft || !filed?.length || journal.get(id)?.stage !== 'written' || !(file instanceof TFile) || !this.d.allowed(note.path)) continue;
-            const sig = `${file.stat.mtime}:${file.stat.size}:${JSON.stringify(filed)}`;
+            const sig = `${file.stat.mtime}:${file.stat.size}:${JSON.stringify(filed)}:${JSON.stringify(this.plugin.settings.meetingTranscriptCorrections ?? [])}`;
             let known = this.looked.get(note.path);
             if (known?.sig !== sig) this.looked.set(note.path, known = { sig, left: await this.d.labelsLeft(note.path) });
             if (known.left) rows.push({ meetingId: id, title: note.title, recorded: note.recorded, notePath: note.path });
@@ -839,6 +841,13 @@ export class MeetingNamesService {
         const c = this.store.get();
         const there = new Set((c.live.get(meetingId) ?? []).filter((a) => a.kind === 'named').flatMap((a) => presentNow(c, a)));
         return [...there].flatMap((id) => c.people.get(id)?.name ?? []);
+    }
+
+    /** Who the answers about a meeting say was there, its speakers included */
+    presentAt(meetingId: MeetingId): string[] {
+        const c = this.store.get();
+        const answers = (c.live.get(meetingId) ?? []).filter((a) => a.kind === 'named');
+        return answers.flatMap((a) => [...presentNow(c, a), ...a.labels.flatMap((l) => (l.personId === undefined ? [] : [c.finalId(l.personId)]))]).flatMap((id) => (id ? c.people.get(id)?.name ?? [] : []));
     }
 
     /** One at a time, so that each sees what the one before kept */

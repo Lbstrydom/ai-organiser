@@ -401,6 +401,8 @@ describe('speaker names on the actions a remake keeps', () => {
 describe('new names alone are never a new reading', () => {
     it('a speaker named again: the summary has the new name, nothing is read again, and the person\'s own text keeps its words', async () => {
         const { c, r } = await finished('names');
+        // The person's own recorded correction is what makes the two one name
+        c.settings.meetingTranscriptCorrections = ['Berg -> Holm'];
         const mine = '\nMy own line: Anna Berg brings the cake.\n';
         c.files.set(pathOf(c), note(c) + mine);
         const calls = model.calls.prompts.length;
@@ -415,6 +417,8 @@ describe('new names alone are never a new reading', () => {
 
     it('a summary block taken out while the change waits: nothing is written in its place', async () => {
         const { c, r } = await finished('names');
+        // The person's own recorded correction is what makes the two one name
+        c.settings.meetingTranscriptCorrections = ['Berg -> Holm'];
         const real = c.plugin.app.vault.process.bind(c.plugin.app.vault);
         c.plugin.app.vault.process = (async (f: never, fn: never) => {
             const path = (f as { path: string }).path;
@@ -425,6 +429,14 @@ describe('new names alone are never a new reading', () => {
         expect(done.ok).toBe(false);
         expect(note(c)).not.toContain('aio:meeting-glance');
         expect(note(c)).not.toContain('Anna Holm');
+    });
+
+    it('another name for a speaker is no respelling: the meeting is read again, and the name is not swapped by text', async () => {
+        const { c, r } = await finished('names');
+        const calls = model.calls.prompts.length;
+        const { done } = await correct(r, 'Bo Lund', 'Anna Holm');
+        expect(done.ok).toBe(true);
+        expect(model.calls.prompts.length).toBeGreaterThan(calls);
     });
 
     it('someone there whom the summary never names: the meeting is read again', async () => {

@@ -416,6 +416,7 @@ describe('two computers', () => {
 
     it('a finished note with new names from elsewhere offers Rewrite, and only Rewrite changes it', async () => {
         const { a, b, ra, rb } = await pair();
+        a.settings.meetingTranscriptCorrections = ['Berg -> Holm'];
         await confirm(ra, 1, named('Anna Berg', 'Bo Lund'));
         await copy(a, b, rb, vaultFile);
         expect(rb.names.list()).toEqual([]);

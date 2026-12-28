@@ -462,8 +462,14 @@ export class ProcessView extends ItemView {
     }
 
     private async putNames(path: string): Promise<void> {
-        const done = await this.plugin.plaudImport?.processing.putNames(path);
-        if (done && !done.ok) new Notice(formatGuidance(describeError(this.plugin.t, done.error)), 8000);
+        const t = this.plugin.t.process;
+        // A click always shows something: that it is at work, then the review, or why nothing changed
+        const working = new Notice(t.putNamesRunning, 0);
+        const done = await this.plugin.plaudImport?.processing.putNames(path).finally(() => working.hide());
+        working.hide();
+        if (!done) new Notice(t.putNamesNothing, 15000);
+        else if (!done.ok) new Notice(formatGuidance(describeError(this.plugin.t, done.error)), 15000);
+        else if (done.value.unchanged) new Notice(t.putNamesNothing, 15000);
         await this.plugin.plaudImport?.names?.lookForMissing();
         this.refresh();
     }
