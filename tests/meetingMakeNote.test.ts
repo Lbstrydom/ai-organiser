@@ -91,6 +91,14 @@ describe('make a note for a meeting whose note is gone', () => {
         expect(note(c)).toContain('## Actions');
     });
 
+    it('writes nothing while the action records cannot be read', async () => {
+        const { c, r } = await deleted();
+        vi.spyOn(r.actions, 'records').mockResolvedValue({ ok: false, error: 'meeting-actions-ledger-corrupt' });
+        await r.processing.makeNote(idOf(1));
+        await rest(r);
+        expect(note(c)).not.toContain('## Actions');
+    });
+
     it('without the approval nothing is sent', async () => {
         const { c, r } = await deleted();
         c.settings.plaudAutoProcessConsent = null;
