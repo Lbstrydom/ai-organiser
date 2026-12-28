@@ -8,11 +8,12 @@
 import { Result, ok, err } from '../../core/result';
 import { logger } from '../../utils/logger';
 import { buildFrontmatter, updateFrontmatterInContent, type KindleHighlightStyle } from '../kindle/kindleNoteBuilder';
+import { readFrontmatterRecord } from '../../utils/frontmatterKeys';
 import type { ScribePictures } from './scribeDocument';
 import type { BookItem, ParsedBook, ParsedNotebook } from './scribeParse';
 import { baseName, planFile, type Hash, type Planned } from './scribePlan';
 import {
-    applyUpdate, continues, crossedOutMaths, findBlocks, itemBody, pageBody, renderBlock, safeReading, unchanged, wordsOf, writtenText, type ResolveLink,
+    applyUpdate, continues, crossedOutMaths, findBlocks, itemBody, pageBody, renderBlock, namesSource, safeReading, unchanged, wordsOf, writtenText, type ResolveLink,
     type NoteBlock, type NoteUpdate,
 } from './scribeNote';
 import type { Block, RecordPort, ScribeRecord, Source } from './scribeRecord';
@@ -124,13 +125,24 @@ function missingReadings(task: Task, readings: ScribeRecord['readings']): number
 
 export const titleOf = (file: ImportFile): string => (file.parsed.kind === 'book' ? file.parsed.title : baseName(file.name));
 
+/**
+ * The note of a book or notebook: the one at the recorded path only while it is still that note (filing frees the name, and another
+ * note may take it), else wherever it is.
+ */
+export async function noteOf(notes: NotePort, source: { notePath: string; blocks: ReadonlyArray<{ id: string }> } | undefined, sourceId: string, kind: 'book' | 'notebook'): Promise<string | null> {
+    const at = source && notes.exists(source.notePath) ? source.notePath : null;
+    const content = at ? await notes.read(at) : '';
+    if (at && findBlocks(content).some((f) => f.marks.some((m) => source!.blocks.some((b) => b.id === m.id)))) return at;
+    return (await notes.find(sourceId, kind)) ?? (at && namesSource(readFrontmatterRecord(content) ?? undefined, sourceId, kind) ? at : null);
+}
+
 async function planSourceNow(env: PlanEnv, sourceId: string, files: readonly ImportFile[], into?: string): Promise<Result<SourcePlan>> {
     const loaded = await env.record.load();
     if (!loaded.ok) return err(loaded.error);
     const record: ScribeRecord = loaded.value;
     const kind = files[0].parsed.kind;
     const source = record.sources[sourceId];
-    let notePath: string | null = into ?? (source && env.notes.exists(source.notePath) ? source.notePath : await env.notes.find(sourceId, kind));
+    let notePath: string | null = into ?? (await noteOf(env.notes, source, sourceId, kind));
     const adopted = into !== undefined || (source?.adopted === true && notePath !== null);
     const content = notePath ? await env.notes.read(notePath) : '';
     // A record whose note is gone starts a new note with everything.

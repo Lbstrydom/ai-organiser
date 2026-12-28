@@ -4,19 +4,13 @@ import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
 import { assertWritable } from '../../core/protectedPaths';
 import { getKindleOutputFullPath } from '../../core/settings';
-import { isRecord } from '../../utils/typeGuards';
 import { logger } from '../../utils/logger';
 import { ensureFolderExists, getAvailableFilePath, sanitizeFileName } from '../../utils/minutesUtils';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import type { NotePort } from './scribeImport';
+import { asinsOf, namesSource } from './scribeNote';
 
 const OWN = '<!-- aio:scribe ';
-
-/** The ASIN a note records: this plugin's property, a plain one, or the nested one of the Kindle Sync plugin. */
-function asinsOf(front: Record<string, unknown> | undefined): string[] {
-    const nested = front?.['kindle-sync'];
-    return [front?.kindle_asin, front?.asin, isRecord(nested) ? nested.asin : undefined].filter((v): v is string => typeof v === 'string');
-}
 
 const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 
@@ -40,7 +34,7 @@ export function createScribeNotes(plugin: AIOrganiserPlugin): NotePort {
         async find(sourceId, kind) {
             for (const note of vault.getMarkdownFiles()) {
                 const front = metadataCache.getFileCache(note)?.frontmatter;
-                const match = kind === 'book' ? asinsOf(front).includes(sourceId.slice('book-'.length)) : front?.kindle_notebook === sourceId;
+                const match = namesSource(front, sourceId, kind);
                 if (match && (await vault.cachedRead(note)).includes(OWN)) return note.path;
             }
             return null;

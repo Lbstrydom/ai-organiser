@@ -5,6 +5,7 @@
  * written again. Nothing outside the import's own blocks is changed, and an own block is only replaced while its text is
  * still exactly what was written.
  */
+import { isRecord } from '../../utils/typeGuards';
 import { formatHighlight, type KindleHighlightStyle } from '../kindle/kindleNoteBuilder';
 import type { BookItem } from './scribeParse';
 
@@ -62,6 +63,16 @@ const PAGE_HEADING = /^## Page \d+$/m;
 
 /** The part of a block that shows whether the person changed it: everything but the generated page heading. */
 export const writtenText = (body: string): string => body.replace(/\r\n/g, '\n').trim().replace(PAGE_HEADING, '').trim();
+
+/** The ASIN a note records: this plugin's property, a plain one, or the nested one of the Kindle Sync plugin. */
+export function asinsOf(front: Record<string, unknown> | undefined): string[] {
+    const nested = front?.['kindle-sync'];
+    return [front?.kindle_asin, front?.asin, isRecord(nested) ? nested.asin : undefined].filter((v): v is string => typeof v === 'string');
+}
+
+/** Whether a note's properties say it is the note of this book or notebook. */
+export const namesSource = (front: Record<string, unknown> | undefined, sourceId: string, kind: 'book' | 'notebook'): boolean =>
+    kind === 'book' ? asinsOf(front).includes(sourceId.slice('book-'.length)) : front?.kindle_notebook === sourceId;
 
 /** Where a link of a note leads, as Obsidian follows it; null when it leads nowhere. */
 export type ResolveLink = (link: string, notePath: string) => string | null;

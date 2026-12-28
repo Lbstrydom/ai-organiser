@@ -16,7 +16,7 @@ import { createScribeAi, type ReadAgain, type ScribeAi } from './scribeAi';
 import { moveToBin, removable, sortCopies, systemTrash, type FolderFile, type KeptCopy } from './scribeCleanup';
 import { MAX_SCRIBE_BYTES, type ScribePictures } from './scribeDocument';
 import { scribeActive } from './scribeGate';
-import { onlyBlocks, planSource, runSource, titleOf, type ImportEnv, type PlanEnv, type ImportFile, type ImportReport, type NotePort, type SourcePlan } from './scribeImport';
+import { noteOf, onlyBlocks, planSource, runSource, titleOf, type ImportEnv, type PlanEnv, type ImportFile, type ImportReport, type NotePort, type SourcePlan } from './scribeImport';
 import { parseScribeDocument, type Parsed } from './scribeParse';
 import { openScribePdf, sha256Hex } from './scribePdf';
 import { baseName, identify, isImportable } from './scribePlan';
@@ -272,8 +272,7 @@ export class ScribeRuntime {
             const source = record.sources[sourceId];
             const unimported = group.files.filter((f) => !record.files[f.sha]);
             const hasUnread = source?.blocks.some((b) => b.unread) ?? false;
-            const gone = source !== undefined && !this.notes.exists(source.notePath)
-                && (await this.notes.find(sourceId, source.kind)) === null;
+            const gone = source !== undefined && (await noteOf(this.notes, source, sourceId, source.kind)) === null;
             // A note that was deleted is offered again only for a file the person picks or a new copy.
             const picked = group.files.some((f) => this.chosen.has(f.sha));
             if (unimported.length === 0 && !(hasUnread && !gone) && !(gone && picked)) continue;
@@ -354,8 +353,8 @@ export class ScribeRuntime {
     }
 
     /** The note's text, also after the person has moved it. */
-    private readonly noteContent = async (path: string, sourceId: string, kind: 'book' | 'notebook'): Promise<string | null> => {
-        const at = this.notes.exists(path) ? path : await this.notes.find(sourceId, kind);
+    private readonly noteContent = async (path: string, sourceId: string, kind: 'book' | 'notebook', blocks: ReadonlyArray<{ id: string }>): Promise<string | null> => {
+        const at = await noteOf(this.notes, { notePath: path, blocks }, sourceId, kind);
         return at === null ? null : this.notes.read(at);
     };
 

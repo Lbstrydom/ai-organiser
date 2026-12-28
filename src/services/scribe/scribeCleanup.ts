@@ -23,7 +23,7 @@ export async function removable(record: ScribeRecord, folder: readonly FolderFil
     return (await sortCopies(record, folder, noteContent, hash, resolve)).offer;
 }
 
-type NoteContent = (path: string, sourceId: string, kind: 'book' | 'notebook') => Promise<string | null>;
+type NoteContent = (path: string, sourceId: string, kind: 'book' | 'notebook', blocks: ReadonlyArray<{ id: string }>) => Promise<string | null>;
 export interface KeptCopy { name: string; why: 'incomplete' | 'unread' | 'changed' }
 
 /** The older copies, split into those that may be offered and those that stay, with the reason. */
@@ -39,7 +39,7 @@ export async function sortCopies(record: ScribeRecord, folder: readonly FolderFi
         if (!newer) continue;
         if (!entry.complete || entry.ids.length === 0) { kept.push({ name: file.name, why: 'incomplete' }); continue; }
         if (!notes.has(entry.sourceId)) {
-            const content = await noteContent(source.notePath, entry.sourceId, source.kind);
+            const content = await noteContent(source.notePath, entry.sourceId, source.kind, source.blocks);
             const byId = new Map<string, FoundBlock>();
             for (const found of findBlocks(content ?? '')) for (const mark of found.marks) byId.set(mark.id, found);
             notes.set(entry.sourceId, content === null ? null : byId);

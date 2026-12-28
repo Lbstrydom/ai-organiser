@@ -574,6 +574,19 @@ describe('why an older copy stays', () => {
 });
 
 describe('a note or its pictures that have moved', () => {
+    it('never writes into another note that took its old place', async () => {
+        for (const theirs of ['My own words.', '---\nkindle_notebook: notebook-zz\n---\n<!-- aio:scribe ff:ff -->\nTheirs.\n<!-- /aio:scribe -->']) {
+            const w = world();
+            const made = await w.run('notebook-aa', file(notebookDoc([p1]), 'Plans.pdf', 1));
+            w.notes.delete(made.report.notePath);
+            w.notes.set('Projects/Plans.md', made.content);
+            w.notes.set(made.report.notePath, theirs);
+            const again = await w.run('notebook-aa', file(notebookDoc([p1, p2]), 'Plans (1).pdf', 2));
+            expect(again.report).toMatchObject({ notePath: 'Projects/Plans.md', created: false, added: 1 });
+            expect(w.notes.get(made.report.notePath)).toBe(theirs);
+        }
+    });
+
     /** As Obsidian writes a picture link after the pictures moved: the name alone, a part of the path, or the new path. */
     const FORMS = ['', 'attachments Plans/', 'Projects/Garden/attachments/'];
     const relinked = (content: string, folder: string): string => content.replace(/\[\[Kindle\/attachments\//g, `[[${folder}`);
