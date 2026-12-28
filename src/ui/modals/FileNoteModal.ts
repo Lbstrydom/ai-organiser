@@ -1,4 +1,6 @@
 import { markJob } from '../components/jobNotice';
+import { listedFolder } from '../../services/filing/listedFolders';
+import { isFeatureEnabled } from '../../services/featureService';
 import { App, Modal, Notice, TFile, setIcon } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
@@ -334,7 +336,7 @@ export class FileNoteModal extends Modal {
 
     /** Folders of similar notes, from the index alone: nothing is sent. Drawn when they arrive; nothing when the note is not indexed. */
     private async loadSimilar(file: TFile): Promise<void> {
-        if (!this.plugin.settings.enableSemanticSearch || !this.plugin.vectorStore) return;
+        if (!isFeatureEnabled(this.plugin.settings, 'semantic-search') || !this.plugin.vectorStore) return;
         const allowed = new Set(this.aiTargets());
         const near = await similarNotesFor(this.plugin.vectorStore, file.path, allowed);
         // A closed window, a filing that started, or a note that moved meanwhile: these rows would describe the old place.
@@ -425,7 +427,7 @@ export class FileNoteModal extends Modal {
         const browser = host.createDiv({ cls: 'ai-organiser-filing-browser' });
         const list = host.createEl('ul', { cls: 'ai-organiser-action-rows ai-organiser-filing-search-list' });
         const all = otherFolders(this.plugin);
-        const tree = buildFolderTree(all);
+        const tree = buildFolderTree(all.filter(listedFolder(this.plugin.settings)));
         const show = (): void => {
             this.redrawBrowse = show;
             list.empty();

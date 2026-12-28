@@ -3,6 +3,7 @@
  * inbox settings. The inbox folders and what is kept out are the SWEEP's settings: one inbox, one
  * privacy policy. Everything here works with the inbox sweep switched off.
  */
+import { isMeetingInboxFile } from '../../core/inboxScope';
 import { getPluginManagedFolders, type AIOrganiserSettings } from '../../core/settings';
 import { normalisePath, rewriteOnRename, isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from '../../core/protectedPaths';
 import { propertiesAreReadable } from '../inboxSweep/sweepGuard';
@@ -12,7 +13,7 @@ import { FIXED } from '../../core/fixedValues';
 
 type SettingsSlice = Pick<
     AIOrganiserSettings,
-    | 'sweepInboxFolders' | 'captureDestinationRoot' | 'captureSince' | 'captureOnOpen' | 'captureOnOpenMaxPerRun' | 'captureMaxPerRun'
+    | 'meetingInboxEnabled' | 'meetingInboxFolder' | 'sweepInboxFolders' | 'captureDestinationRoot' | 'captureSince' | 'captureOnOpen' | 'captureOnOpenMaxPerRun' | 'captureMaxPerRun'
     | 'captureMaxAttachmentMB' | 'captureDigitiseImages' | 'captureMaxImagesPerCapture' | 'captureMaxTextChars'
     | 'captureStabilitySeconds' | 'captureRequireMarker'
 >;
@@ -23,6 +24,7 @@ export const CAPTURE_MAX_ATTACHMENT_MB_CEILING = 25;
 export function readCaptureConfig(s: SettingsSlice): CaptureConfig {
     return {
         inboxFolders: s.sweepInboxFolders,
+        ...(s.meetingInboxEnabled && isMeetingInboxFile(s, s.meetingInboxFolder) ? { leftAlone: [s.meetingInboxFolder] } : {}),
         destinationRoot: s.captureDestinationRoot,
         since: s.captureSince,
         onOpen: s.captureOnOpen,

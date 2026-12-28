@@ -271,7 +271,7 @@ export async function syncEntries(deps: CaptureDeps, scan: ScanOutcome, opts: { 
     const inbox = config.inboxFolders.map(normalisePath).filter(Boolean);
     for (const entry of Object.values(snapshot.entries)) {
         if (!['new', 'waiting_for_stable', 'ready', 'awaiting_review', 'failed'].includes(entry.state) || seen.has(entry.id)) continue;
-        if ((await deps.port.stat(entry.id)) !== null && inbox.some((f) => isInsideOrEqual(entry.id, f))) continue;
+        if ((await deps.port.stat(entry.id)) !== null && inbox.some((f) => isInsideOrEqual(entry.id, f)) && !(config.leftAlone ?? []).some((f) => isInsideOrEqual(entry.id, normalisePath(f)))) continue;
         hard.push((j) => {
             const live = getEntry(j, entry.id);
             if (!live || !['new', 'waiting_for_stable', 'ready', 'awaiting_review', 'failed'].includes(live.state)) return j;

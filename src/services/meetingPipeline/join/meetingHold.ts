@@ -3,6 +3,7 @@
  * they wait they are held: the capture inbox, the sweep and the filing list leave them, so nothing in them is processed on its own without
  * the person knowing. With meeting documents off there are none, and every reader sees exactly what it did.
  */
+import { isMeetingInboxFile } from '../../../core/inboxScope';
 import type { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../../main';
 import { isPeopleFile } from '../../../core/peopleFiles';
@@ -71,7 +72,7 @@ function noteTest(plugin: AIOrganiserPlugin): (f: TFile) => PlaceholderFile | nu
     const left = leftOut(plugin);
     return (f) => {
         const path = normalisePath(f.path);
-        if (f.extension !== 'md' || isPeopleFile(path) || left(path) || !inbox.some((x) => isInsideOrEqual(path, x))) return null;
+        if (f.extension !== 'md' || isPeopleFile(path) || left(path) || isMeetingInboxFile(s, path) || !inbox.some((x) => isInsideOrEqual(path, x))) return null;
         const cache = plugin.app.metadataCache.getFileCache(f);
         const fm = isRecord(cache?.frontmatter) ? cache.frontmatter : undefined;
         if (!isPlainNote(fm) || f.path === s.sweepReportPath || hasHandoffHeading(cache?.headings) || isKeptOut(plugin, f)) return null;

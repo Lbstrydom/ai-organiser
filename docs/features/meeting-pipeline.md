@@ -53,6 +53,11 @@ A meeting held on Teams, Zoom or Meet has the platform's own transcript, with re
 
 ### The meeting inbox folder (2026-12-15)
 
+**Inside an inbox folder (2026-12-28).** The folder may stand strictly inside an inbox folder (not be one or hold one), and never touch a folder the app writes to
+(the import folder may be the inbox around it). While it is on, its files belong to the meeting reader alone: every other reader of new inbox files asks
+`core/inboxScope.ts` (capture inbox and its link offer, sweep, notes to file, waiting page, held notes, Plaud link, quick task, menu). **A new reader of inbox files
+asks it too.** Off, nothing changes. Moving or renaming the folder in Obsidian carries the setting and the journal's paths; the switch stays on, since it is the same folder.
+
 One synced vault folder (`meetingInboxFolder`, default `Meeting inbox`). A phone recording or an exported transcript put there becomes a meeting note on the importing computer, through the same journal, consent, claim, corrections, writer and rename. Its own switch, `meetingInboxEnabled`, default off: off, there is no timer, the folder is not listed and nothing is written. On, it also needs automatic processing with its consent and this computer importing. **It does not need `meetingTranscriptImport`**, which governs only the command and the right-click item; turning on one does not turn on the other.
 
 - **Where it may be** (`meetingInboxGate.ts`): not protected, not kept out, and no overlap either way with a `sweepInboxFolders` entry or the plugin's own recording and transcript folders. That is what keeps the capture inbox and the sweep off these files; their code is unchanged. It is judged at every look, so a later change to any of those settings stops the intake by itself.

@@ -3,6 +3,8 @@
  * Only the computer that owns the import (`plaudImportDeviceId`) imports; the first manual run on a computer with no owner claims it.
  * Turning the feature off or unloading aborts the running operation (the CLI child is told to stop; no write starts after that).
  */
+import { isMeetingInboxFile } from '../../core/inboxScope';
+import { rewriteOnRename } from '../../core/protectedPaths';
 import { meetingDocuments } from '../meetingPipeline/meetingDocs/meetingDocumentsPorts';
 import { Notice, TFolder } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
@@ -244,6 +246,7 @@ export class PlaudRuntime {
             sidecarFolder: () => plaudSidecarFolder(s(), hasFolder(plugin)),
             transcriptRoots: () => plaudTranscriptRoots(s()),
             inboxFolders: () => s().sweepInboxFolders,
+            meetingsOwn: (path) => isMeetingInboxFile(s(), path),
             configDir: () => plugin.app.vault.configDir,
             captureReady: () => isFeatureEnabled(s(), 'capture-inbox') && captureSetupConfirmed(s()),
             ownsImport: () => !this.stopped && plaudImportActive(s()) && this.ownership() === 'this',
@@ -337,6 +340,20 @@ export class PlaudRuntime {
 
     /** The person changed the folder or turned the inbox off: an attempt to turn it on that is still pending ends without effect. */
     inboxTouched(): void { this.inboxTurn++; }
+
+    /**
+     * A folder was moved or renamed in Obsidian: the meeting inbox setting and the recorded paths follow, so a file already done is not done
+     * again. The switch and the approval stay as they are: it is the same folder with the same files.
+     */
+    async folderMoved(oldPath: string, newPath: string): Promise<void> {
+        const s = this.plugin.settings;
+        const folder = rewriteOnRename([s.meetingInboxFolder], oldPath, newPath);
+        await this.processing.filesMoved(oldPath, newPath);
+        if (!folder.changed) return;
+        s.meetingInboxFolder = folder.list[0];
+        this.inboxTouched();
+        await this.plugin.saveSettings();
+    }
 
     /**
      * Turn the meeting inbox on. Every file in the folder is sent and paid for, so the person is shown the folder and the count first, and
@@ -478,5 +495,8 @@ export class PlaudRuntime {
 /** The runtime, or null on mobile or while the feature is off. */
 export function createPlaudRuntime(plugin: AIOrganiserPlugin): PlaudRuntime | null {
     if (!isFeatureEnabled(plugin.settings, 'plaud-import')) return null;
-    return nodeCliDeps() ? new PlaudRuntime(plugin) : null;
+    if (!nodeCliDeps()) return null;
+    const runtime = new PlaudRuntime(plugin);
+    plugin.registerEvent(plugin.app.vault.on('rename', (file, oldPath) => { if (file instanceof TFolder) void runtime.folderMoved(oldPath, file.path); }));
+    return runtime;
 }

@@ -38,7 +38,7 @@ export function captureLinkEligibilitySync(path: string, text: string, deps: Eli
 function judge(path: string, text: string, deps: EligibilityDeps): Result<void> {
     const p = normalisePath(path);
     const { config, policy, journal } = deps;
-    if (!config.inboxFolders.map(normalisePath).some((f) => f !== '' && isInsideOrEqual(p, f))) return err('plaud-note-not-in-inbox');
+    if ((config.leftAlone ?? []).some((f) => isInsideOrEqual(p, normalisePath(f))) || !config.inboxFolders.map(normalisePath).some((f) => f !== '' && isInsideOrEqual(p, f))) return err('plaud-note-not-in-inbox');
     if (pathExclusion(p, policy) || exclusionReason(p, text, policy)) return err('plaud-note-kept-out');
     if (deps.skipHandbacks?.() === true && looksLikeHandback(text)) return err('plaud-note-handback');
     const entry = journal.entries[p];
