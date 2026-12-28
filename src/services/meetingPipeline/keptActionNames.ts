@@ -11,6 +11,7 @@ import { toOrderOne, toOrderTwo } from './meetingNoteOrder';
 import { WHY_LINE, actionsSection, moveActions, parseMeetingActions, whyLineOf, type ActionLine } from './meetingActions';
 import { fencedLines, ownerHeading } from './meetingNoteFormat';
 import { isGenericSpeaker } from './speakerLabels';
+import { isWordToo, standsInFull } from './people/renameInNote';
 import { escapeRegExp } from '../../utils/smallHelpers';
 
 /** An action of the record whose heading or words changed: what its fingerprint is made from, before and after. */
@@ -37,7 +38,9 @@ export function relabelText(text: string, named: ReadonlyMap<string, string>): s
     const re = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${[...named.keys()].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, 'gu');
     let out = '';
     let at = 0;
-    const words = (part: string): void => { out += part.replace(re, (x) => named.get(x) ?? x); };
+    const words = (part: string): void => {
+        out += part.replace(re, (x, offset: number) => { const to = named.get(x) ?? x; return standsInFull(part, offset, x, to) ? x : to; });
+    };
     for (const f of text.matchAll(FIXED)) { words(text.slice(at, f.index)); out += f[0]; at = f.index + f[0].length; }
     words(text.slice(at));
     return out;
@@ -56,7 +59,7 @@ export function nameKeptActions(note: string, labels: ReadonlyArray<{ label: str
 function namedInSection(note: string, labels: ReadonlyArray<{ label: string; name: string }>, myNames: readonly string[], decided: ReadonlySet<string>, rekeyable: ReadonlySet<string>, earlier: ReadonlyMap<string, string>): KeptNames {
     const named = namedLabels(labels);
     // In an action's words also a name a speaker had before; headings by name are moved by the plan, not here
-    const words = new Map([...named, ...earlier]);
+    const words = new Map([...named, ...[...earlier].filter(([from]) => !isWordToo(from))]);
     const none: KeptNames = { text: note, headings: 0, lines: 0, renamed: [] };
     if (words.size === 0) return none;
     const parsed = parseMeetingActions(note, myNames, false);

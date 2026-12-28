@@ -20,6 +20,8 @@ import { AZURE, AZURE_KEYS, keyOf, own, started, type Person } from './helpers/a
 import { installObsidianDomShims } from './helpers/obsidianDom';
 
 const t = en.yourAi;
+/** A line that says what is needed, told from one that says a test failed. */
+const MISSING = /^✗(Needs |Not set up|Not chosen|Your key|Not available)/;
 const names = en.aiJobs.names;
 const FLAGS: Partial<Record<FeatureId, boolean>> = { digitisation: true, 'semantic-search': true, 'audio-narration': true, minutes: true, research: false, 'visual-search': false, newsletter: false };
 let status = 200;
@@ -77,7 +79,7 @@ describe('what a line says', () => {
         expect(() => ui.row('web-research')).toThrow();
         expect(ui.state('text')).toBe(`${t.setUpOnly} ${t.by.replace('{company}', 'Gemini (Google)')}`);
         expect(ui.state('pictures')).toContain(t.setUpOnly);
-        expect(ui.state('recordings')).toContain(t.missing);
+        expect(ui.state('recordings')).toMatch(MISSING);
         expect(ui.text()).not.toContain('✓');
         expect(http).not.toHaveBeenCalled();
     });
@@ -89,7 +91,7 @@ describe('what a line says', () => {
         for (const job of ['search', 'pictures', 'pdf', 'youtube', 'read-aloud'] as const) expect(ui.state(job)).toContain(t.workedToday);
         expect(ui.text()).not.toContain(t.setUpOnly);
         expect(ui.text()).not.toContain(t.noAnswer);
-        expect(ui.state('recordings')).toContain(t.missing);
+        expect(ui.state('recordings')).toMatch(MISSING);
     });
     it('a refused key: the reason and what to do', async () => {
         status = 401;
@@ -109,7 +111,7 @@ describe('what a line says', () => {
         ui.tab.display();
         await flush();
         expect(ui.text()).toContain(t.unreadable);
-        expect(ui.text()).not.toContain(t.missing);
+        expect(ui.text()).not.toMatch(MISSING);
         ui.plugin.secretStorageService.getSecret = getSecret;
         await ui.press(t.tryAgain);
         expect(ui.state('text')).toContain(t.setUpOnly);
@@ -146,7 +148,7 @@ describe('what a line says', () => {
         const flags = { ...FLAGS, 'visual-search': true } as never;
         it('no name for the model: missing, not "not tested"', async () => {
             const ui = await open({ settings: { ...AZURE, featureFlags: flags }, secrets: AZURE_KEYS });
-            expect(ui.state('page-pictures')).toContain(t.missing);
+            expect(ui.state('page-pictures')).toMatch(MISSING);
             expect(ui.find(t.test, ui.row('page-pictures'))).toBeUndefined();
         });
         it('named and tested, and it cannot: said, and it can be tested again', async () => {
@@ -178,7 +180,7 @@ describe('opening the page', () => {
         const ui = await open(GEMINI, { auto: true });
         await done(ui);
         for (const job of ['text', 'search', 'pictures', 'pdf', 'youtube', 'read-aloud'] as const) expect(ui.state(job)).toContain(t.workedToday);
-        expect(ui.state('recordings')).toContain(t.missing);
+        expect(ui.state('recordings')).toMatch(MISSING);
         expect(ui.text()).not.toContain('?A'); // no sign that asks
         const hosts = new Set(http.mock.calls.map(([req]) => new URL((req as Sent).url).host));
         expect(hosts).toEqual(new Set(['generativelanguage.googleapis.com']));
@@ -287,8 +289,8 @@ describe('set up wrongly', () => {
     it('Azure without its key: every line is there and says what is missing', async () => {
         const ui = await open({ settings: { ...AZURE }, secrets: {} }, { auto: true });
         expect(ui.text()).not.toContain(t.unreadable);
-        expect(ui.state('text')).toContain(t.missing);
-        expect(ui.state('pdf')).toContain(t.missing);
+        expect(ui.state('text')).toMatch(MISSING);
+        expect(ui.state('pdf')).toMatch(MISSING);
         expect(http).not.toHaveBeenCalled();
     });
 });
@@ -396,7 +398,7 @@ describe('a key that is missing', () => {
         expect(ui.state('youtube')).toContain(t.leftOut);
         expect(ui.plugin.settings.featureFlags).toEqual(flags);
         await ui.press(t.undo, ui.row('youtube'));
-        expect(ui.state('youtube')).toContain(t.missing);
+        expect(ui.state('youtube')).toMatch(MISSING);
     });
 });
 
@@ -428,7 +430,7 @@ describe('company Azure', () => {
         const ui = await open(azure);
         await ui.press(t.check);
         await vi.waitFor(() => expect(ui.text()).toContain(t.checkDone));
-        expect(ui.state('recordings')).toContain(t.missing);
+        expect(ui.state('recordings')).toMatch(MISSING);
         await ui.press(t.whatNow, ui.row('recordings'));
         expect(ui.plugin.settings.azureSpeechEndpoint).toBe('');
         await ui.press(t.useIt, ui.row('recordings'));
@@ -439,7 +441,7 @@ describe('company Azure', () => {
         expect(ui.state('recordings')).toContain(t.byChoice.replace('{company}', 'OpenAI'));
         await ui.press(t.change, ui.row('recordings'));
         await ui.press(t.useIt, ui.row('recordings'));
-        expect(ui.state('recordings')).toContain(t.missing);
+        expect(ui.state('recordings')).toMatch(MISSING);
         await ui.press(t.change, ui.row('youtube'));
         await ui.press(t.stop, ui.row('youtube'));
         expect(ui.state('youtube')).toContain(t.impossible);

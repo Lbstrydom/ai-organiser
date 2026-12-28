@@ -73,8 +73,23 @@ export function renameText(text: string, renames: readonly Rename[]): string {
     if (renames.length === 0) return text;
     const byFrom = new Map(renames.map((r) => [r.from, r.to]));
     const pattern = [...byFrom.keys()].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|');
-    return text.replace(new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${pattern})(?![\\p{L}\\p{M}\\p{N}])`, 'gu'), (m) => byFrom.get(m) ?? m);
+    return text.replace(new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${pattern})(?![\\p{L}\\p{M}\\p{N}])`, 'gu'), (m, offset: number) => {
+        const to = byFrom.get(m) ?? m;
+        return standsInFull(text, offset, m, to) ? m : to;
+    });
 }
+
+const wordGoesOn = /^[\p{L}\p{M}\p{N}]/u;
+const wordBefore = /[\p{L}\p{M}\p{N}]$/u;
+
+/** Whether the old name found at `at` is already part of the new one there ("Anna" inside "Anna Berg"), so it is not doubled */
+export function standsInFull(text: string, at: number, from: string, to: string): boolean {
+    for (let i = to.indexOf(from); i >= 0 && to !== from; i = to.indexOf(from, i + 1)) if (at >= i && text.startsWith(to, at - i) && !wordBefore.test(text.slice(0, at - i)) && !wordGoesOn.test(text.slice(at - i + to.length))) return true;
+    return false;
+}
+
+/** A first name, or a whole earlier one, that is also a word of its own ("May", "Will"): in running words it is never changed */
+export const isWordToo = (name: string): boolean => WORD_TOO.test(name);
 
 const OWNED: ReadonlyArray<readonly [string, string]> = [[GLANCE_OPEN, GLANCE_CLOSE], [VOICE_OPEN, VOICE_CLOSE], [MINUTES_OPEN, MINUTES_CLOSE], [DECISIONS_OPEN, DECISIONS_CLOSE]];
 
@@ -98,7 +113,8 @@ export function renamedNote(note: string, renames: readonly Rename[], writeId: s
 }
 
 /**
- * The names speakers of this meeting had before, each with the name its speaker has now. One that could be somebody else's is left out.
+ * The names speakers of this meeting had before, each with the name its speaker has now. One that could be somebody else's is left out,
+ * and one that is part of the present name ("Anna" of "Anna Berg"), so that putting names in can be done again and changes nothing.
  */
 export function earlierNames(after: readonly { label: string; name: string }[], filed: FiledNames, present: readonly string[]): Map<string, string> {
     const out = new Map<string, string>();
@@ -106,7 +122,8 @@ export function earlierNames(after: readonly { label: string; name: string }[], 
         for (const old of filed.find((f) => f.label === label)?.names ?? []) {
             if (isGenericSpeaker(old) || old === name || isGenericSpeaker(name)) continue;
             const before = after.map((a) => (a.label === label ? { label, name: old } : a));
-            for (const r of renamesOf(before, after, present) ?? []) out.set(r.from, r.to);
+            // A name the present one only makes longer is not wrong: it stays as written, and nothing is offered for it
+            for (const r of renamesOf(before, after, present) ?? []) if (!wordIn(r.from, r.to)) out.set(r.from, r.to);
         }
     }
     return out;

@@ -18,7 +18,6 @@ export class AgentConnectorsSettingsSection extends BaseSettingSection {
         const c = this.plugin.t.agentConnectors;
         const s = this.plugin.settings;
         this.createSectionHeader(this.plugin.t.features['agent-connectors'].label, 'plug-zap', 2);
-        this.containerEl.createEl('p', { text: c.description, cls: 'setting-item-description' });
 
         new Setting(this.containerEl)
             .setName(c.folderName)

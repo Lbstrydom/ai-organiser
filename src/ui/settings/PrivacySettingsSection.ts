@@ -18,9 +18,10 @@ export class PrivacySettingsSection extends BaseSettingSection {
             }));
 
         containerEl.createEl('h3', { text: t.leavesTitle });
-        containerEl.createEl('p', { text: t.leavesDesc, cls: 'setting-item-description' });
         const look = await lookAtAi(plugin);
         if (!look) { containerEl.createEl('p', { text: plugin.t.yourAi.unreadable }); return; }
+        if (look.lines.every((line) => line.answer.now === null)) { new Setting(containerEl).setName(t.nothingSent).setDesc(t.nothingSentDesc); return; }
+        containerEl.createEl('p', { text: t.leavesDesc, cls: 'setting-item-description' });
         for (const line of look.lines) new Setting(containerEl).setName(plugin.t.aiJobs.names[line.job]).setDesc(this.goesTo(line, look.facts));
     }
 

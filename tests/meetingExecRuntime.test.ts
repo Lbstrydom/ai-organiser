@@ -277,6 +277,23 @@ describe('debt C3 and audit C r2: "Your move" after actions change without a rem
     const storeOf = (s: Result<ExecBriefStoreV1 | null>): ExecBriefStoreV1 => { if (!s.ok || s.value === null) throw new Error('no store'); return s.value; };
     const mineLeft = (text: string): number => parseMeetingActions(text, ['Anna'], false).lines.filter((l) => l.ownerKind === 'mine').length;
 
+    it('putting names in changes only names: a "Your move" line that no longer matches what is open stays', async () => {
+        const { c, r, path } = await written();
+        r.stop();
+        expect(bottom(note(c))).toMatch(/^- Your move: /m);
+        // Done since the note was written, so the line made again from the stored brief would say something else
+        const before = note(c).replace('- [ ] Order the hedge plants', '- [x] Order the hedge plants').replace('Call the neighbour', 'Call Speaker 9');
+        expect(before).toContain('Call Speaker 9');
+        c.files.set(path, before);
+        const named: NamesPort = { ...NAMES, confirmedLabels: () => [{ label: 'Speaker 9', name: 'Ben' }] };
+        const world = ports();
+        const actions = { ...(world.actions() as object), rekeyCandidates: () => new Set<string>(), rekeyVerified: async () => new Set<string>() } as never;
+        const p = new ProcessingRuntime(c.plugin, { ...world, actions: () => actions, names: () => named });
+        await p.start(); await rest(p);
+        try { expect(await p.putNames(path)).toEqual({ ok: true, value: {} }); } finally { p.stop(); }
+        expect(note(c)).toBe(before.replace('Call Speaker 9', 'Call Ben'));
+    });
+
     it('the first write keeps the brief it rendered, under the write id its glance block carries', async () => {
         const { c, r } = await written();
         r.stop();

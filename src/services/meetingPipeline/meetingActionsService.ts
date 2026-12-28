@@ -604,9 +604,18 @@ export class MeetingActionsService {
         const out = new Set<string>();
         for (const it of items) {
             const rev = currentRevision(ledger, lineKey(meetingId, it.blockId));
-            if (rev && await actionFingerprint(it.before, rev.kind, rev.claimed === true) === rev.fingerprint) out.add(it.blockId);
+            if (rev && await this.standsFor(rev, it.before)) out.add(it.blockId);
         }
         return out;
+    }
+
+    /**
+     * Whether a revision is the decision about this line: its fingerprint is the line's, or the person dismissed it (or said it is not
+     * theirs) in exactly these words. Then only the heading or the date differ since, nothing was sent, and it stays dismissed.
+     */
+    private async standsFor(rev: Revision, line: Renamed['before']): Promise<boolean> {
+        if ((rev.state === 'dismissed' || rev.state === 'not-mine') && rev.text === line.text) return true;
+        return await actionFingerprint(line, rev.kind, rev.claimed === true) === rev.fingerprint;
     }
 
     /** Re-key every item, in one save, or none of them (the first that does not check stops it). */
@@ -624,7 +633,8 @@ export class MeetingActionsService {
             const rev = currentRevision(ledger, key);
             if (!rev) return err(STATUS_CHANGED);
             const [from, to] = [it.before, it.after];
-            const [oldPrint, newPrint] = [await actionFingerprint(from, rev.kind, rev.claimed === true), await actionFingerprint(to, rev.kind, rev.claimed === true)];
+            if (!await this.standsFor(rev, from)) return err(STATUS_CHANGED);
+            const [oldPrint, newPrint] = [rev.fingerprint, await actionFingerprint(to, rev.kind, rev.claimed === true)];
             const revision = rekeyedRevision(ledger, key, oldPrint, newPrint, to.text, new Date().toISOString());
             if (!revision) return err(STATUS_CHANGED);
             ledger = this.append(ledger, logs, key, revision);
