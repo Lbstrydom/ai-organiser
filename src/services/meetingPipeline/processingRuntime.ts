@@ -2125,7 +2125,9 @@ export class ProcessingRuntime {
         // A note made again keeps the actions the person had decided on. What cannot be told now blocks the review as well.
         if (entry.again) {
             const records = await this.deps.actions().records(entry.meetingId);
-            if (records.ok && records.value.length > 0) {
+            // Unreadable is not "none": a note written without them would offer a sent action again.
+            if (!records.ok) return err(records.error);
+            if (records.value.length > 0) {
                 const owners = content.actions.map((a) => a.owner).concat(names?.confirmedLabels(entry.meetingId).map((c) => c.name) ?? [], this.plugin.settings.meetingMyNames);
                 const carried = await carryDecided(content.actions, records.value, owners, this.plugin.settings.meetingMyNames);
                 content = { ...content, actions: carried.actions };
