@@ -369,7 +369,9 @@ export class MeetingActionsReviewModal extends Modal {
         if (canAct && meetingId && this.unnamed.has(m.notePath) && m.rows.some((r) => r.state === 'open')) {
             const line = details.createDiv({ cls: 'ai-organiser-meeting-names-first' });
             line.createSpan({ text: t.namesFirst });
-            line.createEl('button', { cls: 'mod-cta', text: this.plugin.t.meetingNames.missingName }).addEventListener('click', () => {
+            const nameButton = line.createEl('button', { cls: 'mod-cta', text: this.plugin.t.meetingNames.missingName });
+            markJob(nameButton, 'nameSpeakers');
+            nameButton.addEventListener('click', () => {
                 // The names window offers the way back here. With a project chosen and not sent, this window stays under it.
                 if (!this.choices.hasProject()) this.close();
                 openMeetingNames(this.plugin, meetingId);

@@ -1,5 +1,5 @@
 /** The waiting-page command: opens "What's waiting for me" in a tab. Registered only while a feature that feeds it is on. */
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import type AIOrganiserPlugin from '../main';
 import { PROCESS_VIEW_TYPE, ProcessView } from '../ui/views/ProcessView';
 import { isFeatureEnabled } from '../services/featureService';
@@ -28,7 +28,7 @@ export function registerProcessCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'open-process',
         name: actionName(plugin.t, 'open-process'),
-        icon: 'list-todo',
+        icon: actionIcon('open-process'),
         callback: () => openWaitingPage(plugin),
     });
     // "Process my inbox": the page at its inbox strip. With no inbox folder chosen yet, the job's checklist comes first.
@@ -37,7 +37,7 @@ export function registerProcessCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'process-inbox',
         name: actionName(plugin.t, 'process-inbox'),
-        icon: 'inbox',
+        icon: actionIcon('process-inbox'),
         callback: () => {
             if (plugin.settings.sweepInboxFolders.length === 0) { plugin.openJob('process-inbox'); return; }
             openWaitingPage(plugin, 'inbox');

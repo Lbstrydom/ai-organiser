@@ -1,5 +1,5 @@
 import { jobNotice } from '../ui/components/jobNotice';
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { Notice, Platform, type TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { logger } from '../utils/logger';
@@ -31,7 +31,7 @@ export function registerMinutesCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'export-minutes-docx',
         name: actionName(plugin.t, 'export-minutes-docx'),
-        icon: 'file-type',
+        icon: actionIcon('export-minutes-docx'),
         checkCallback: (checking: boolean) => {
             const file = plugin.app.workspace.getActiveFile();
             if (!file || file.extension !== 'md') return false;

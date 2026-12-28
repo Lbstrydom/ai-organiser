@@ -1,0 +1,28 @@
+/** One job, one icon: a command or menu that names an action takes its icon from the registry. */
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { ACTIONS, actionIcon } from '../src/core/actionRegistry';
+
+const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? files(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : []);
+const sources = files('src').filter((f) => !f.endsWith('actionRegistry.ts')).map((f) => ({ f, text: readFileSync(f, 'utf8') }));
+const constants = new Map(sources.flatMap((s) => [...s.text.matchAll(/const (\w+_(?:ID|CMD)\w*) = '([^']+)'/g)].map((m) => [m[1], m[2]] as const)));
+const registered = new Set(ACTIONS.map((a) => a.id));
+
+describe('action icons', () => {
+    it('every action has an icon', () => {
+        expect(ACTIONS.filter((a) => !actionIcon(a.id)).map((a) => a.id)).toEqual([]);
+    });
+
+    it('no command or menu lists an icon of its own for an action', () => {
+        const own: string[] = [];
+        for (const { f, text } of sources) {
+            for (const m of text.matchAll(/\bid: ('[^']+'|[A-Z_]+)[^{}]{0,200}?\bicon: (JOB_ICONS\.\w+|'[^']+')/g)) {
+                const id = m[1].startsWith("'") ? m[1].slice(1, -1) : constants.get(m[1]) ?? '';
+                if (registered.has(id)) own.push(`${f}: ${id}`);
+            }
+        }
+        expect(own).toEqual([]);
+    });
+});

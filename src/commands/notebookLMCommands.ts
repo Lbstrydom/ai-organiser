@@ -8,7 +8,7 @@
  * - Open export folder
  */
 
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { Notice, Platform, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { logger } from '../utils/logger';
@@ -26,7 +26,7 @@ export function registerNotebookLMCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'notebooklm-export',
         name: actionName(t, 'notebooklm-export'),
-        icon: 'package-export',
+        icon: actionIcon('notebooklm-export'),
         callback: async () => {
             if (!plugin.sourcePackService) {
                 new Notice(t.messages?.notebookLMServiceNotReady || 'NotebookLM service not initialized');
@@ -113,7 +113,7 @@ export function registerNotebookLMCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'notebooklm-toggle-selection',
         name: actionName(t, 'notebooklm-toggle-selection'),
-        icon: 'tag',
+        icon: actionIcon('notebooklm-toggle-selection'),
         callback: async () => {
             const file = plugin.app.workspace.getActiveFile();
             if (!file) {
@@ -169,7 +169,7 @@ export function registerNotebookLMCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'notebooklm-clear-selection',
         name: actionName(t, 'notebooklm-clear-selection'),
-        icon: 'x-circle',
+        icon: actionIcon('notebooklm-clear-selection'),
         callback: async () => {
             if (!plugin.sourcePackService) {
                 new Notice(t.messages?.notebookLMServiceNotReady || 'NotebookLM service not initialized');
@@ -219,7 +219,7 @@ export function registerNotebookLMCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'notebooklm-open-export-folder',
         name: actionName(t, 'notebooklm-open-export-folder'),
-        icon: 'folder-open',
+        icon: actionIcon('notebooklm-open-export-folder'),
         callback: () => {
             const exportFolder = getNotebookLMExportFullPath(plugin.settings);
 

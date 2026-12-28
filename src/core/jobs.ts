@@ -34,7 +34,7 @@ export const JOBS: readonly JobDef[] = Object.freeze([
     },
     {
         id: 'process-inbox',
-        icon: 'inbox',
+        icon: actionIcon('process-inbox'),
         input: 'none',
         required: [
             { kind: 'action', actionId: 'sweep-inbox', fixActionId: 'setup-inbox-sweep' },
@@ -70,4 +70,5 @@ export function evaluateJob(
     ];
     const requiredReady = rows.every((r) => r.optional || r.state === 'ready');
     return { rows, canStart: requiredReady && (job.input === 'none' || inputChosen) };
-}
+}import { actionIcon } from './actionRegistry';
+

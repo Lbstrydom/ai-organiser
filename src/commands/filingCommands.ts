@@ -1,6 +1,6 @@
 import { Notice, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { inAnyFolder } from '../core/protectedPaths';
 import { noteFilingOn } from '../services/filing/filingGate';
 import { recoverAdds } from '../services/filing/addToNote';
@@ -24,7 +24,7 @@ export function registerFilingCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'file-note',
         name: actionName(plugin.t, 'file-note'),
-        icon: 'folder-input',
+        icon: actionIcon('file-note'),
         checkCallback: (checking) => {
             const file = plugin.app.workspace.getActiveFile();
             if (!(file instanceof TFile) || file.extension !== 'md' || !noteFilingOn(plugin.settings)) return false;
@@ -39,6 +39,6 @@ export function registerFilingCommands(plugin: AIOrganiserPlugin): void {
         if ((target.kind !== 'file' && target.kind !== 'editor') || !target.file || target.file.extension !== 'md') return [];
         if (!noteFilingOn(plugin.settings) || !inInboxFolder(plugin, target.file.path)) return [];
         const path = target.file.path;
-        return [{ id: 'file-note', title: actionName(plugin.t, 'file-note'), icon: 'folder-input', run: () => openFileNote(plugin, path) }];
+        return [{ id: 'file-note', title: actionName(plugin.t, 'file-note'), icon: actionIcon('file-note'), run: () => openFileNote(plugin, path) }];
     });
 }

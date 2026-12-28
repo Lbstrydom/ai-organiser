@@ -7,7 +7,7 @@
  */
 
 import { jobNotice } from '../ui/components/jobNotice';
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { MarkdownView, Notice, Platform, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { logger } from '../utils/logger';
@@ -40,7 +40,7 @@ export function registerFlashcardCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'export-flashcards',
         name: actionName(plugin.t, 'export-flashcards'),
-        icon: 'layers',
+        icon: actionIcon('export-flashcards'),
         callback: () => exportFlashcards(plugin)
     });
 }

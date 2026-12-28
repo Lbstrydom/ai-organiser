@@ -1,7 +1,7 @@
 /**
  * Digitisation Commands — Smart Digitisation Feature (Phase 3)
  */
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { Notice, MarkdownView, TFile, Editor, MarkdownFileInfo, Modal } from 'obsidian';
 import AIOrganiserPlugin from '../main';
 import { saveResultNote } from '../services/resultNote';
@@ -23,7 +23,7 @@ export function registerDigitisationCommands(plugin: AIOrganiserPlugin) {
     plugin.addCommand({
         id: 'digitise-image',
         name: actionName(plugin.t, 'digitise-image'),
-        icon: 'scan',
+        icon: actionIcon('digitise-image'),
         editorCallback: async (editor: Editor, ctx: MarkdownView | MarkdownFileInfo) => {
             const view = ctx instanceof MarkdownView ? ctx : null;
             if (!view) return;

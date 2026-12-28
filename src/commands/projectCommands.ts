@@ -2,7 +2,7 @@
  * Project commands: adopt a note as a project (one reviewed edit) and open a project through the shared picker.
  * Registered only while a project consumer is enabled (see `projectServiceActive`), so with none enabled nothing is added.
  */
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { Notice, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { getProjectService } from '../services/projects/projectService';
@@ -31,7 +31,7 @@ export function registerProjectCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'adopt-project',
         name: actionName(t, 'adopt-project'),
-        icon: 'folder-kanban',
+        icon: actionIcon('adopt-project'),
         callback: () => {
             const file = plugin.app.workspace.getActiveFile();
             if (getProjectService(plugin) && (!file || file.extension !== 'md')) { new Notice(t.projects.noActiveNote, 5000); return; }
@@ -41,7 +41,7 @@ export function registerProjectCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'open-project',
         name: actionName(t, 'open-project'),
-        icon: 'folder-open',
+        icon: actionIcon('open-project'),
         callback: () => {
             const service = getProjectService(plugin);
             if (!service) { showGuidance(plugin, 'unknown'); return; }

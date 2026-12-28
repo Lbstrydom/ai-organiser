@@ -3,7 +3,7 @@
  * Registers the web-reader command that extracts URLs from a note and opens the triage modal.
  */
 
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { ButtonComponent, MarkdownView, Modal, Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { detectSourcesFromContent } from '../utils/sourceDetection';
@@ -19,7 +19,7 @@ export function registerWebReaderCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'web-reader',
         name: actionName(t, 'web-reader'),
-        icon: 'newspaper',
+        icon: actionIcon('web-reader'),
         callback: async () => {
             const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
             if (!view) {

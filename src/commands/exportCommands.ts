@@ -1,4 +1,4 @@
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { Notice, type TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { ExportModal } from '../ui/modals/ExportModal';
@@ -12,7 +12,7 @@ export function registerExportCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'export-note',
         name: actionName(plugin.t, 'export-note'),
-        icon: 'file-output',
+        icon: actionIcon('export-note'),
         callback: () => {
             const activeFile = plugin.app.workspace.getActiveFile();
             const initialNotes = activeFile ? [activeFile] : [];

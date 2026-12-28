@@ -1,4 +1,4 @@
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { Editor, MarkdownFileInfo, MarkdownView, Notice, Platform, TFile } from 'obsidian';
 import AIOrganiserPlugin from '../main';
@@ -87,7 +87,7 @@ export function registerSketchCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'new-sketch',
         name: actionName(plugin.t, 'new-sketch'),
-        icon: 'pencil',
+        icon: actionIcon('new-sketch'),
         editorCallback: (editor: Editor, ctx: MarkdownView | MarkdownFileInfo) => {
             const view = ctx instanceof MarkdownView ? ctx : null;
             if (!view) {

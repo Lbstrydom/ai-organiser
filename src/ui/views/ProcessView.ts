@@ -49,6 +49,9 @@ let processViews = 0;
  * call and no Google call, and never claims the reviewing computer.
  */
 /** The job a waiting row leads to; a row about something else carries no icon. */
+/** The main actions that are a job of their own: their button carries the job's icon. */
+const BUTTON_JOB: Partial<Record<ProcessAction, Job>> = { name: 'nameSpeakers', reviewActions: 'reviewActions', file: 'fileNote' };
+
 function rowJob(item: ProcessItem): Job | undefined {
     if (item.actions.includes('name')) return 'nameSpeakers';
     if (item.actions.includes('reviewActions')) return 'reviewActions';
@@ -386,9 +389,10 @@ export class ProcessView extends ItemView {
             ...(detail || item.agenda ? { detail: [detail, item.agenda?.text, item.agenda?.lastMet ? `${this.plugin.t.rhythm.lastMetLine.replace('{date}', describeShortDay(item.agenda.lastMet.day, Date.now()))} ${titleWithoutDay(item.agenda.lastMet.title, item.agenda.lastMet.day)}` : ''].filter(Boolean).join('\n') } : {}),
             ...((item.agenda && item.agenda.waiting.length > 0) || item.lastTime !== undefined || notes ? { extra: (el: HTMLElement) => this.rowFolds(el, item, notes) } : {}),
             ...(item.heldReason ? { held: this.heldText(item.heldReason) } : {}),
-            actions: item.actions.map((a) => ({ label: label[a], ...(a === 'name' ? { tip: t.actions.nameTip } : a === 'reviewActions' ? { tip: t.actions.reviewActionsTip } : {}), onClick: () => { void this.go(item, a); } })),
+            actions: item.actions.map((a) => ({ label: label[a], ...(BUTTON_JOB[a] ? { job: BUTTON_JOB[a] } : {}), ...(a === 'name' ? { tip: t.actions.nameTip } : a === 'reviewActions' ? { tip: t.actions.reviewActionsTip } : {}), onClick: () => { void this.go(item, a); } })),
         });
-        if (job) markJob(list.lastElementChild?.querySelector<HTMLElement>('.ai-organiser-action-row-title') ?? undefined, job);
+        // The button says which job it is; the title repeats no icon then.
+        if (job && !item.actions.some((a) => BUTTON_JOB[a])) markJob(list.lastElementChild?.querySelector<HTMLElement>('.ai-organiser-action-row-title') ?? undefined, job);
         return release;
     }
 

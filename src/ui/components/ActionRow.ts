@@ -4,11 +4,15 @@
  * item rows (a later step), so an action looks and behaves the same wherever it comes from.
  */
 import { listen } from '../utils/domUtils';
+import type { Job } from '../../core/jobIcons';
+import { markJob } from './jobNotice';
 
 export interface ActionRowButton {
     label: string;
     /** The whole of a short label, for a screen reader and on hover */
     tip?: string;
+    /** The job this button does: its icon goes before the word */
+    job?: Job;
     /** The first action is the primary one */
     onClick: () => void;
 }
@@ -36,6 +40,7 @@ export function renderActionRow(list: HTMLElement, options: ActionRowOptions): (
     const cleanups: Array<() => void> = [];
     options.actions.forEach((a, i) => {
         const b = buttons.createEl('button', { text: a.label, cls: i === 0 ? 'mod-cta' : '' });
+        if (a.job) markJob(b, a.job);
         if (a.tip) b.setAttribute('aria-label', a.tip);
         cleanups.push(listen(b, 'click', a.onClick));
     });

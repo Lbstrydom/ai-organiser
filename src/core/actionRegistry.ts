@@ -232,6 +232,11 @@ export function actionListed(def: Pick<ActionDef, 'shownWhen'>, settings: OwnSet
 
 export const ACTION_BY_ID: ReadonlyMap<string, ActionDef> = new Map(ACTIONS.map((a) => [a.id, a]));
 
+/** The one icon of an action. Commands and menus ask for it here and list none of their own. */
+export function actionIcon(id: string): string {
+    return ACTION_BY_ID.get(id)?.icon ?? '';
+}
+
 /** The label of an action, the same string on every surface. Throws on an unknown id (a bug). */
 export function actionName(t: Translations, id: string): string {
     const def = ACTION_BY_ID.get(id);

@@ -3,7 +3,7 @@
  * Commands for creating Obsidian Bases dashboards
  */
 
-import { actionName } from '../core/actionRegistry';
+import { actionIcon, actionName } from '../core/actionRegistry';
 import { TFolder } from 'obsidian';
 import { addMenuProvider } from '../ui/pluginMenu';
 import type AIOrganiserPlugin from '../main';
@@ -17,7 +17,7 @@ export function registerDashboardCommands(plugin: AIOrganiserPlugin) {
     plugin.addCommand({
         id: 'create-bases-dashboard',
         name: actionName(plugin.t, 'create-bases-dashboard'),
-        icon: 'layout-dashboard',
+        icon: actionIcon('create-bases-dashboard'),
         callback: () => {
             // Get current file's folder, or root if no file open
             const activeFile = plugin.app.workspace.getActiveFile();
@@ -42,7 +42,7 @@ export function registerDashboardCommands(plugin: AIOrganiserPlugin) {
         return [{
             id: 'create-bases-dashboard',
             title: plugin.t.commands.createBasesDashboardHere || actionName(plugin.t, 'create-bases-dashboard'),
-            icon: 'layout-dashboard',
+            icon: actionIcon('create-bases-dashboard'),
             run: () => new DashboardCreationModal(plugin.app, plugin, folder).open(),
         }];
     });
