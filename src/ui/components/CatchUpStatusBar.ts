@@ -92,6 +92,10 @@ export class CatchUpStatusBar {
 
         // Smart daily is holding back: say so, not just "1 not listened".
         const waiting = deriveWaiting(snapshot, this.plugin.settings);
+        // On screen a few words, like the waiting item beside it; the whole sentence is the accessible name, which is also the hover text.
+        const toHear = unheard > 0 ? m.statusBarToHear.replace('{n}', String(unheard)) : '';
+        const fresh = newsletters > 0 ? (newsletters === 1 ? m.newslettersOne : m.newslettersMany).replace('{n}', String(newsletters)) : (days === 1 ? m.daysOne : m.daysMany).replace('{n}', String(days));
+        const short = waiting || days === 0 ? toHear : [fresh, toHear].filter(Boolean).join(' · ');
         let label: string;
         if (waiting) {
             const pending = (waiting.days === 1 ? m.daysOne : m.daysMany).replace('{n}', String(waiting.days));
@@ -110,13 +114,11 @@ export class CatchUpStatusBar {
         el.empty();
         const icon = el.createSpan({ cls: 'ai-organiser-catchup-status-icon' });
         setIcon(icon, 'headphones');
-        el.createSpan({ text: ` ${label}` });
-        // The left-out count is in the accessible name too: a native tooltip is not reliably shown on keyboard focus.
+        el.createSpan({ text: short });
         const leftOut = snapshot.skipped.filter((s) => s.reason === 'heard-daily-audio').length;
         const leftOutText = leftOut > 0 ? (leftOut === 1 ? m.statusBarSkippedOne : m.statusBarSkipped).replace('{n}', String(leftOut)) : '';
-        el.setAttribute('aria-label', leftOutText ? `${label}. ${leftOutText}` : label);
         const tip = waiting ? (waiting.episodes.length > 1 ? m.waitingEndsMany : m.waitingEndsOne) : m.statusBarTooltip;
-        el.setAttribute('title', leftOutText ? `${tip}. ${leftOutText}` : tip);
+        el.setAttribute('aria-label', [label, tip, leftOutText].filter(Boolean).map((s) => s.replace(/\.$/, '')).join('. '));
         el.show();
     }
 

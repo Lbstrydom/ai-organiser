@@ -4777,13 +4777,6 @@
     overflow-y: auto;
 }
 
-.ai-organiser-minutes-document-empty {
-    color: var(--text-muted);
-    font-size: var(--font-ui-small);
-    font-style: italic;
-    padding: 8px;
-}
-
 .ai-organiser-minutes-document-item {
     display: flex;
     align-items: center;
@@ -9901,6 +9894,7 @@
 
 .ai-organiser-catchup-status-icon {
     display: inline-flex;
+    margin-right: var(--size-2-2);
     vertical-align: middle;
 }
 
