@@ -12,7 +12,7 @@ const same = (a: NoteMarks | null, b: NoteMarks | null): boolean => JSON.stringi
 export class ActionMarks {
     private readonly entries = new Map<string, Entry>();
 
-    constructor(private readonly deps: { load: (path: string, text: string) => Promise<NoteMarks | null>; changed: () => void }) {}
+    constructor(private readonly deps: { load: (path: string, text: string) => Promise<NoteMarks | null>; changed: () => void; shown: () => ReadonlySet<string> }) {}
 
     /** What is known now (null: nothing is shown), and a fresh look when the note or the record moved on. */
     get(path: string, text: string): NoteMarks | null {
@@ -44,8 +44,13 @@ export class ActionMarks {
         return run;
     }
 
-    /** A decision, a send or a synced record: every note looked at is looked at again. */
+    /** A decision, a send or a synced record: every open note is looked at again, and a closed one is forgotten. */
     invalidate(): void {
-        for (const [path, e] of this.entries) { e.stale = true; void this.load(path, e.text); }
+        const shown = this.deps.shown();
+        for (const [path, e] of this.entries) {
+            if (!shown.has(path)) { this.entries.delete(path); continue; }
+            e.stale = true;
+            void this.load(path, e.text);
+        }
     }
 }

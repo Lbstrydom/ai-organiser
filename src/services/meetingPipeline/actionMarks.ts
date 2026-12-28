@@ -7,7 +7,7 @@ import { actionFingerprint, lineKey } from './meetingActions';
 import { buildReviewModel, isPendingState, type ScannedMeeting } from './reviewModel';
 import type { ApprovedTask } from '../inboxSweep/sweepLedger';
 
-export type MarkState = 'sent' | 'waiting' | 'dismissed' | 'not-mine' | 'queued' | 'failed' | 'unknown' | 'changed' | 'quarantined';
+export type MarkState = 'elsewhere' | 'sent' | 'waiting' | 'dismissed' | 'not-mine' | 'queued' | 'failed' | 'unknown' | 'changed' | 'quarantined';
 
 export interface NoteMarks {
     /** By block id; `text` is the action's words as the mark was worked out for */
@@ -38,7 +38,8 @@ export async function noteMarks(m: ScannedMeeting, ledger: MeetingActionsLedger,
             // No row: the decision is final for the line as it is
             if (rev.fingerprint === await actionFingerprint(line, rev.kind, rev.claimed === true)) state = rev.state === 'sent' ? went : rev.state === 'dismissed' || rev.state === 'not-mine' ? rev.state : null;
         } else if (certain) {
-            if (row.state === 'sent') state = went;
+            if (row.code === 'meeting-actions-sending-elsewhere') state = 'elsewhere';
+            else if (row.state === 'sent') state = went;
             else if (row.state === 'queued' || row.state === 'failed' || row.state === 'unknown' || row.state === 'quarantined') state = row.state;
             // Only what was handed to Google Tasks can have changed since it was sent
             else if (row.state === 'changed' && ledger.entries[key].revisions.some((r) => r.state === 'sent' || r.state === 'queued')) state = 'changed';

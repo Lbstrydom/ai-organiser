@@ -63,7 +63,7 @@ const words = markWords(en);
 const MARKS: NoteMarks = { reviewed: true, lines: new Map([['aio-aaaaaa', { text: 'Call the bank', state: 'sent' as const }]]) };
 function deps(marks: NoteMarks | null = MARKS) {
     const changed = vi.fn();
-    const cache = new ActionMarks({ load: async () => marks, changed });
+    const cache = new ActionMarks({ load: async () => marks, changed, shown: () => new Set(['M.md']) });
     const d: ActionsButtonDeps = { active: () => true, label: () => 'Review actions', open: vi.fn(), marks: { cache, words: () => words } };
     return { d, cache, changed };
 }
@@ -79,6 +79,25 @@ describe('the note in Reading view', () => {
         await meetingActionsButtonPostProcessor(d)(el, { sourcePath: 'M.md', getSectionInfo: () => ({ text: NOTE, lineStart, lineEnd: lineStart + 6 }) } as never);
         expect(texts(el)).toEqual(['In Google Tasks']);
         expect(el.querySelector('li')!.childNodes[1]).toBe(el.querySelector('.ai-organiser-action-mark'));
+    });
+    it('puts the state on the action\'s own line in a loose or continued list', async () => {
+        const lineStart = NOTE.split('\n').findIndex((l) => l === '- [ ] Call the bank ^aio-aaaaaa') - 3;
+        for (const [html, before] of [['<p>Call the bank</p><p>more</p>', 'Call the bank'], ['Call the bank<br>more', 'Call the bank']]) {
+            const { d } = deps();
+            const el = document.createElement('div');
+            el.innerHTML = `<ul><li class="task-list-item" data-line="3">${html}</li></ul>`;
+            await meetingActionsButtonPostProcessor(d)(el, { sourcePath: 'M.md', getSectionInfo: () => ({ text: NOTE, lineStart, lineEnd: lineStart + 6 }) } as never);
+            const span = el.querySelector('.ai-organiser-action-mark')!;
+            expect(span.previousSibling!.textContent).toBe(before);
+        }
+    });
+    it('leaves the note\'s marks alone when only a section of it is embedded', async () => {
+        const { d, cache } = deps();
+        const load = vi.spyOn(cache, 'load');
+        const el = document.createElement('div');
+        el.innerHTML = '<ul><li class="task-list-item" data-line="0">Call the bank</li></ul>';
+        await meetingActionsButtonPostProcessor(d)(el, { sourcePath: 'M.md', getSectionInfo: () => ({ text: '- [ ] Call the bank ^aio-aaaaaa', lineStart: 0, lineEnd: 0 }) } as never);
+        expect(load).not.toHaveBeenCalled();
     });
     it('keeps the button as a job to do while something waits', async () => {
         for (const [marks, label] of [[MARKS, 'Reviewed'], [{ reviewed: false, lines: new Map() }, 'Review actions'], [null, 'Review actions']] as const) {

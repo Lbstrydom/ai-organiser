@@ -1608,6 +1608,7 @@ export default class AIOrganiserPlugin extends Plugin {
         const actionMarks = new ActionMarks({
             load: (path, text) => this.meetingActions?.marksFor(path, text) ?? Promise.resolve(null),
             changed: () => refreshActionButtons(this.app),
+            shown: () => new Set(this.app.workspace.getLeavesOfType('markdown').flatMap((l) => (l.view instanceof MarkdownView && l.view.file ? [l.view.file.path] : []))),
         });
         this.meetingActions?.onChange(() => actionMarks.invalidate());
         // Decisions made on another device arrive as files, with no signal of their own

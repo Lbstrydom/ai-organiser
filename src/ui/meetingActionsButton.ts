@@ -87,7 +87,10 @@ function markLines(el: HTMLElement, lineStart: number, text: string, marks: Note
     for (const li of Array.from(el.querySelectorAll<HTMLElement>('li.task-list-item'))) {
         const line = lines[lineStart + Number(li.dataset.line)];
         const span = line === undefined ? null : markSpan(el.ownerDocument, line, marks, words);
-        if (span) li.insertBefore(span, li.querySelector(':scope > ul, :scope > ol'));
+        if (!span) continue;
+        // At the end of the action's first line: a loose list wraps it in a paragraph, and more lines follow a line break
+        const box = li.querySelector(':scope > p') ?? li;
+        box.insertBefore(span, box.querySelector(':scope > br, :scope > ul, :scope > ol'));
     }
 }
 
@@ -95,7 +98,8 @@ export function meetingActionsButtonPostProcessor(deps: ActionsButtonDeps) {
     return (el: HTMLElement, ctx: MarkdownPostProcessorContext): void | Promise<void> => {
         if (!deps.active()) return;
         const tasks = deps.marks && el.querySelector('li.task-list-item') ? ctx.getSectionInfo(el) : null;
-        const marking = tasks && deps.marks && lineBlockId(tasks.text) !== null
+        // An embedded section hands over its own text only: it is not the note, and must not speak for it
+        const marking = tasks && deps.marks && isMeetingNote(tasks.text) !== null
             ? deps.marks.cache.load(ctx.sourcePath, tasks.text).then((marks) => { if (marks) markLines(el, tasks.lineStart, tasks.text, marks, deps.marks!.words()); })
             : undefined;
         const heading = headingButtons(el, ctx);

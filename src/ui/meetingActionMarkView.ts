@@ -9,7 +9,7 @@ export function markWords(t: Translations): MarkWords {
     const m = t.meetingPipeline;
     return {
         states: {
-            sent: m.markInGoogle, waiting: m.waitingLabel, dismissed: m.markDismissed, 'not-mine': m.notMineSelected, queued: m.stateQueued,
+            elsewhere: m.stateElsewhere, sent: m.markInGoogle, waiting: m.waitingLabel, dismissed: m.markDismissed, 'not-mine': m.notMineSelected, queued: m.stateQueued,
             failed: m.stateFailed, unknown: m.stateUnknown, changed: m.stateChanged, quarantined: m.stateQuarantined,
         },
         reviewed: m.reviewedButton,
