@@ -193,6 +193,7 @@ export function registerInsertRelatedNotesCommand(plugin: AIOrganiserPlugin): vo
     plugin.addCommand({
         id: 'insert-related-notes',
         name: actionName(plugin.t, 'insert-related-notes'),
+        icon: actionIcon('insert-related-notes'),
         editorCallback: async (editor, view) => {
             // FT-11 sweep: gate on the feature predicate (absorbs enableSemanticSearch).
             if (!plugin.vectorStore || !isFeatureEnabled(plugin.settings, 'semantic-search')) {

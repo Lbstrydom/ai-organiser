@@ -19,6 +19,17 @@ describe('action icons', () => {
         expect(() => actionIcon('no-such-action')).toThrow();
     });
 
+    it('every command registered under an action name has an icon', () => {
+        const bare: string[] = [];
+        for (const { f, text } of sources) {
+            for (const m of text.matchAll(/\bid: '([^']+)',\s*name: actionName\(/g)) {
+                // The registration up to its callback: the icon stands before it.
+                if (!/\bicon\b/.test(text.slice(m.index, m.index + 300).split(/[cC]allback\b/)[0])) bare.push(`${f}: ${m[1]}`);
+            }
+        }
+        expect(bare).toEqual([]);
+    });
+
     it('no command or menu lists an icon of its own for an action', () => {
         const own: string[] = [];
         for (const { f, text } of sources) {

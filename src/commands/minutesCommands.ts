@@ -23,6 +23,7 @@ export function registerMinutesCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'create-meeting-minutes',
         name: actionName(plugin.t, 'create-meeting-minutes'),
+        icon: actionIcon('create-meeting-minutes'),
         callback: () => {
             new MinutesCreationModal(plugin.app, plugin).open();
         }
