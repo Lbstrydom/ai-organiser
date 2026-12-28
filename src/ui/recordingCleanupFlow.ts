@@ -1,5 +1,5 @@
 /**
- * What the person sees of the recording clean-up when they file a meeting note: the one-time question, the question about a long silence,
+ * What the person sees of the recording clean-up when they file a meeting note, or name the speakers of a filed one: the one-time question, the question about a long silence,
  * and what to say afterwards. The rules are in `services/meetingPipeline/recordingCleanup`.
  */
 import type AIOrganiserPlugin from '../main';
@@ -7,6 +7,8 @@ import { binRecording, checkRecording, SILENT_REASONS, type CleanupPorts, type K
 import { cleanupPorts } from '../services/meetingPipeline/recordingCleanup/ports';
 import { formatClock } from '../services/meetingPipeline/transcriptFile';
 import { logger } from '../utils/logger';
+import { doneNotice } from './components/doneNotice';
+import { Notice } from 'obsidian';
 import { answerWithModal } from './modals/ConfirmationModal';
 
 /** `text`: one sentence for the filing notice. `undo`: puts the recording back and says what it could not. */
@@ -57,4 +59,21 @@ export async function cleanAfterFiling(plugin: AIOrganiserPlugin, notePath: stri
         logger.warn('MeetingPipeline', 'The recording could not be cleaned up', e);
         return { text: t.keptNow };
     }
+}
+
+/**
+ * After speakers were named: the recording of a note that was filed before then. A note that still waits to be filed is left to filing,
+ * without a word. `notePath` answers where the note is now, also at the time of an Undo.
+ */
+export async function cleanAfterNaming(plugin: AIOrganiserPlugin, notePath: () => string | null, ports: CleanupPorts = cleanupPorts(plugin)): Promise<void> {
+    const at = notePath();
+    if (at === null || ports.notYetFiled(at)) return;
+    const out = await cleanAfterFiling(plugin, at, ports);
+    if (!out) return;
+    const { undo } = out;
+    if (!undo) { new Notice(out.text, 9000); return; }
+    doneNotice(out.text, async () => {
+        const back = await undo(notePath() ?? at);
+        if (back) new Notice(back, 12000);
+    }, plugin.t.filing.undo, undefined, plugin.t.filing.next);
 }

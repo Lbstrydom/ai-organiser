@@ -5,10 +5,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { binRecording, checkRecording, silencesIn, MAX_RECORDING_BYTES, type CleanupPorts, type KeepReason } from '../src/services/meetingPipeline/recordingCleanup/cleanup';
 import { sha256Hex } from '../src/services/attachmentDuplicateService';
-import { cleanAfterFiling } from '../src/ui/recordingCleanupFlow';
+import { cleanAfterFiling, cleanAfterNaming } from '../src/ui/recordingCleanupFlow';
 import { en } from '../src/i18n/en';
 import type { JournalEntry } from '../src/services/meetingPipeline/processingJournal';
 
+const said = vi.hoisted((): string[] => []);
+vi.mock('../src/ui/components/doneNotice', () => ({ doneNotice: (text: string) => { said.push(text); } }));
 const answers = vi.hoisted(() => ({ queue: [] as string[], asked: [] as string[], labels: [] as unknown[] }));
 vi.mock('../src/ui/modals/ConfirmationModal', () => ({
     answerWithModal: vi.fn(async (_p: unknown, title: string, _b: string, labels: unknown) => { answers.asked.push(title); answers.labels.push(labels); return answers.queue.shift() ?? 'closed'; }),
@@ -58,7 +60,7 @@ async function world(): Promise<World> {
 }
 
 let w: World;
-beforeEach(async () => { w = await world(); answers.queue = []; answers.asked = []; answers.labels = []; });
+beforeEach(async () => { w = await world(); answers.queue = []; answers.asked = []; answers.labels = []; said.length = 0; });
 
 describe('binRecording', () => {
     it('bins the recording and takes its player out of the note; Undo puts both back', async () => {
@@ -152,6 +154,24 @@ describe('binRecording', () => {
         expect((await binRecording(w.ports, NOTE, [{ ...silences[0], lengthSec: 1 }])).ok && w.trash.mock.calls.length).toBe(0);
         const done = await binRecording(w.ports, NOTE, silences);
         expect(done.ok && done.value.kind).toBe('binned');
+    });
+});
+
+describe('cleanAfterNaming', () => {
+    type P = Parameters<typeof cleanAfterNaming>[0];
+    const plugin = { settings: { recordingCleanup: 'on' }, saveSettings: async () => {}, t: en } as unknown as P;
+
+    it('bins the recording of a note that was filed before its speakers were named', async () => {
+        await cleanAfterNaming(plugin, () => NOTE, w.ports);
+        expect(w.notes.get(NOTE)).not.toContain(AUDIO);
+        expect(said).toEqual([en.recordingCleanup.binned]);
+    });
+
+    it('leaves a note that still waits to be filed, and one that cannot be found', async () => {
+        w.set.notYetFiled = true;
+        await cleanAfterNaming(plugin, () => NOTE, w.ports);
+        await cleanAfterNaming(plugin, () => null, w.ports);
+        expect(w.notes.get(NOTE)).toContain(AUDIO);
     });
 });
 

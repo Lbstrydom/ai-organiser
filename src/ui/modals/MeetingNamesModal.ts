@@ -22,6 +22,7 @@ import { loadInvite, noInvite, saveInvite, type Invite } from '../../services/me
 import { noticeWithAction } from '../../utils/noticeUtils';
 import { playSample, renderSampleButton, sampleUrl } from '../components/playSample';
 import { confirmWithModal } from './ConfirmationModal';
+import { cleanAfterNaming } from '../recordingCleanupFlow';
 import { JoinSection } from '../components/JoinSection';
 import { openMeetingDocuments, type MeetingDocumentsOptions } from './MeetingDocumentsModal';
 import { addCallTranscriptOn, meetingDocumentsOn } from '../../services/plaudImport/plaudGate';
@@ -648,6 +649,7 @@ export class MeetingNamesModal extends Modal {
         if (r.next === 'rewrite-offered') this.rewrite(v.meetingId, plan, false, r.summaryToo === true);
         // The same names, but actions that still stand under another one: only those are moved.
         else if (r.next === 'done' && plan && (plan.moves.length > 0 || (plan.learned.length > 0 && this.headings.size + this.actionOf.size > 0))) this.rewrite(v.meetingId, plan, true);
+        else void this.cleanRecording(v.meetingId);
         this.saved = r.corrected ? this.sayCorrected(r.corrected) : this.t.saved[r.next];
         if (r.corrected) jobNotice('nameSpeakers', this.saved, 9000);
         this.doubles = (this.added?.evidence.sources.length ?? 0) > 0 ? this.names.doublesOf(v.meetingId).filter((d) => !this.twoPeople.has(`${d.from.id} ${d.into.id}`)) : [];
@@ -703,6 +705,11 @@ export class MeetingNamesModal extends Modal {
     private goes(m: ActionMove): boolean { return m.doubt ? this.taken.has(m.id) : !this.staying.has(m.id); }
     private choices(): { headings: Map<string, string>; actions: Map<string, string> } { return { headings: this.headings, actions: this.actionOf }; }
 
+    /** A note filed before its speakers were named has waited with its recording for this answer. */
+    private cleanRecording(id: MeetingId): Promise<void> {
+        return cleanAfterNaming(this.plugin, () => this.names.notePathOf(id));
+    }
+
     /** The summary of a finished note made again in the background, with the actions that were shown as moving. */
     private rewrite(id: MeetingId, plan: ActionPlan | null, onlyActions = false, summaryToo = false): void {
         const { plugin, names, t } = this;
@@ -713,6 +720,8 @@ export class MeetingNamesModal extends Modal {
         // The Review changes window waits for an answer: the message that the note is being written goes when it opens.
         const stopListening = whenReviewOpens(() => notice?.hide());
         void names.rewrite(id, request, summaryToo).finally(() => { stopListening(); if (stays) notice?.hide(); }).then((r) => {
+            // After the note was written, or left as it was: the names are saved either way
+            void this.cleanRecording(id);
             if (!r.ok) {
                 const text = formatGuidance(describeError(plugin.t, r.error));
                 if (r.error === ACTIONS_CHANGED) noticeWithAction(text, plugin.t.meetingPipeline.namesOpen, () => openMeetingNames(plugin, id)); else new Notice(text, 9000);
@@ -737,6 +746,8 @@ export class MeetingNamesModal extends Modal {
             const r = await this.names.skipAll(rows.map(({ meetingId, basis }) => ({ meetingId, basis })));
             if (!r.ok) { this.problem = r.error; return; }
             for (const { meetingId } of rows) { this.settled.add(meetingId); clearDraft(this.draftPorts(), meetingId); saveInvite(this.app, meetingId, noInvite()); }
+            // One after the other: each may ask
+            void rows.reduce((done, { meetingId }) => done.then(() => this.cleanRecording(meetingId)), Promise.resolve());
             new Notice(r.value.changed === 0 ? plural(this.t.skippedAll, r.value.skipped)
                 : this.t.skippedSome.replace('{done}', String(r.value.skipped)).replace('{all}', String(rows.length)).replace('{left}', String(r.value.changed)) + (r.value.stopped === undefined ? '' : ` ${this.say(r.value.stopped)}`), 8000);
             this.close();
