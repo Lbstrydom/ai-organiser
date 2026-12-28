@@ -45,6 +45,9 @@ const INTROS: Record<string, string | undefined> = {
     'sub-mermaid': en.modals.mermaidChat.settingsDescription,
 };
 
+/** Card sections that open with their rows, or with a note of their own that is not a description of the feature (brand, Claude import). */
+const NO_INTRO = new Set(['tagging', 'sub-sketch', 'sub-plaud-import', 'sub-projects', 'sub-claude-import', 'sub-find-embeds', 'ai-chat', 'sub-visual-search', 'sub-research', 'sub-pres-models', 'sub-brand']);
+
 describe('short words', () => {
     it('no description only repeats its name', () => {
         expect(pairs(en, '').filter(([, name, desc]) => onlyRepeats(name, desc)).map(([path, name, desc]) => `${path}: "${name}" / "${desc}"`)).toEqual([]);
@@ -55,7 +58,7 @@ describe('short words', () => {
         expect(onlyRepeats('Default output', 'Where research results go')).toBe(false);
     });
 
-    it('only the listed card sections open with a line of their own', () => {
+    it('every card section is decided: a listed intro, or none', () => {
         const parts: Record<string, unknown> = {
             summarization: en.settings.summarization, 'meeting-minutes': en.settings.minutes, 'sub-audio-narration': en.settings.audioNarration,
             'sub-digitisation': en.settings.digitisation, 'sub-kindle': en.settings.kindle, 'sub-semantic-search': en.settings.semanticSearch,
@@ -65,11 +68,11 @@ describe('short words', () => {
             const { description, settingsDescription } = part as { description?: string; settingsDescription?: string };
             expect(description ?? settingsDescription, id).toBeUndefined();
         }
-        // Every listed intro still says something its card does not.
         for (const card of PLACES.flatMap((p) => p.cards)) {
             for (const id of card.sections) {
                 const intro = INTROS[id];
-                if (intro) expect(onlyRepeats(`${en.features[card.feature].label} ${en.features[card.feature].desc}`, intro), id).toBe(false);
+                if (intro === undefined) { expect(id in parts || NO_INTRO.has(id), `new card section "${id}": list it in INTROS or NO_INTRO`).toBe(true); continue; }
+                expect(onlyRepeats(`${en.features[card.feature].label} ${en.features[card.feature].desc}`, intro), id).toBe(false);
             }
         }
     });
