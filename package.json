@@ -121,6 +121,7 @@
   },
   "overrides": {
     "@xmldom/xmldom": "^0.9.10",
+    "image-size": "^2.0.4",
     "moment": "^2.31.0"
   }
 }
