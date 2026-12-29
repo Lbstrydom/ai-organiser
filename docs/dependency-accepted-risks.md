@@ -108,6 +108,16 @@ Plan: [docs/completed/npm-audit-remediation.md](completed/npm-audit-remediation.
   sooner." `patch-package` is a temporary bridge, never a standalone
   terminal remediation.
 
+### `image-size` — forced via `npm overrides`
+
+- **Reason**: `pptxgenjs@4.0.1` (and the 3.12.0 copy inside `dom-to-pptx`)
+  asks for `image-size@^1.2.1`. Every version up to 2.0.2 can loop forever on
+  a crafted picture (GHSA-5p2g-fcmc-qvqq, GHSA-w3rx-r6r6-pgpr; fixed in 2.0.3).
+- **Fix**: `"overrides": { "image-size": "^2.0.4" }`.
+- **Why a new major version is safe here**: `pptxgenjs` lists the package but
+  no file in its `dist/` loads it, so none of it is in `main.js`.
+- **Drop the override** once `pptxgenjs` stops asking for a 1.x version.
+
 ### Local ONNX embedding model — pinned to a commit SHA
 
 - **Reason**: `LocalOnnxEmbeddingService` downloads its model from Hugging
