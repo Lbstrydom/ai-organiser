@@ -10,7 +10,7 @@ describe('writing the properties of an open note', () => {
             workspace: { getLeavesOfType: () => [{ view: { file, save: async () => { order.push('save'); } } }, { view: { file: { path: 'b.md' }, save: async () => { order.push('other'); } } }] },
             fileManager: { processFrontMatter: async () => { order.push('write'); } },
         };
-        await updateAIOMetadata(app as never, file as never, { status: 'processed' });
+        await updateAIOMetadata(app as never, file as never, { 'aio-status': 'processed' });
         expect(order).toEqual(['save', 'write']);
     });
 
@@ -22,7 +22,7 @@ describe('writing the properties of an open note', () => {
             fileManager: { processFrontMatter: async () => { setTimeout(() => { shown = 'new'; }, 50); } },
             vault: { read: async () => 'new' },
         };
-        await updateAIOMetadata(app as never, file as never, { status: 'processed' });
+        await updateAIOMetadata(app as never, file as never, { 'aio-status': 'processed' });
         expect(shown).toBe('new');
     });
 });

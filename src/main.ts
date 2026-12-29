@@ -22,6 +22,7 @@ import { personMeetingsExtension, personMeetingsPostProcessor, refreshMeetingBlo
 import { meetingsOf, onMeetingsChanged } from './services/rhythm/personMeetings';
 import { weeklyRhythmOn } from './services/rhythm/rhythmGate';
 import { mountLastTime } from './ui/components/OpenPointsList';
+import { ProjectStatusButtons } from './ui/projectStatusButton';
 import { openPointsExtension, openPointsPostProcessor, refreshOpenPoints, type OpenPointsBlockDeps } from './ui/openPointsBlock';
 import { seriesNoteAt } from './services/rhythm/meetingSeries';
 import { raiseAvailable } from './services/rhythm/raiseChoices';
@@ -1655,6 +1656,7 @@ export default class AIOrganiserPlugin extends Plugin {
             refreshMeetingBlocks(this.app, meetingsBlock);
             refreshOpenPoints(this.app, openPoints, (path) => seriesNoteAt(this, path) !== null);
         };
+        new ProjectStatusButtons({ app: this.app, t: () => this.t }).register(this);
         this.registerMarkdownPostProcessor(openPointsPostProcessor(openPoints));
         this.registerEditorExtension([openPointsExtension(openPoints)]);
         this.registerMarkdownPostProcessor(personMeetingsPostProcessor(meetingsBlock));

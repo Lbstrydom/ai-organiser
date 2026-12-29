@@ -1,11 +1,11 @@
 /**
- * Move AI status marks to `aio-status`: the opt-in migration after the user switches `aiStatusProperty`.
+ * Move old AI marks from `status` to `aio-status`.
  *
  * Scan, then review, then apply. Nothing is written until the person ticks items and presses Apply, and nothing runs on
  * its own. Each note is one line-level edit: `status: processed` becomes `aio-status: processed` in the same place, and
- * every other byte stays. An adopted project becomes `status: active` and gains `aio-status: processed`. A dashboard
- * (`.base`) has its `status == "processed"` filter retargeted to `note["aio-status"] == "processed"`. An item whose
- * file changed after the scan is skipped, never forced. Protected folders are never scanned or written.
+ * every other byte stays. A note that already has `aio-status` only loses the old line. An adopted project becomes
+ * `status: active`. A dashboard (`.base`) filter on `status == "processed"` is made to read both properties. An item
+ * whose file changed after the scan is skipped, never forced. Protected folders are never scanned or written.
  */
 import { App, TFile } from 'obsidian';
 import * as yaml from 'js-yaml';
@@ -13,7 +13,7 @@ import { Result, ok, err } from '../core/result';
 import { AIO_STATUS_KEY, retargetStatusFilter } from '../core/aiStatus';
 import { isAiProcessingMark } from '../core/constants';
 import { assertWritableActive, isProtectedActive } from '../core/protectedPaths';
-import { insertFrontmatterKeys, readFrontmatterRecord, renameFrontmatterScalarKey, replaceFrontmatterScalar } from '../utils/frontmatterKeys';
+import { insertFrontmatterKeys, readFrontmatterRecord, removeFrontmatterScalar, renameFrontmatterScalarKey, replaceFrontmatterScalar } from '../utils/frontmatterKeys';
 import { AIO_ROLE_KEY } from './projects/projectIndex';
 import { logger } from '../utils/logger';
 
@@ -27,29 +27,35 @@ export interface AiStatusMoveItem {
     mark?: string;
     /** An adopted project: its `status` becomes `active` while the mark moves */
     becomesActive?: boolean;
+    /** The note already has `aio-status`: only the old mark goes */
+    drops?: boolean;
 }
 
-export interface NoteMovePlan { next: string; mark: string; becomesActive: boolean }
+export interface NoteMovePlan { next: string; mark: string; becomesActive: boolean; drops: boolean }
 
 /** The edit for one note whose `status` is the AI's mark. */
 export function planNoteMove(text: string): Result<NoteMovePlan> {
     const fm = readFrontmatterRecord(text);
     const mark = fm?.status;
     if (!fm || !isAiProcessingMark(mark)) return err('no-ai-status-mark');
-    if (Object.hasOwn(fm, AIO_STATUS_KEY)) return err('aio-status-exists');
+    const drops = isAiProcessingMark(fm[AIO_STATUS_KEY]);
+    // An aio-status that is no mark says nothing: the old line is the only mark there is, so it stays
+    if (!drops && Object.hasOwn(fm, AIO_STATUS_KEY)) return err('aio-status-exists');
     if (fm[AIO_ROLE_KEY] === 'project') {
         const replaced = replaceFrontmatterScalar(text, 'status', isAiProcessingMark, 'active');
         if (!replaced.ok) return err('ai-status-not-movable');
+        if (drops) return ok({ next: replaced.value, mark, becomesActive: true, drops });
         const inserted = insertFrontmatterKeys(replaced.value, [[AIO_STATUS_KEY, mark]]);
-        return inserted.ok ? ok({ next: inserted.value.text, mark, becomesActive: true }) : err('ai-status-not-movable');
+        return inserted.ok ? ok({ next: inserted.value.text, mark, becomesActive: true, drops }) : err('ai-status-not-movable');
     }
-    const renamed = renameFrontmatterScalarKey(text, 'status', AIO_STATUS_KEY, isAiProcessingMark);
-    return renamed.ok ? ok({ next: renamed.value, mark, becomesActive: false }) : err('ai-status-not-movable');
+    const moved = drops ? removeFrontmatterScalar(text, 'status', isAiProcessingMark)
+        : renameFrontmatterScalarKey(text, 'status', AIO_STATUS_KEY, isAiProcessingMark);
+    return moved.ok ? ok({ next: moved.value, mark, becomesActive: false, drops }) : err('ai-status-not-movable');
 }
 
 /** The edit for one dashboard whose filter compares `status` with a mark; refused when nothing matches or YAML breaks. */
 export function planDashboardMove(text: string): Result<string> {
-    const next = retargetStatusFilter(text, AIO_STATUS_KEY);
+    const next = retargetStatusFilter(text);
     if (next === text) return err('no-status-filter');
     try {
         const parsed: unknown = yaml.load(next);
@@ -102,7 +108,8 @@ export async function applyAiStatusMoves(app: App, items: readonly AiStatusMoveI
         if (!assertWritableActive('modify', file.path).ok) { summary.skipped.push(item.path); continue; }
         try {
             await app.vault.process(file, (current) => {
-                if (current !== item.baseline) throw new Error(CHANGED);
+                // Changed, or moved into a protected folder while this waited: left as it is
+                if (current !== item.baseline || !assertWritableActive('modify', file.path).ok) throw new Error(CHANGED);
                 return item.next;
             });
             summary.moved.push(item.path);

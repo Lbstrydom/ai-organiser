@@ -90,8 +90,10 @@ export class AiStatusMoveModal extends Modal {
             cb.checked = this.chosen.has(item.path);
             const name = item.path.split('/').pop() ?? item.path;
             const what = item.kind === 'dashboard' ? t.dashboardLine
+                : item.drops && item.becomesActive ? t.activeLine.replace('{mark}', item.mark ?? '')
+                : item.drops ? t.dropLine.replace('{mark}', item.mark ?? '')
                 : item.becomesActive ? t.projectLine.replace('{mark}', item.mark ?? '')
-                : t.noteLine.replace('{mark}', item.mark ?? '');
+                : t.noteLine.replaceAll('{mark}', item.mark ?? '');
             row.appendText(` ${item.kind === 'dashboard' ? item.path : name}: ${what}`);
             this.cleanups.push(listen(cb, 'change', () => {
                 if (cb.checked) this.chosen.add(item.path); else this.chosen.delete(item.path);

@@ -205,7 +205,7 @@ async function audit(plugin: AIOrganiserPlugin, text: string, note: string, kept
 /** After a write: the note's own properties, and tags when they were asked for. */
 async function finish(plugin: AIOrganiserPlugin, into: NoteTarget, choice: WorkInChoice): Promise<void> {
     const now = await textOf(plugin, into);
-    await markNoteProcessed(plugin, into.file, {}, { contentForWordCount: now });
+    await markNoteProcessed(plugin, into.file);
     if (choice.tags) await plugin.analyzeAndTagNote(into.file, now);
 }
 

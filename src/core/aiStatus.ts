@@ -1,30 +1,35 @@
 /**
- * Where the plugin keeps its own processing mark (`processed` / `pending` / `error`).
- *
- * The default, and the only value that existed before, is the shared `status` property. A user can opt in to
- * `aio-status`, a property only the plugin writes, so a project's `active` and the AI's `processed` never share one
- * field. With the default every output is byte-identical to before: the resolver returns `status`, and
- * `retargetStatusFilter` returns its input unchanged.
+ * The plugin's own processing mark (`processed` / `pending` / `error`). It is written to `aio-status` only: `status`
+ * belongs to the person. Notes from before still carry the mark in `status`; they are read as marked until the person
+ * moves them through the review window (`aiStatusMove.ts`), and nothing moves them on its own.
  */
-export type AiStatusProperty = 'status' | 'aio-status';
+import { isAiProcessingMark, type StatusValue } from './constants';
 
-/** The plugin-owned property used once the user opts in. */
 export const AIO_STATUS_KEY = 'aio-status';
 
-/** The property the mark is read from and written to. Anything but an explicit opt-in is the shared `status`. */
-export function aiStatusKey(settings: { aiStatusProperty?: unknown } | null | undefined): AiStatusProperty {
-    return settings?.aiStatusProperty === AIO_STATUS_KEY ? AIO_STATUS_KEY : 'status';
+/** The note's mark: `aio-status`, else a mark still sitting in `status`. */
+export function aiMarkOf(frontmatter: Record<string, unknown> | null | undefined): StatusValue | undefined {
+    for (const value of [frontmatter?.[AIO_STATUS_KEY], frontmatter?.status]) {
+        if (isAiProcessingMark(value)) return value.trim() as StatusValue;
+    }
+    return undefined;
 }
 
-/** A Bases filter on the shared status that compares it with one of the plugin's marks: `status == "processed"`. */
-const STATUS_FILTER = /(?<![\w.-])(?:note\.)?status(\s*(?:==|!=)\s*)"(processed|pending|error)"/g;
+/** A quote as YAML may hold it: bare, or escaped inside a double-quoted value. */
+const QUOTE = '\\\\?"';
+const MARK = `(?:${QUOTE})(processed|pending|error)(?:${QUOTE})`;
+const OWN = `note\\[(?:${QUOTE})${AIO_STATUS_KEY}(?:${QUOTE})\\]`;
+/** First branch: a comparison that already reads both. Second: one on the shared `status` alone. */
+const STATUS_FILTER = new RegExp(
+    `(\\((?:note\\.)?status\\s*[!=]=\\s*${MARK} (?:\\|\\||&&) ${OWN}\\s*[!=]=\\s*(?:${QUOTE})\\2(?:${QUOTE})\\))`
+    + `|(?<![\\w.-])(?:note\\.)?status(\\s*)(==|!=)(\\s*)(${QUOTE})(processed|pending|error)\\6`, 'g');
 
 /**
- * A dashboard filter retargeted to the property the mark lives in. With `status` the text is returned untouched. With
- * `aio-status`, each `status == "processed"` (also `!=`, and `pending` / `error`) becomes `note["aio-status"] == "processed"`.
- * Bases reads a hyphenated property name only through `note[...]`. Nothing else in the text changes.
+ * A dashboard filter that finds old and new marks: `status == "processed"` becomes
+ * `(status == "processed" || note["aio-status"] == "processed")`, and `!=` joins with `&&`. Bases reads a hyphenated
+ * property name only through `note[...]`. Nothing else in the text changes, and running it twice changes nothing more.
  */
-export function retargetStatusFilter(text: string, key: AiStatusProperty): string {
-    if (key === 'status') return text;
-    return text.replace(STATUS_FILTER, (_m, op: string, mark: string) => `note["${AIO_STATUS_KEY}"]${op}"${mark}"`);
+export function retargetStatusFilter(text: string): string {
+    return text.replace(STATUS_FILTER, (all: string, both: string | undefined, _a: string, s1: string, op: string, s2: string, q: string, mark: string) =>
+        both ? all : `(status${s1}${op}${s2}${q}${mark}${q} ${op === '==' ? '||' : '&&'} note[${q}${AIO_STATUS_KEY}${q}]${s1}${op}${s2}${q}${mark}${q})`);
 }

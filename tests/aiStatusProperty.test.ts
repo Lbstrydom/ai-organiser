@@ -1,8 +1,6 @@
 /**
- * The AI processing mark in its own property (`aiStatusProperty: 'aio-status'`, opt-in).
- * Off (the default `status`) is byte-identical: the resolver, the filter retarget, the metadata writer, Upgrade metadata
- * and dashboard creation all behave as before. On, the mark goes to `aio-status` and `status` is never touched.
- * The move of existing marks is planned per file, reviewed, and skipped when the file changed since the scan.
+ * The AI processing mark lives in `aio-status`; `status` is the person's. Old marks still in `status` are read as marks,
+ * moved only through the reviewed move, and dashboards find both.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as yaml from 'js-yaml';
@@ -10,57 +8,64 @@ import * as yaml from 'js-yaml';
 vi.mock('obsidian', async () => await import('./mocks/obsidian'));
 
 import { App, TFile, createTFile, createTFolder } from './mocks/obsidian';
-import { AIO_STATUS_KEY, aiStatusKey, retargetStatusFilter } from '../src/core/aiStatus';
-import { DEFAULT_SETTINGS, migrateOldSettings } from '../src/core/settings';
+import { aiMarkOf, retargetStatusFilter } from '../src/core/aiStatus';
+import { migrateOldSettings } from '../src/core/settings';
 import { setActiveProtection } from '../src/core/protectedPaths';
 import { readFrontmatterRecord } from '../src/utils/frontmatterKeys';
 import { applyAiStatusMoves, planDashboardMove, planNoteMove, scanAiStatusMoves } from '../src/services/aiStatusMove';
 import { markNoteProcessed } from '../src/services/metadataPostOp';
 import { MigrationService } from '../src/services/migrationService';
 import { DashboardService } from '../src/services/dashboardService';
-import { DEFAULT_BASES_TEMPLATES } from '../src/services/configurationService';
+import { DEFAULT_BASES_TEMPLATES, LEGACY_NOTES_DASHBOARD } from '../src/services/configurationService';
 
-const ON = { aiStatusProperty: 'aio-status' };
+const BOTH = '(status == "processed" || note["aio-status"] == "processed")';
 
 afterEach(() => setActiveProtection(null));
 
-describe('resolver and settings', () => {
-    it('defaults to status, and anything but an explicit opt-in is status', () => {
-        expect(DEFAULT_SETTINGS.aiStatusProperty).toBe('status');
-        expect(aiStatusKey(DEFAULT_SETTINGS)).toBe('status');
-        for (const v of [undefined, null, 'aio_status', 'AIO-STATUS', 1]) expect(aiStatusKey({ aiStatusProperty: v })).toBe('status');
-        expect(aiStatusKey(null)).toBe('status');
-        expect(aiStatusKey(ON)).toBe(AIO_STATUS_KEY);
+describe('the mark and the retired setting', () => {
+    it('reads aio-status first, else a mark still in status, and never the person\'s own word', () => {
+        expect(aiMarkOf({ 'aio-status': 'error', status: 'processed' })).toBe('error');
+        expect(aiMarkOf({ status: 'pending' })).toBe('pending');
+        expect(aiMarkOf({ status: 'active' })).toBeUndefined();
+        expect(aiMarkOf(undefined)).toBeUndefined();
     });
 
-    it('migrateOldSettings coerces an unknown value to status and keeps a valid one', () => {
-        expect((migrateOldSettings({ aiStatusProperty: 'nope' }) as { aiStatusProperty: unknown }).aiStatusProperty).toBe('status');
-        expect((migrateOldSettings({ aiStatusProperty: 'aio-status' }) as { aiStatusProperty: unknown }).aiStatusProperty).toBe('aio-status');
-        expect(migrateOldSettings({})).not.toHaveProperty('aiStatusProperty');
+    it('migrateOldSettings drops the old choice, whatever it was, and is idempotent', () => {
+        for (const aiStatusProperty of ['status', 'aio-status', 'nope']) {
+            const once = migrateOldSettings({ aiStatusProperty });
+            expect(once).not.toHaveProperty('aiStatusProperty');
+            expect(migrateOldSettings(once)).not.toHaveProperty('aiStatusProperty');
+        }
     });
 });
 
 describe('retargetStatusFilter', () => {
-    const text = `filters: 'status == "processed"'\nviews: []\n`;
-
-    it('returns the input untouched with status', () => {
-        expect(retargetStatusFilter(text, 'status')).toBe(text);
+    it('reads both properties, with or without note., and nothing else', () => {
+        expect(retargetStatusFilter(`filters: 'status == "processed"'\nviews: []\n`)).toBe(`filters: '${BOTH}'\nviews: []\n`);
+        expect(retargetStatusFilter('a: note.status != "error" and status=="pending"'))
+            .toBe('a: (status != "error" && note["aio-status"] != "error") and (status=="pending" || note["aio-status"]=="pending")');
+        for (const keep of ['status == "active"', 'my-status == "processed"', 'file.status == "processed"', 'property.status == "processed"', 'xstatus == "processed"', 'note["aio-status"] == "processed"']) {
+            expect(retargetStatusFilter(keep)).toBe(keep);
+        }
     });
 
-    it('retargets each mark comparison, with or without note., and nothing else', () => {
-        expect(retargetStatusFilter(text, 'aio-status')).toBe(`filters: 'note["aio-status"] == "processed"'\nviews: []\n`);
-        expect(retargetStatusFilter('a: note.status != "error" and status=="pending"', 'aio-status'))
-            .toBe('a: note["aio-status"] != "error" and note["aio-status"]=="pending"');
-        for (const keep of ['status == "active"', 'my-status == "processed"', 'file.status == "processed"', 'property.status == "processed"', 'xstatus == "processed"']) {
-            expect(retargetStatusFilter(keep, 'aio-status')).toBe(keep);
-        }
+    it('reads a double-quoted YAML filter too, keeping its escapes', () => {
+        const text = 'filters: "status == \\"processed\\""\n';
+        const out = retargetStatusFilter(text);
+        expect((yaml.load(out) as { filters: string }).filters).toBe(BOTH);
+        expect(retargetStatusFilter(out)).toBe(out);
+    });
+
+    it('run twice changes nothing more', () => {
+        const once = retargetStatusFilter('status == "processed" or status != "error"');
+        expect(retargetStatusFilter(once)).toBe(once);
     });
 });
 
 describe('planNoteMove', () => {
     it('renames the status line in place for an ordinary note, keeping every other byte', () => {
         const plan = planNoteMove('---\ntitle: X\nstatus: processed\nsummary: S\n---\nBody\n');
-        expect(plan).toEqual({ ok: true, value: { next: '---\ntitle: X\naio-status: processed\nsummary: S\n---\nBody\n', mark: 'processed', becomesActive: false } });
+        expect(plan).toEqual({ ok: true, value: { next: '---\ntitle: X\naio-status: processed\nsummary: S\n---\nBody\n', mark: 'processed', becomesActive: false, drops: false } });
         const crlf = planNoteMove('---\r\nstatus: "pending" # ai\r\n---\r\nx');
         expect(crlf.ok && crlf.value.next).toBe('---\r\naio-status: pending # ai\r\n---\r\nx');
     });
@@ -73,20 +78,31 @@ describe('planNoteMove', () => {
         expect(area.ok && area.value.next).toBe('---\naio-role: area\naio-status: error\n---\nx');
     });
 
-    it('refuses a note without a mark, one that already has aio-status, and a mark written as a list', () => {
+    it('a note that already has aio-status only loses the old line', () => {
+        const plan = planNoteMove('---\ntitle: X\nstatus: pending\naio-status: processed\n---\nx');
+        expect(plan.ok && plan.value.next).toBe('---\ntitle: X\naio-status: processed\n---\nx');
+        expect(plan.ok && plan.value.drops).toBe(true);
+        const project = planNoteMove('---\naio-role: project\nstatus: processed\naio-status: processed\n---\nx');
+        expect(project.ok && project.value.next).toBe('---\naio-role: project\nstatus: active\naio-status: processed\n---\nx');
+    });
+
+    it('keeps the old mark when aio-status holds no mark', () => {
+        expect(planNoteMove('---\nstatus: processed\naio-status:\n---\n')).toEqual({ ok: false, error: 'aio-status-exists' });
+    });
+
+    it('refuses a note without a mark, and a mark written as a list', () => {
         expect(planNoteMove('---\nstatus: active\n---\n')).toEqual({ ok: false, error: 'no-ai-status-mark' });
-        expect(planNoteMove('---\nstatus: processed\naio-status: processed\n---\n')).toEqual({ ok: false, error: 'aio-status-exists' });
         expect(planNoteMove('---\nstatus: [processed]\n---\n')).toEqual({ ok: false, error: 'no-ai-status-mark' });
         expect(planNoteMove('no frontmatter')).toEqual({ ok: false, error: 'no-ai-status-mark' });
     });
 });
 
 describe('planDashboardMove', () => {
-    it('retargets the default dashboard filter and keeps it valid YAML', () => {
-        const plan = planDashboardMove(DEFAULT_BASES_TEMPLATES[0].content);
+    it('makes the old default dashboard read both properties and stay valid YAML', () => {
+        const plan = planDashboardMove(LEGACY_NOTES_DASHBOARD);
         expect(plan.ok).toBe(true);
         const doc = yaml.load(plan.ok ? plan.value : '') as { filters: unknown };
-        expect(doc.filters).toBe('note["aio-status"] == "processed"');
+        expect(doc.filters).toBe(BOTH);
     });
 
     it('refuses a dashboard with no mark filter, and one the change would break', () => {
@@ -120,7 +136,8 @@ describe('scan and apply', () => {
             'A/One.md': '---\nstatus: processed\n---\n',
             'A/Two.md': '---\nstatus: active\n---\n',
             'Locked/Three.md': '---\nstatus: processed\n---\n',
-            'Dash.base': DEFAULT_BASES_TEMPLATES[0].content,
+            'Dash.base': LEGACY_NOTES_DASHBOARD,
+            'New.base': DEFAULT_BASES_TEMPLATES[0].content,
             'Other.base': 'filters: \'file.inFolder("A")\'\n',
         });
         const res = await scanAiStatusMoves(w.app);
@@ -139,6 +156,18 @@ describe('scan and apply', () => {
         expect(w.store.get('A/Two.md')).toBe('---\nstatus: pending\n---\nEdited meanwhile\n');
     });
 
+    it('does not write a note that becomes protected while the write is on its way', async () => {
+        const w = world({ 'A/One.md': '---\nstatus: processed\n---\n' });
+        const scan = await scanAiStatusMoves(w.app);
+        w.process.mockImplementationOnce(async (f: TFile, fn: (s: string) => string) => {
+            setActiveProtection(() => ['A']);
+            w.store.set(f.path, fn(w.store.get(f.path) ?? ''));
+        });
+        const res = await applyAiStatusMoves(w.app, scan.ok ? scan.value : []);
+        expect(res.ok && res.value.skipped).toEqual(['A/One.md']);
+        expect(w.store.get('A/One.md')).toBe('---\nstatus: processed\n---\n');
+    });
+
     it('skips a note that became protected after the scan', async () => {
         const w = world({ 'A/One.md': '---\nstatus: processed\n---\n' });
         const scan = await scanAiStatusMoves(w.app);
@@ -149,16 +178,16 @@ describe('scan and apply', () => {
     });
 });
 
-describe('writers with aio-status chosen', () => {
-    function plugin(settings: Record<string, unknown>, fmInitial: Record<string, unknown>) {
+describe('writers', () => {
+    function plugin(fmInitial: Record<string, unknown>) {
         const fm: Record<string, unknown> = { ...fmInitial };
         return {
             fm,
             plugin: {
-                settings: { enableStructuredMetadata: true, autoDetectContentType: false, ...settings },
+                settings: { enableStructuredMetadata: true, autoDetectContentType: false },
                 app: {
                     fileManager: { processFrontMatter: vi.fn(async (_f: TFile, m: (x: Record<string, unknown>) => void) => { m(fm); }) },
-                    vault: { read: vi.fn(async () => 'one two three') },
+                    vault: { read: vi.fn(async () => 'one two three, a long enough line of plain English words here') },
                     metadataCache: { getFileCache: vi.fn(() => ({ frontmatter: { ...fm } })) },
                 },
             } as never,
@@ -166,52 +195,27 @@ describe('writers with aio-status chosen', () => {
     }
     const file = (): TFile => Object.assign(createTFile('P/N.md'), { stat: { mtime: 0 } });
 
-    it('markNoteProcessed writes aio-status on every note, a project included, and never status', async () => {
-        for (const initial of [{}, { status: 'active', 'aio-role': 'project' }, { status: 'draft' }]) {
-            const w = plugin(ON, initial);
-            await markNoteProcessed(w.plugin, file());
-            expect(w.fm['aio-status']).toBe('processed');
-            expect(w.fm.status).toBe((initial as { status?: string }).status);
-        }
-        const err = plugin(ON, { 'aio-status': 'error' });
-        await markNoteProcessed(err.plugin, file());
-        expect(err.fm['aio-status']).toBe('error');
-        const explicit = plugin(ON, {});
-        await markNoteProcessed(explicit.plugin, file(), { status: 'error' });
-        expect(explicit.fm).toMatchObject({ 'aio-status': 'error' });
-        expect(explicit.fm.status).toBeUndefined();
-    });
-
-    it('markNoteProcessed is unchanged with the default', async () => {
-        const w = plugin({}, {});
-        await markNoteProcessed(w.plugin, file());
-        expect(w.fm.status).toBe('processed');
-        expect(w.fm['aio-status']).toBeUndefined();
-    });
-
-    it('Upgrade metadata writes aio-status, leaves status, and counts a mark still in status as upgraded', async () => {
-        const w = plugin(ON, { status: 'active', tags: ['a'] });
+    it('Upgrade metadata writes aio-status only: no status, processed, word_count or language', async () => {
+        const w = plugin({ status: 'active', tags: ['a'] });
         const svc = new MigrationService((w.plugin as { app: never }).app, w.plugin);
         await svc.migrateNote(file(), { overwriteExisting: false, extractSummary: false } as never);
-        expect(w.fm['aio-status']).toBe('processed');
-        expect(w.fm.status).toBe('active');
-        const marked = plugin(ON, { status: 'processed' });
+        expect(w.fm).toEqual({ status: 'active', tags: ['a'], 'aio-status': 'processed' });
+        const marked = plugin({ status: 'processed' });
         const svc2 = new MigrationService((marked.plugin as { app: never }).app, marked.plugin);
         expect(await svc2.migrateNote(file(), { overwriteExisting: false, extractSummary: false } as never)).toBe('skipped');
-        expect(marked.fm['aio-status']).toBeUndefined();
+        expect(marked.fm).toEqual({ status: 'processed' });
     });
 });
 
 describe('dashboard creation', () => {
-    async function create(settings: Record<string, unknown> | undefined): Promise<string> {
+    async function create(content: string): Promise<string> {
         const app = new App();
         let created = '';
         app.vault.getAbstractFileByPath = () => null;
-        app.vault.create = async (path: string, content: string) => { created = content; return createTFile(path); };
-        const template = { ...DEFAULT_BASES_TEMPLATES[0] };
+        app.vault.create = async (path: string, body: string) => { created = body; return createTFile(path); };
         const p = {
-            settings,
-            configService: { getBasesTemplateByName: vi.fn().mockResolvedValue(template) },
+            settings: {},
+            configService: { getBasesTemplateByName: vi.fn().mockResolvedValue({ ...DEFAULT_BASES_TEMPLATES[0], content }) },
             basesService: { isBasesEnabled: vi.fn().mockReturnValue(false) },
         };
         const service = new DashboardService(app as never, p as never);
@@ -219,9 +223,16 @@ describe('dashboard creation', () => {
         return created;
     }
 
-    it('filters on aio-status once chosen, and is byte-identical by default', async () => {
-        const on = yaml.load(await create(ON)) as { filters: unknown };
-        expect(on.filters).toEqual({ and: ['file.inFolder("Projects")', 'note["aio-status"] == "processed"'] });
-        expect(await create({ aiStatusProperty: 'status' })).toBe(await create(undefined));
+    it('finds old and new marks and has no processed column, from the new or the old standard template', async () => {
+        for (const content of [DEFAULT_BASES_TEMPLATES[0].content, LEGACY_NOTES_DASHBOARD.replace(/\n/g, '\r\n')]) {
+            const doc = yaml.load(await create(content)) as { filters: unknown; views: { order: string[] }[] };
+            expect(doc.filters).toEqual({ and: ['file.inFolder("Projects")', BOTH] });
+            expect(doc.views[0].order).toEqual(['file.name', 'summary', 'persona', 'type', 'tags']);
+        }
+    });
+
+    it('leaves the columns of a template the person changed', async () => {
+        const doc = yaml.load(await create(`${LEGACY_NOTES_DASHBOARD}\n      - source`)) as { views: { order: string[] }[] };
+        expect(doc.views[0].order).toContain('processed');
     });
 });

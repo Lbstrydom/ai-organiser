@@ -729,11 +729,6 @@ export interface Translations {
             migrateAction: string;
             migrateActionDesc: string;
             migrateButton: string;
-            aiStatusProperty: string;
-            aiStatusPropertyDesc: string;
-            aiStatusShared: string;
-            aiStatusOwn: string;
-            aiStatusSwitchedNotice: string;
             moveMarksAction: string;
             moveMarksActionDesc: string;
             moveMarksButton: string;
@@ -2331,11 +2326,12 @@ export interface Translations {
             dashboardsIntro: string;
             noteLine: string;
             projectLine: string;
+            dropLine: string;
+            activeLine: string;
             dashboardLine: string;
             apply: string;
             cancel: string;
             done: string;
-            notOptedIn: string;
         };
         migration: {
             title: string;
@@ -4770,6 +4766,17 @@ export interface Translations {
         summaryWaiting: string;
         summaryRefused: string;
         summaryNothing: string;
+    };
+    projectStatus: {
+        label: string;
+        notSet: string;
+        active: string;
+        onHold: string;
+        someday: string;
+        done: string;
+        activeDesc: string;
+        notAskedDesc: string;
+        doneDesc: string;
     };
     rhythm: {
         settingName: string;

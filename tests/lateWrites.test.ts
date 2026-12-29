@@ -77,7 +77,6 @@ describe('the summary of one source', () => {
         // The note that is marked as summarised is that note too, and is not counted by the text of the other one
         for (const [, file, , options] of at.marked) {
             expect(file).toBe(d.files.asked);
-            expect((options as { contentForWordCount?: string }).contentForWordCount).toBeUndefined();
         }
     });
     it('of a web page marks the note it was asked in, with the summary in its properties', async () => {
@@ -86,7 +85,7 @@ describe('the summary of one source', () => {
         at.answer = JSON.stringify({ summary_hook: 'In one line.', body_content: 'THE SUMMARY', suggested_tags: [], content_type: 'research' });
         at.wait = d.turn;
         await summarize(d, SOURCES[0][1]);
-        expect(at.marked).toEqual([[d.plugin, d.files.asked, { summary: 'In one line.', source_url: LINK }, { contentForWordCount: undefined }]]);
+        expect(at.marked).toEqual([[d.plugin, d.files.asked, { summary: 'In one line.', source_url: LINK }]]);
         expect(d.disk.get('asked.md')).toContain('THE SUMMARY');
         expect(d.disk.get('other.md')).toBe(OTHER);
     });

@@ -6,6 +6,7 @@
 import { App, TFile } from 'obsidian';
 import { AIO_META, SUMMARY_HOOK_MAX_LENGTH, ContentType, StatusValue, SourceType } from '../core/constants';
 import { logger } from './logger';
+import { AIO_STATUS_KEY, aiMarkOf } from '../core/aiStatus';
 import { assertWritableActive } from '../core/protectedPaths';
 
 /**
@@ -13,16 +14,12 @@ import { assertWritableActive } from '../core/protectedPaths';
  */
 export interface AIOMetadata {
     [AIO_META.SUMMARY]?: string;
-    [AIO_META.STATUS]?: StatusValue;
-    /** The same mark, kept here instead of `status` once the user opts in (`aiStatusProperty`) */
+    /** The plugin's processing mark. `status` is the person's and is never written from here */
     'aio-status'?: StatusValue;
     [AIO_META.TYPE]?: ContentType;
-    [AIO_META.PROCESSED]?: string;
     [AIO_META.MODEL]?: string;
     [AIO_META.SOURCE]?: SourceType;
     [AIO_META.SOURCE_URL]?: string;
-    [AIO_META.WORD_COUNT]?: number;
-    [AIO_META.LANGUAGE]?: string;
     [AIO_META.PERSONA]?: string;
 }
 
@@ -62,7 +59,7 @@ export async function updateAIOMetadata(
     }
 }
 
-async function saveOpenViews(app: App, file: TFile): Promise<void> {
+export async function saveOpenViews(app: App, file: TFile): Promise<void> {
     for (const leaf of app.workspace?.getLeavesOfType?.('markdown') ?? []) {
         const view = leaf.view as unknown as { file?: TFile | null; save?: () => Promise<void> };
         if (view.file === file && view.save) await view.save();
@@ -70,7 +67,7 @@ async function saveOpenViews(app: App, file: TFile): Promise<void> {
 }
 
 /** An edit made while an open view has not yet read what was written counts as an outside change; waits about a second at most. */
-async function untilViewsShow(app: App, file: TFile): Promise<void> {
+export async function untilViewsShow(app: App, file: TFile): Promise<void> {
     for (const leaf of app.workspace?.getLeavesOfType?.('markdown') ?? []) {
         const view = leaf.view as unknown as { file?: TFile | null; getViewData?: () => string };
         if (view.file !== file || !view.getViewData) continue;
@@ -94,7 +91,7 @@ export function getAIOMetadata(app: App, file: TFile): AIOMetadata | null {
     const metadata: AIOMetadata = {};
     
     // Extract all AIO properties
-    for (const value of Object.values(AIO_META)) {
+    for (const value of [...Object.values(AIO_META), AIO_STATUS_KEY]) {
         const propName = value;
         if (propName in frontmatter) {
             (metadata as Record<string, unknown>)[propName] = frontmatter[propName];
@@ -171,7 +168,7 @@ export function createSummaryHook(fullSummary: string): string {
  */
 export function isAIOProcessed(app: App, file: TFile): boolean {
     const metadata = getAIOMetadata(app, file);
-    return metadata !== null && metadata[AIO_META.STATUS] === 'processed';
+    return aiMarkOf(metadata as Record<string, unknown> | null) === 'processed';
 }
 
 /**
@@ -191,46 +188,6 @@ export function getNotesWithStatus(
         }
         
         const metadata = getAIOMetadata(app, file);
-        return metadata && metadata[AIO_META.STATUS] === status;
+        return aiMarkOf(metadata as Record<string, unknown> | null) === status;
     });
-}
-
-/**
- * Count words in text content
- */
-export function countWords(text: string): number {
-    if (!text || text.trim().length === 0) {
-        return 0;
-    }
-    
-    // Remove frontmatter
-    const withoutFrontmatter = text.replace(/^---[\s\S]*?---\n?/, '');
-    
-    // Remove code blocks
-    const withoutCode = withoutFrontmatter.replace(/```[\s\S]*?```/g, '');
-    
-    // Count words
-    const words = withoutCode.trim().split(/\s+/);
-    return words.filter(w => w.length > 0).length;
-}
-
-/**
- * Detect language from text content (simple heuristic)
- */
-export function detectLanguage(text: string): string {
-    if (!text || text.length < 50) {
-        return 'unknown';
-    }
-    
-    // Very basic detection - count character ranges
-    const cjkRegex = /[\u4e00-\u9fff\u3040-\u309f\u30a0-\u30ff]/g;
-    const cjkMatches = text.match(cjkRegex);
-    const cjkRatio = cjkMatches ? cjkMatches.length / text.length : 0;
-    
-    if (cjkRatio > 0.3) {
-        return 'zh'; // Likely Chinese/Japanese
-    }
-    
-    // Default to English for Latin script
-    return 'en';
 }
