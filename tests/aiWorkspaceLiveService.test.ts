@@ -446,3 +446,64 @@ describe('snapshots', () => {
         expect(seen[0]).toBeGreaterThan(n.value.snapshot.revision);
     });
 });
+
+describe('settings synced from another device', () => {
+    const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+    async function onHere() {
+        const w = world();
+        const svc = new LivePackService(w.env);
+        await turnOn(w, svc);
+        const live = w.settings.aiWorkspaces[ID].live;
+        if (!live) throw new Error('setup');
+        return { w, svc, live };
+    }
+
+    it('an older copy without the record does not make the live pack forgotten', async () => {
+        const { w, svc, live } = await onHere();
+        const before = copy(w.settings.aiWorkspaces[ID]);
+        expect(svc.applySynced({}, [])).toBe(true);
+        expect(w.settings.aiWorkspaces[ID]).toEqual(before);
+        expect(svc.ownedProjects()).toEqual([ID]);
+        expect(live.deviceId).toBe(ME);
+        await svc.reconcile();
+        expect(fs.readFileSync(livePath(), 'utf8')).toContain('project words');
+    });
+
+    it('a record from before it was turned on keeps the approval and takes the rest', async () => {
+        const { w, svc, live } = await onHere();
+        const chats = [{ id: 'c', app: 'claude' as const, name: 'Pkm', url: 'https://claude.ai/project/abc' }];
+        expect(svc.applySynced({ [ID]: { ...emptyWorkspace(ID), chats } }, [])).toBe(true);
+        expect(w.settings.aiWorkspaces[ID]).toMatchObject({ chats, live });
+        expect(svc.applySynced({ [ID]: { ...emptyWorkspace(ID), live: { ...live, generation: live.generation - 1 } } }, [])).toBe(true);
+        expect(w.settings.aiWorkspaces[ID].live).toEqual(live);
+    });
+
+    it('a turn-off asked for on another device still ends it, with or without the record', async () => {
+        for (const withRecord of [true, false]) {
+            const { w, svc, live } = await onHere();
+            const request = { aioId: ID, deviceId: ME, folder: live.folder, fileName: live.fileName, projectName: 'Pkm', requestedAt: '2026-12-29T10:00:00.000Z' };
+            svc.applySynced(withRecord ? { [ID]: emptyWorkspace(ID) } : {}, [request]);
+            expect(w.settings.aiWorkspaces[ID].live).toBeUndefined();
+            await svc.reconcile();
+            expect(fs.readFileSync(livePath(), 'utf8')).not.toContain('project words');
+        }
+    });
+
+    it('a turn-off still waiting here is not lost to an older copy', async () => {
+        const { w, svc, live } = await onHere();
+        const before = copy(w.settings.aiWorkspaces);
+        w.settings.aiWorkspaceLiveRevocations = [{ aioId: ID, deviceId: ME, folder: live.folder, fileName: live.fileName, projectName: 'Pkm', requestedAt: '' }];
+        delete w.settings.aiWorkspaces[ID].live;
+        svc.applySynced({ [ID]: { ...before[ID], live: undefined } }, []);
+        expect(w.settings.aiWorkspaceLiveRevocations).toHaveLength(1);
+    });
+
+    it('the same settings, and packs written by another computer, are taken as they come', async () => {
+        const { w, svc, live } = await onHere();
+        expect(svc.applySynced(copy(w.settings.aiWorkspaces), [])).toBe(false);
+        w.settings.aiWorkspaces[ID].live = { ...live, deviceId: THEM };
+        const synced = { [ID]: emptyWorkspace(ID) };
+        expect(svc.applySynced(synced, [])).toBe(false);
+        expect(w.settings.aiWorkspaces[ID].live).toBeUndefined();
+    });
+});

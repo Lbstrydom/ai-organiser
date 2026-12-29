@@ -190,3 +190,31 @@ export function normaliseWorkspaces(raw: unknown): Record<string, WorkspaceRecor
 export function withPack(record: WorkspaceRecord, pack: PackEntry): WorkspaceRecord {
     return { ...record, packs: [...record.packs.filter((p) => p.id !== pack.id), pack].slice(-MAX_PACKS_KEPT) };
 }
+
+/**
+ * Settings synced from another device, joined with the records here. The other device may have saved a copy from before a live pack
+ * was turned on, and no code ever deletes a record, so a missing one is old data and never a request: it is kept. A live pack this
+ * computer writes ends only through a revocation, which every turn-off stores; without one, an approval that is absent or of an
+ * earlier generation is old data too. Everything else is taken from the synced settings.
+ */
+export function mergeSyncedWorkspaces(
+    mine: Record<string, WorkspaceRecord>,
+    synced: Record<string, WorkspaceRecord>,
+    revocations: readonly PendingRevocation[],
+    thisDevice: string,
+): Record<string, WorkspaceRecord> {
+    const out = { ...synced };
+    for (const [id, own] of Object.entries(mine)) {
+        const other = synced[id];
+        const live = own.live;
+        const revoked = live !== undefined && revocations.some((r) => r.aioId === id && r.folder === live.folder && r.fileName === live.fileName);
+        if (!other) {
+            out[id] = own;
+            if (revoked) { out[id] = { ...own }; delete out[id].live; }
+            continue;
+        }
+        if (!live || revoked || live.deviceId !== thisDevice) continue;
+        if (!other.live || (other.live.deviceId === thisDevice && other.live.generation < live.generation)) out[id] = { ...other, live };
+    }
+    return out;
+}
