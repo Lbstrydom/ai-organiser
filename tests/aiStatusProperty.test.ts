@@ -156,6 +156,18 @@ describe('scan and apply', () => {
         expect(w.store.get('A/Two.md')).toBe('---\nstatus: pending\n---\nEdited meanwhile\n');
     });
 
+    it('does not write a note that becomes protected while the write is on its way', async () => {
+        const w = world({ 'A/One.md': '---\nstatus: processed\n---\n' });
+        const scan = await scanAiStatusMoves(w.app);
+        w.process.mockImplementationOnce(async (f: TFile, fn: (s: string) => string) => {
+            setActiveProtection(() => ['A']);
+            w.store.set(f.path, fn(w.store.get(f.path) ?? ''));
+        });
+        const res = await applyAiStatusMoves(w.app, scan.ok ? scan.value : []);
+        expect(res.ok && res.value.skipped).toEqual(['A/One.md']);
+        expect(w.store.get('A/One.md')).toBe('---\nstatus: processed\n---\n');
+    });
+
     it('skips a note that became protected after the scan', async () => {
         const w = world({ 'A/One.md': '---\nstatus: processed\n---\n' });
         const scan = await scanAiStatusMoves(w.app);

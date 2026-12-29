@@ -108,7 +108,8 @@ export async function applyAiStatusMoves(app: App, items: readonly AiStatusMoveI
         if (!assertWritableActive('modify', file.path).ok) { summary.skipped.push(item.path); continue; }
         try {
             await app.vault.process(file, (current) => {
-                if (current !== item.baseline) throw new Error(CHANGED);
+                // Changed, or moved into a protected folder while this waited: left as it is
+                if (current !== item.baseline || !assertWritableActive('modify', file.path).ok) throw new Error(CHANGED);
                 return item.next;
             });
             summary.moved.push(item.path);
