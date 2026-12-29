@@ -36,6 +36,7 @@ describe('the write', () => {
         expect(withStatus('---\naio-role: project\n---\nB', 'done')).toBe('---\naio-role: project\nstatus: done\n---\nB');
         expect(withStatus('---\nk: "keep"\nstatus:\nz: 1\n---\n', 'done')).toBe('---\nk: "keep"\nstatus: done\nz: 1\n---\n');
         expect(withStatus('---\r\nstatus:\r\n  - a\r\n  - b\r\nk: "keep"\r\n---\r\n', 'done')).toBe('---\r\nstatus: done\r\nk: "keep"\r\n---\r\n');
+        expect(withStatus('---\nstatus:\n  - a\n\n  - b\n\nk: "keep" # mine\n---\n', 'done')).toBe('---\nstatus: done\n\nk: "keep" # mine\n---\n');
         expect(withStatus('---\n"status": [a]\n---\n', 'done')).toBeNull();
     });
 

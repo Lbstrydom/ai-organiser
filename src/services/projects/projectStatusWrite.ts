@@ -26,7 +26,8 @@ function overEmptyOrList(text: string, status: string): string | null {
     const at = lines.findIndex((l, i) => i > 0 && i < close && /^status[ \t]*:/.test(l));
     if (!before || at === -1) return null;
     let end = at + 1;
-    while (end < close && /^(?:[ \t]+\S|-(?:\s|$))/.test(lines[end])) end++;
+    // A blank line inside the list belongs to it; one after it does not
+    for (let i = end; i < close && /^(?:[ \t]|-(?:\s|$)|\r?$)/.test(lines[i]); i++) if (lines[i].trim() !== '') end = i + 1;
     lines.splice(at, end - at, `status: ${yamlScalar(status)}${lines[at].endsWith('\r') ? '\r' : ''}`);
     const out = lines.join('\n');
     const after = readFrontmatterRecord(out);

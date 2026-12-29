@@ -11402,10 +11402,8 @@ button.ai-organiser-scribe-found {
     border-radius: var(--radius-l) var(--radius-l) 0 0;
 }
 
-.ai-organiser-project-status-layer.ai-organiser-project-status-layer-sheet button.ai-organiser-project-status-choice {
-    height: auto;
+.ai-organiser-project-status-layer-sheet button.ai-organiser-project-status-choice {
     flex-shrink: 0;
-    min-height: 48px;
 }
 
 .ai-organiser-project-status-menu-title {
