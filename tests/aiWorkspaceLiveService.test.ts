@@ -7,9 +7,10 @@ import { DEFAULT_SETTINGS, type AIOrganiserSettings } from '../src/core/settings
 import { ok, err } from '../src/core/result';
 import { LivePackService, type LiveEnv } from '../src/services/aiWorkspaces/livePackService';
 import type { IntentJournal, LiveDeps, LiveIntent } from '../src/services/aiWorkspaces/liveFileWriter';
+import { localStorageMemory } from '../src/services/aiWorkspaces/liveMemory';
 import type { PackInput, PackNote } from '../src/services/aiWorkspaces/contextPack';
 import type { PackNotes } from '../src/services/aiWorkspaces/workspaceService';
-import { emptyWorkspace } from '../src/services/aiWorkspaces/workspaceRecord';
+import { emptyWorkspace, type WorkspaceRecord } from '../src/services/aiWorkspaces/workspaceRecord';
 
 const ID = '3f2b8f4e-1c2d-4e5f-8a6b-7c8d9e0f1a2b';
 const ME = '11111111-1111-4111-8111-111111111111';
@@ -44,6 +45,8 @@ function world(): World {
     const device = { value: ME };
     const map = new Map<string, LiveIntent>();
     const journal: IntentJournal = { get: (d) => map.get(d) ?? null, set: (d, i) => { map.set(d, i); }, clear: (d) => { map.delete(d); }, all: () => [...map.entries()] };
+    const stored = new Map<string, string>();
+    const memory = localStorageMemory((k) => JSON.parse(stored.get(k) ?? 'null') as unknown, (k, v) => { stored.set(k, JSON.stringify(v)); });
     const w: World = { settings, notes, shared, policy, device, journal, hooks: {}, saves: 0, env: undefined as unknown as LiveEnv };
     w.env = {
         settings: () => settings,
@@ -72,6 +75,7 @@ function world(): World {
         deps: () => deps,
         vaultBase: () => vault,
         journal,
+        memory,
         now: () => new Date('2026-11-07T10:00:00.000Z'),
     };
     return w;
@@ -505,5 +509,84 @@ describe('settings synced from another device', () => {
         const synced = { [ID]: emptyWorkspace(ID) };
         expect(svc.applySynced(synced, [])).toBe(false);
         expect(w.settings.aiWorkspaces[ID].live).toBeUndefined();
+    });
+});
+
+describe('an older settings file put in place while Obsidian was closed', () => {
+    const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+    async function onThenSaved() {
+        const w = world();
+        const svc = new LivePackService(w.env);
+        await turnOn(w, svc);
+        svc.remember(); // as after every settings save
+        return { w, svc, saved: copy(w.settings.aiWorkspaces) };
+    }
+
+    it('the live pack stays on, with or without the record in the older file', async () => {
+        for (const older of [{}, { [ID]: emptyWorkspace(ID) }] as Record<string, WorkspaceRecord>[]) {
+            const { w, saved } = await onThenSaved();
+            w.settings.aiWorkspaces = copy(older);
+            const next = new LivePackService(w.env);
+            expect(next.recall()).toBe(true);
+            expect(w.settings.aiWorkspaces[ID].live).toEqual(saved[ID].live);
+            w.notes.set('P/Pkm.md', '# Pkm\n\nnewer words\n');
+            await next.refresh(ID, { force: true });
+            expect(fs.readFileSync(livePath(), 'utf8')).toContain('newer words');
+        }
+    });
+
+    it('one turned off here is not turned on again, at start-up or while running', async () => {
+        const { w, svc, saved } = await onThenSaved();
+        w.env.saveConsent = async () => { throw new Error('disk'); }; // even when the turn-off could not be saved
+        await svc.turnOff(ID);
+        expect(w.settings.aiWorkspaceLiveRevocations).toHaveLength(0);
+        w.settings.aiWorkspaces = copy(saved);
+        const next = new LivePackService(w.env);
+        expect(next.recall()).toBe(true);
+        expect(w.settings.aiWorkspaces[ID].live).toBeUndefined();
+        expect(next.applySynced(copy(saved), [])).toBe(true);
+        expect(w.settings.aiWorkspaces[ID].live).toBeUndefined();
+    });
+
+    it('a turn-off asked for on another device while closed is carried out, and stays', async () => {
+        const { w, saved } = await onThenSaved();
+        const live = saved[ID].live;
+        if (!live) throw new Error('setup');
+        w.settings.aiWorkspaces = { [ID]: emptyWorkspace(ID) };
+        w.settings.aiWorkspaceLiveRevocations = [{ aioId: ID, deviceId: ME, folder: live.folder, fileName: live.fileName, projectName: 'Pkm', requestedAt: '' }];
+        const next = new LivePackService(w.env);
+        next.recall();
+        await next.reconcile();
+        expect(fs.readFileSync(livePath(), 'utf8')).not.toContain('project words');
+        expect(new LivePackService(w.env).recall()).toBe(false);
+        expect(w.settings.aiWorkspaces[ID].live).toBeUndefined();
+    });
+
+    it('turning it on again after a turn-off holds against the first approval', async () => {
+        const { w, svc, saved } = await onThenSaved();
+        await svc.turnOff(ID);
+        w.env.now = () => new Date('2026-11-08T10:00:00.000Z');
+        await turnOn(w, svc);
+        svc.remember();
+        const second = copy(w.settings.aiWorkspaces[ID].live);
+        w.settings.aiWorkspaces = copy(saved);
+        new LivePackService(w.env).recall();
+        expect(w.settings.aiWorkspaces[ID].live).toEqual(second);
+    });
+
+    it('changes nothing when the file is up to date, on another computer, or without any live pack', async () => {
+        const { w, saved } = await onThenSaved();
+        expect(new LivePackService(w.env).recall()).toBe(false);
+        expect(w.settings.aiWorkspaces).toEqual(saved);
+        const other = world();
+        other.device.value = THEM;
+        other.settings.aiWorkspaces = copy(saved);
+        expect(new LivePackService(other.env).recall()).toBe(false);
+        expect(other.settings.aiWorkspaces).toEqual(saved);
+        const none = world();
+        let writes = 0;
+        none.env.memory = { load: () => ({ on: {}, ended: {} }), save: () => { writes++; } };
+        expect(new LivePackService(none.env).recall()).toBe(false);
+        expect(writes).toBe(0);
     });
 });

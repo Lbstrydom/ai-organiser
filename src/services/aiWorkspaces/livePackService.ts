@@ -16,6 +16,7 @@ import type { PackInput } from './contextPack';
 import { packSha256 } from './contextPack';
 import { buildLivePack, buildLiveStub, type LiveBuild } from './livePack';
 import { checkLiveFolder, liveFileName, verifyLiveFile, writeLiveFile, type IntentJournal, type LiveDeps, type LiveTarget } from './liveFileWriter';
+import { dropEnded, rememberLive, type LiveMemoryStore } from './liveMemory';
 import type { LiveStatus } from './liveStatus';
 import { stripWorkspaceBlock } from './workspaceBlock';
 import type { PackNotes } from './workspaceService';
@@ -36,6 +37,8 @@ export interface LiveEnv {
     deps(): LiveDeps | null;
     vaultBase(): string | null;
     journal: IntentJournal;
+    /** Kept on this computer, never synced */
+    memory: LiveMemoryStore;
     now(): Date;
 }
 
@@ -162,9 +165,31 @@ export class LivePackService {
         const s = this.env.settings();
         const me = this.env.deviceId();
         s.aiWorkspaceLiveRevocations = normaliseRevocations([...revocations, ...s.aiWorkspaceLiveRevocations.filter((r) => r.deviceId === me)]);
-        const merged = mergeSyncedWorkspaces(s.aiWorkspaces, synced, s.aiWorkspaceLiveRevocations, me);
+        const merged = dropEnded(mergeSyncedWorkspaces(s.aiWorkspaces, synced, s.aiWorkspaceLiveRevocations, me), this.env.memory.load().ended, me);
         s.aiWorkspaces = merged;
+        this.remember();
         return Object.keys(merged).some((id) => merged[id] !== synced[id]);
+    }
+
+    /**
+     * At start-up, before anything reads or saves the settings: an older file may have been synced while Obsidian was closed. True when
+     * the settings were corrected and must be saved.
+     */
+    recall(): boolean {
+        const s = this.env.settings();
+        const me = this.env.deviceId();
+        const memory = this.env.memory.load();
+        const loaded = s.aiWorkspaces;
+        s.aiWorkspaces = dropEnded(mergeSyncedWorkspaces(memory.on, loaded, s.aiWorkspaceLiveRevocations, me), memory.ended, me);
+        this.remember();
+        return Object.keys(s.aiWorkspaces).some((id) => s.aiWorkspaces[id] !== loaded[id]);
+    }
+
+    /** Keep on this computer which live packs it writes. After every change of the consent here, and never before `recall`. */
+    remember(): void {
+        const before = this.env.memory.load();
+        const after = rememberLive(before, this.env.settings().aiWorkspaces, this.env.deviceId());
+        if (JSON.stringify(after) !== JSON.stringify(before)) this.env.memory.save(after);
     }
 
     /** Run a job in the live pack queue (for settings applied from another device, so they never interleave with a consent change). */
@@ -456,6 +481,8 @@ export class LivePackService {
             const ended: WorkspaceRecord = { ...record };
             delete ended.live;
             s.aiWorkspaces = { ...s.aiWorkspaces, [aioId]: ended };
+            // At once: were the settings not saved, the next start must still not turn it on again.
+            this.remember();
         }
         s.aiWorkspaceLiveStatus = { ...s.aiWorkspaceLiveStatus, [aioId]: { ...this.status(aioId), state: 'revoking' } };
         this.bumpEpoch();
