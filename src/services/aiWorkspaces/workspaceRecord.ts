@@ -191,11 +191,17 @@ export function withPack(record: WorkspaceRecord, pack: PackEntry): WorkspaceRec
     return { ...record, packs: [...record.packs.filter((p) => p.id !== pack.id), pack].slice(-MAX_PACKS_KEPT) };
 }
 
+/** The time decides, because the generation starts again after a turn-off; it only settles two approvals of the same moment. */
+function isOlder(a: LiveApproval, b: LiveApproval): boolean {
+    const diff = Date.parse(a.approvedAt) - Date.parse(b.approvedAt);
+    return diff < 0 || (diff === 0 && a.generation < b.generation);
+}
+
 /**
  * Settings synced from another device, joined with the records here. The other device may have saved a copy from before a live pack
  * was turned on, and no code ever deletes a record, so a missing one is old data and never a request: it is kept. A live pack this
- * computer writes ends only through a revocation, which every turn-off stores; without one, an approval that is absent or of an
- * earlier generation is old data too. Everything else is taken from the synced settings.
+ * computer writes ends only through a revocation, which every turn-off stores; without one, an approval that is absent or was
+ * given earlier is old data too. Everything else is taken from the synced settings.
  */
 export function mergeSyncedWorkspaces(
     mine: Record<string, WorkspaceRecord>,
@@ -214,7 +220,7 @@ export function mergeSyncedWorkspaces(
             continue;
         }
         if (!live || revoked || live.deviceId !== thisDevice) continue;
-        if (!other.live || (other.live.deviceId === thisDevice && other.live.generation < live.generation)) out[id] = { ...other, live };
+        if (!other.live || (other.live.deviceId === thisDevice && isOlder(other.live, live))) out[id] = { ...other, live };
     }
     return out;
 }

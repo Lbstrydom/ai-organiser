@@ -12,6 +12,7 @@ import { checkMountFolderWithin } from '../offload/localMount';
 import { deviceId } from '../operations/operationIndex';
 import { sharePolicyRevision } from './aiShareScope';
 import { liveDeps, localStorageJournal } from './liveFileWriter';
+import { localStorageMemory } from './liveMemory';
 import { LivePackScheduler } from './livePackScheduler';
 import { LivePackService, type LiveEnv } from './livePackService';
 import { aiWorkspacesActive, collectPackNotes, packInputFor } from './workspaceService';
@@ -35,6 +36,7 @@ export function liveEnv(plugin: AIOrganiserPlugin): LiveEnv {
         deps: () => liveDeps(),
         vaultBase: () => vaultBase(plugin),
         journal: localStorageJournal((k) => plugin.app.loadLocalStorage(k) as unknown, (k, v) => plugin.app.saveLocalStorage(k, v)),
+        memory: localStorageMemory((k) => plugin.app.loadLocalStorage(k) as unknown, (k, v) => plugin.app.saveLocalStorage(k, v)),
         now: () => new Date(),
     };
 }
@@ -43,13 +45,16 @@ export class LivePackRuntime {
     readonly service: LivePackService;
     private scheduler: LivePackScheduler | null = null;
     private readonly refs: EventRef[] = [];
+    private readonly corrected: boolean;
 
     constructor(private readonly plugin: AIOrganiserPlugin) {
         this.service = new LivePackService(liveEnv(plugin));
+        this.corrected = this.service.recall();
     }
 
     /** At layout ready: finish pending revocations (feature on or off), then watch the live packs while the feature is on. */
     start(): void {
+        if (this.corrected) void saveSettingsData(this.plugin, this.plugin.settings).catch((e: unknown) => logger.warn('AiWorkspaces', 'Could not save the live packs kept on this computer', e));
         void this.service.reconcile().then((r) => {
             if (r.errors.length > 0) logger.warn('AiWorkspaces', `Live pack stubs still pending: ${r.errors.map((e) => e.error).join(', ')}`);
         });
@@ -88,6 +93,7 @@ export class LivePackRuntime {
 
     /** After a settings save (or a synced change): re-check the policy of every live pack here and what they watch. */
     afterSave(): void {
+        this.service.remember();
         this.service.checkPolicyAll();
         this.scheduler?.resync();
     }
