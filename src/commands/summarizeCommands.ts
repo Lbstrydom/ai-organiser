@@ -1233,12 +1233,11 @@ async function handlePdfSummarization(
     // Only skip metadata if user actively chose NOT to insert (copy/discard)
     if (action && action !== 'cursor') return false;
 
-    // The words are counted in the editor: what was just inserted may not be saved yet
     if (personaId) {
         await tracked(plugin, into, () => markNoteProcessed(plugin, into.file, {
             summary: createSummaryHook(result.body),
             source_url: result.pdfContent.filePath,
-        }, { contentForWordCount: into.openText() }));
+        }));
     }
     return true;
 }
@@ -1870,12 +1869,11 @@ async function handleYouTubeSummarization(
         const insertAction = await insertYouTubeSummary(into, summary, videoInfo, plugin, transcriptPath, true);
         if (insertAction !== 'cursor') return false;
 
-        // The words are counted in the editor: what was just inserted may not be saved yet
         if (personaId && videoInfo) {
             await tracked(plugin, into, () => markNoteProcessed(plugin, into.file, {
                 summary: createSummaryHook(summary),
                 source_url: url,
-            }, { contentForWordCount: into.openText() }));
+            }));
         }
 
         say(`YouTube video summarized: ${videoInfo?.title?.substring(0, 40) || 'video'}...`);
@@ -2004,11 +2002,10 @@ async function summarizeAndInsert(
 
                     if (action !== 'cursor') return { success: false };
 
-                    // The words are counted in the editor: what was just inserted may not be saved yet
                     await tracked(plugin, into, () => markNoteProcessed(plugin, into.file, {
                         summary: structured.summary_hook,
                         source_url: webContent.url,
-                    }, { contentForWordCount: into.openText() }));
+                    }));
                     return { success: true };
                 } else {
                     // Structured parsing failed or returned raw JSON as body_content.

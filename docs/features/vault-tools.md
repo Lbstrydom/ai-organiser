@@ -17,7 +17,7 @@ See docs/bases_integration.md (`docs/bases_integration.md` — removed) for comp
 ### Overview
 
 The Bases integration enables structured metadata and dashboard generation for seamless integration with the Obsidian Bases plugin. This allows users to:
-- Auto-populate 10 metadata properties during AI operations
+- Auto-populate metadata properties during AI operations
 - Migrate existing notes to the new metadata format
 - Generate dashboard views with 5 built-in templates
 - Query and organize notes using Bases' powerful filtering system
@@ -27,7 +27,7 @@ The Bases integration enables structured metadata and dashboard generation for s
 **Metadata Namespace** ([src/core/constants.ts](../../src/core/constants.ts))
 - `AIO_META` object: Simple, user-friendly property names (no prefix)
 - Core properties: `summary`, `source_url` (minimal set used by default)
-- Additional properties available: `status`, `type`, `processed`, `model`, `source`, `word_count`, `language`, `persona`
+- Additional properties available: `type`, `model`, `source`, `persona`; the AI's mark is `aio-status`
 - Type definitions: `ContentType`, `StatusValue`, `SourceType` enums
 - `SUMMARY_HOOK_MAX_LENGTH = 280` (optimized for Bases preview pane)
 
@@ -36,7 +36,6 @@ The Bases integration enables structured metadata and dashboard generation for s
 - `getAIOMetadata(app, file)`: Read all AI Organiser metadata properties
 - `createSummaryHook(summary)`: Truncate to 280 chars at sentence boundaries
 - `isAIOProcessed(app, file)`: Check processing status
-- `countWords(content)` and `detectLanguage(content)`: Auto-population helpers
 
 **Structured Prompts** ([src/services/prompts/structuredPrompts.ts](../../src/services/prompts/structuredPrompts.ts))
 - `StructuredSummaryResponse` interface: 5 fields (summary_hook, body_content, suggested_tags, content_type, detected_language)
@@ -109,20 +108,18 @@ The Bases integration enables structured metadata and dashboard generation for s
 - Migration action button (icon: database): Calls `upgrade-metadata` command
 - Dashboard creation via right-click folder context menu
 
-### Where the AI's processing mark is kept (`aiStatusProperty`, opt-in)
+### Where the AI's processing mark is kept (`aio-status`)
 
-The mark (`processed` / `pending` / `error`) used to share the `status` property with projects and the user's own statuses. `aiStatusProperty` is `'status'` by default. That is the old behaviour, unchanged byte for byte, and it stays the default for every install. `'aio-status'` is opt-in and moves the mark to a property only the plugin writes.
+The mark (`processed` / `pending` / `error`) is written to `aio-status` only. `status` belongs to the person (project statuses, their own words). The earlier `aiStatusProperty` choice is retired; `migrateOldSettings` deletes it.
 
-- **One resolver.** `aiStatusKey(settings)` (`src/core/aiStatus.ts`) returns `aio-status` only for an explicit opt-in. Anything else returns `status`, and `migrateOldSettings` coerces an unknown value back to `status`. Each writer and reader that needs the mark asks it: `markNoteProcessed`, `MigrationService` (Upgrade metadata and its "already upgraded" check) and `DashboardService.createDashboard`.
-- **On:** the mark goes to `aio-status` on every note, adopted projects included, and `status` is never written. A caller's explicit `status` patch follows the mark into `aio-status`. Upgrade metadata counts a note as upgraded when it has `aio-status`, or a mark still in `status` (so the mark is never duplicated). New dashboards get `note["aio-status"] == "processed"` through `retargetStatusFilter`, because Bases reads a hyphenated name only through `note[...]`. Templates and the config guide keep their text, and the retarget happens when a dashboard is created.
-- **Off:** `retargetStatusFilter` returns its input, and the default-off paths are pinned by tests (`tests/aiStatusProperty.test.ts`, `tests/baseSchema.test.ts`).
-- **Moving existing marks** (`move-ai-status-marks`, also a **Review** button that shows only while `aio-status` is chosen). Nothing moves on a setting change or on load. Switching only shows a notice.
-  - `scanAiStatusMoves` reads and lists every note whose `status` is a mark, and every `.base` whose filter compares `status` / `note.status` with a mark. Protected folders are left out.
-  - `AiStatusMoveModal` groups them by folder with a checkbox per item and per folder. Everything starts ticked, and nothing is written until **Apply**.
-  - Each note is one line-level edit (`planNoteMove`): `status: processed` becomes `aio-status: processed` in place, keeping comments, CRLF and every other byte (`renameFrontmatterScalarKey`). An adopted project instead becomes `status: active` and gains `aio-status`. A mark written as a list or block, or a note that already has `aio-status`, is not listed.
-  - A dashboard has only its filter text retargeted (`planDashboardMove`). It is refused if the result would not parse, for example inside a YAML flow list.
-  - `applyAiStatusMoves` re-checks protection and writes with `vault.process` only when the file still equals the scanned text. A file changed since the scan is skipped and counted, never forced.
-- Switching back to `status` sends new marks to `status` again and leaves existing `aio-status` values where they are.
+- **Reading.** `aiMarkOf(frontmatter)` (`src/core/aiStatus.ts`) is `aio-status`, else a mark still in `status`, so notes from before stay understood (`markNoteProcessed`, Upgrade metadata's "already upgraded" check).
+- **Dashboards find both.** `retargetStatusFilter` turns `status == "processed"` into `(status == "processed" || note["aio-status"] == "processed")` (`!=` joins with `&&`); running it twice changes nothing. It runs when a dashboard is created and in the reviewed move. An existing `.base` is changed only there. Bases reads a hyphenated name only through `note[...]`.
+- **Moving old marks** (`move-ai-status-marks`, and the **Review** button under Note properties and dashboards). Nothing moves on update or at start.
+  - `scanAiStatusMoves` lists every note whose `status` is a mark and every `.base` whose filter reads `status` alone; protected folders are left out. `AiStatusMoveModal` shows them with checkboxes, and nothing is written until **Apply**.
+  - Each note is one line-level edit (`planNoteMove`): `status: processed` becomes `aio-status: processed` in place; a note that already has `aio-status` only loses the old line; an adopted project becomes `status: active`. A mark written as a list or block is not listed.
+  - `applyAiStatusMoves` re-checks protection and writes only when the file still equals the scanned text.
+- **Fields no longer added:** `processed`, `word_count`, `language` (values already in notes stay; a transcript note keeps its `language`, which its reader needs). The standard Notes Dashboard has no `processed` column, and the unedited older standard template in the config folder is read as the new one.
+- **Hidden rows.** `styles.css` hides `aio-*` rows in the Properties view, except `aio-later` (the person's return date). The text of the note is unchanged.
 
 ### Summarization Integration
 

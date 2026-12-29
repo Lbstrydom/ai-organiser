@@ -6,15 +6,11 @@
 import { assertWritableActive } from '../core/protectedPaths';
 import { toModelText } from '../utils/excalidrawContent';
 import { App, TFile, TFolder } from 'obsidian';
-import { AIO_META, ContentType, isAiProcessingMark } from '../core/constants';
-import { AIO_ROLE_KEY } from './projects/projectIndex';
-import { AIO_STATUS_KEY, aiStatusKey } from '../core/aiStatus';
+import { AIO_META, ContentType } from '../core/constants';
+import { AIO_STATUS_KEY, aiMarkOf } from '../core/aiStatus';
 import { 
     updateAIOMetadata, 
-    createSummaryHook, 
-    getAIOMetadata,
-    countWords,
-    detectLanguage 
+    createSummaryHook
 } from '../utils/frontmatterUtils';
 import type AIOrganiserPlugin from '../main';
 import { logger } from '../utils/logger';
@@ -65,17 +61,9 @@ export class MigrationService {
     /**
      * Analyze migration scope - count notes needing migration
      */
-    /**
-     * A note counts as upgraded when it carries a status. With `aio-status` chosen, that is its `aio-status`, or a mark
-     * still in `status` (moved by "Move AI status marks", never duplicated here).
-     */
+    /** A note counts as upgraded when it carries the AI's mark, in `aio-status` or still in `status`. */
     private isMigrated(file: TFile): boolean {
-        if (aiStatusKey(this.plugin.settings) === AIO_STATUS_KEY) {
-            const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
-            return !!fm && (!!fm[AIO_STATUS_KEY] || isAiProcessingMark(fm[AIO_META.STATUS]));
-        }
-        const metadata = getAIOMetadata(this.app, file);
-        return !!(metadata && metadata[AIO_META.STATUS]);
+        return aiMarkOf(this.app.metadataCache.getFileCache(file)?.frontmatter) !== undefined;
     }
 
     public analyzeMigrationScope(folder?: TFolder): MigrationScope {
@@ -131,41 +119,14 @@ export class MigrationService {
                 }
             }
             
-            // Set status based on existing tags or processing, but only over no status or the plugin's own mark: a user's
-            // status (a project's `active`, a `draft`) and any adopted project, area or container keep theirs, even when
-            // "Overwrite existing metadata" is on.
-            // Opted in to `aio-status`: the mark goes there, the plugin's own property, and `status` is never touched.
-            const statusKey = aiStatusKey(this.plugin.settings);
-            if (statusKey === AIO_STATUS_KEY) {
-                metadata[AIO_STATUS_KEY] = this.determineStatus(file, frontmatter);
-            } else {
-                const existingStatus: unknown = frontmatter?.[AIO_META.STATUS];
-                const userOwnsStatus = (existingStatus !== undefined && existingStatus !== null && !isAiProcessingMark(existingStatus))
-                    || (!!frontmatter && Object.hasOwn(frontmatter, AIO_ROLE_KEY));
-                if (!userOwnsStatus) metadata[AIO_META.STATUS] = this.determineStatus(file, frontmatter);
-            }
+            // The mark goes to the plugin's own property; `status` is the person's and is never written.
+            metadata[AIO_STATUS_KEY] = this.determineStatus(file, frontmatter);
 
             // Auto-detect content type if enabled
             if (this.plugin.settings.autoDetectContentType) {
                 metadata[AIO_META.TYPE] = this.detectContentType(content, frontmatter);
             }
 
-            // Set processed timestamp for already-processed notes
-            if (metadata[statusKey] === 'processed') {
-                metadata[AIO_META.PROCESSED] = file.stat.mtime 
-                    ? new Date(file.stat.mtime).toISOString()
-                    : new Date().toISOString();
-            }
-            
-            // Add word count
-            metadata[AIO_META.WORD_COUNT] = countWords(content);
-            
-            // Detect language
-            const detectedLang = detectLanguage(content);
-            if (detectedLang !== 'unknown') {
-                metadata[AIO_META.LANGUAGE] = detectedLang;
-            }
-            
             // Update frontmatter
             if (await updateAIOMetadata(this.app, file, metadata)) return 'updated';
             // A protected note is left alone, not failed.

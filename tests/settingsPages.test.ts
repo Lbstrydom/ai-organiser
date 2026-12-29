@@ -91,7 +91,8 @@ describe('nothing is lost', () => {
         const lost = Object.entries(before).flatMap(([id, rows]) => rows.filter((row) => !now[id]?.includes(row) && !now[id]?.includes(names.get(row)!)).map((row) => `${id}: ${row}`));
         // The headings are made with their first entry now, for everybody. The other is a line without a control: it only said that the brand has a section
         // of its own. The search still answers to its name.
-        expect(lost).toEqual(['tagging: Add note sections', 'sub-pres-models: Brand guidelines path']);
+        // Retired: the AI mark is always kept in aio-status, so there is nothing to choose.
+        expect(lost).toEqual(['tagging: Add note sections', 'sub-pres-models: Brand guidelines path', "sub-bases: Where the AI's processing mark is kept"]);
     }, 60000);
 
     it('every row that is put behind "More options" is drawn under that name', async () => {

@@ -434,7 +434,21 @@ export const DEFAULT_BASES_TEMPLATES: BasesTemplate[] = [
         description: 'All AI-processed notes in this folder',
         fileName: 'Notes Dashboard.base',
         category: 'default',
-        content: `filters: 'status == "processed"'
+        content: `filters: '(status == "processed" || note["aio-status"] == "processed")'
+views:
+  - type: table
+    name: Notes Dashboard
+    order:
+      - file.name
+      - summary
+      - persona
+      - type
+      - tags`
+    }
+];
+
+/** The standard template as earlier releases wrote it into the config folder. */
+export const LEGACY_NOTES_DASHBOARD = `filters: 'status == "processed"'
 views:
   - type: table
     name: Notes Dashboard
@@ -444,9 +458,7 @@ views:
       - persona
       - type
       - tags
-      - processed`
-    }
-];
+      - processed`;
 
 // Default folder for configuration files (within the main plugin folder)
 export const DEFAULT_CONFIG_FOLDER = `${DEFAULT_PLUGIN_FOLDER}/Config`;
@@ -1761,7 +1773,7 @@ The YAML content follows the Obsidian Bases format: a \`filters\` entry and a \`
 
 ### Properties
 
-- Use a property name as it is written in the note's properties, for example \`status\`, \`summary\`, \`persona\`, \`type\`, \`processed\`, \`source\`, \`source_url\`, \`model\`.
+- Use a property name as it is written in the note's properties, for example \`status\`, \`summary\`, \`persona\`, \`type\`, \`source\`, \`source_url\`, \`model\`.
 - File properties: \`file.name\`, \`file.tags\`, \`file.ctime\`, \`file.mtime\`.
 
 ### Filters

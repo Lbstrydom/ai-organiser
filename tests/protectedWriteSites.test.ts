@@ -41,6 +41,7 @@ const MANIFEST: Record<string, Entry> = {
 	'src/services/noteEdit/noteWritePort.ts': { count: 3, cls: 'guarded', exempt: 2, reason: 'the seam; asserts writability before any editor or vault write (the editor retry, setValue, is one more write after that same check)' },
 	'src/utils/tagUtils.ts': { count: 3, cls: 'guarded', exempt: 0, reason: 'the tag writers go through writeNote (guarded at entry and again at the write); saveAllTags guards its target; the rest is the tags output file' },
 	'src/utils/frontmatterUtils.ts': { count: 1, cls: 'guarded', reason: 'updateAIOMetadata guards before processFrontMatter' },
+	'src/services/projects/projectStatusWrite.ts': { count: 2, cls: 'guarded', reason: 'the project status pick calls assertWritableActive before vault.process and the processFrontMatter fallback' },
 	'src/services/aiStatusMove.ts': { count: 1, cls: 'guarded', reason: 'the reviewed move of AI marks calls assertWritableActive before vault.process; protected folders are never scanned' },
 	'src/services/guide/guideNote.ts': { count: 2, cls: 'guarded', reason: 'the guide note is made only after assertWritable on its path; a note that is there goes through applyNoteEdit' },
 	'src/utils/editorUtils.ts': { count: 2, cls: 'guarded', reason: 'editor helpers call guardActiveNote' },

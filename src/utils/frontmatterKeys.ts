@@ -130,11 +130,16 @@ export function renameFrontmatterScalarKey(text: string, key: string, newKey: st
         (after) => after[newKey] === current && !Object.hasOwn(after, key));
 }
 
+/** Remove one top-level one-line scalar key with its line. Same refusals as `replaceFrontmatterScalar`. */
+export function removeFrontmatterScalar(text: string, key: string, accepts: (value: string) => boolean): Result<string> {
+    return rewriteScalarLine(text, key, accepts, () => null, (after) => !Object.hasOwn(after, key));
+}
+
 interface ScalarLine { prefix: string; value: string; trailer: string }
 
 function rewriteScalarLine(
     text: string, key: string, accepts: (value: string) => boolean,
-    build: (line: ScalarLine) => string, verify: (after: Record<string, unknown>) => boolean,
+    build: (line: ScalarLine) => string | null, verify: (after: Record<string, unknown>) => boolean,
 ): Result<string> {
     const region = findFrontmatter(text);
     if (region === null || region === 'unclosed') return err('frontmatter-key-not-replaceable');
@@ -150,9 +155,11 @@ function rewriteScalarLine(
     if (hits.length !== 1) return err('frontmatter-key-not-replaceable');
     const m = scalarLine.exec(lines[hits[0]]);
     if (!m || m[3].trim() !== current) return err('frontmatter-key-not-replaceable');
-    lines[hits[0]] = build({ prefix: m[1], value: current, trailer: `${m[4]}${m[5]}` });
+    const built = build({ prefix: m[1], value: current, trailer: `${m[4]}${m[5]}` });
+    if (built === null) lines.splice(hits[0], 1);
+    else lines[hits[0]] = built;
     const out = text.slice(0, region.bodyStart) + lines.join('\n') + text.slice(region.closerStart);
-    const after = readFrontmatterRecord(out);
+    const after = readFrontmatterRecord(out) ?? (built === null && frontmatterText(out).trim() === '' ? {} : null);
     if (!after || !verify(after)) return err('frontmatter-key-not-replaceable');
     return ok(out);
 }

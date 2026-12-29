@@ -1469,7 +1469,7 @@ async function assembleTranslatedOutput(
     // Step 6: Post-op metadata refresh (FIX-04 status flip + FIX-05 word_count)
     const file = plugin.app.vault.getAbstractFileByPath(snapshot.filePath);
     if (file instanceof TFile) {
-        await markNoteProcessed(plugin, file, {}, { contentForWordCount: next });
+        await markNoteProcessed(plugin, file);
     }
 
     // Step 7: Show completion notice

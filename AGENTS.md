@@ -74,6 +74,7 @@ so treat them as more than style.
 - **officeparser is reached only through `services/officeParsing.ts`, and never gets a PDF** (its bundled pdf.js is old and loads a worker from a CDN). Read a PDF with Obsidian's pdf.js (`loadPdfJs`).
 
 **Writes and egress**
+- **`status` is the person's.** The plugin writes its own processing mark to `aio-status` (`core/aiStatus.ts`); only a person's pick or a reviewed edit writes `status`.
 - **Every command note-write goes through `applyNoteEdit`**, in every file of `src/commands/`, checked by a tool or not: never a direct
   `editor.setValue` / `replaceRange` / `vault.modify`. ESLint catches it only in the six command files listed in `eslint.config.mjs` and in
   `src/services/multiSource/`. After any wait (an AI, a window) hold the note and use `writeResult`: a tab keeps its editor when another note is opened in it. -> [content-pipeline](docs/features/content-pipeline.md)

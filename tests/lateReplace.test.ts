@@ -187,7 +187,7 @@ describe('integrate pending content', () => {
         expect(note.includes('My own words.')).toBe(placement === 'append' || placement === 'cursor');
         expect(note.split('## References')[1].split('## Pending')[0]).toContain(LINK);
         expect(pendingOf(note).trim()).toBe('');
-        expect(at.marked.map((m) => [m[1], m[3].contentForWordCount])).toEqual([[d.files.asked, note]]);
+        expect(at.marked.map((m) => m[1])).toEqual([d.files.asked]);
         expect(d.plugin.analyzeAndTagNote).toHaveBeenCalledWith(d.files.asked, note);
     });
     it.each(PLACES.flatMap((p) => [[p, 'while the AI works'], [p, 'while its window is open']]))('%s: another note opened %s stays as it is, and the asked note gets the text and the tags', async (placement, when) => {

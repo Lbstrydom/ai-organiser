@@ -11,7 +11,7 @@ export const RARE_ROWS: Readonly<Record<string, Names>> = {
     'tagging': (t) => { const a = t.settings.tagging; return [t.questions.themes.name, a.excludedFiles]; },
     'sub-digitisation': (t) => { const a = t.settings.digitisation; return [a.offerCompression, a.threshold]; },
     'sub-sketch': (t) => { const a = t.settings.sketch; return [a.outputFolder]; },
-    'sub-bases': (t) => { const a = t.settings.bases; return [a.autoDetectContentType, a.aiStatusProperty, a.moveMarksAction, a.migrateAction]; },
+    'sub-bases': (t) => { const a = t.settings.bases; return [a.autoDetectContentType, a.moveMarksAction, a.migrateAction]; },
     'sub-audio': (t) => { const a = t.recording; return [a.settingsEmbed, a.settingsQuality]; },
     'meeting-minutes': (t) => { const a = t.settings.minutes; return [a.outputFolder, a.defaultTimezone, a.gtdOverlay, a.oversizedBehavior]; },
     'sub-plaud-import': (t) => { const a = t.plaudImport; return [a.folderName, t.recordingCleanup.settingName]; },

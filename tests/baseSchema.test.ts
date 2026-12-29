@@ -62,7 +62,7 @@ describe('toNativeBase', () => {
     it('the new default template is native and is returned unchanged', () => {
         const content = DEFAULT_BASES_TEMPLATES[0].content;
         expectNative(load(content));
-        expect(load(content).filters).toBe('status == "processed"');
+        expect(load(content).filters).toBe('(status == "processed" || note["aio-status"] == "processed")');
         expect(toNativeBase(content)).toBe(content);
     });
 
@@ -183,7 +183,7 @@ describe('dashboards are created in the native schema', () => {
             expect(await service.createDashboard({ template: 'Notes Dashboard', folder })).toBe(true);
             const doc = load(created());
             expectNative(doc);
-            expect(doc.filters).toEqual({ and: ['file.inFolder("Projects/Alpha")', 'status == "processed"'] });
+            expect(doc.filters).toEqual({ and: ['file.inFolder("Projects/Alpha")', '(status == "processed" || note["aio-status"] == "processed")'] });
             expect(doc.views[0].order[0]).toBe('file.name');
         },
     );
@@ -193,7 +193,7 @@ describe('dashboards are created in the native schema', () => {
         expect(await service.createDashboard({ template: 'Notes Dashboard', folder })).toBe(true);
         const doc = load(created());
         expectNative(doc);
-        expect(doc.filters).toBe('status == "processed"');
+        expect(doc.filters).toBe('(status == "processed" || note["aio-status"] == "processed")');
     });
 
     it('a pasted template-dialect custom dashboard is written native', async () => {

@@ -8,7 +8,6 @@ import { AdapterType } from '../services/adapters';
 import { SupportedLanguage, DEFAULT_LANGUAGE } from '../i18n';
 import { OversizedBehavior, MinutesStyle, DEFAULT_MINUTES_STYLE, MEDIA_SIZE_WARN_BYTES, DEFAULT_RECORDING_FOLDER, AZURE_SPEECH_MAX_SPEAKERS_MIN, AZURE_SPEECH_MAX_SPEAKERS_MAX } from './constants';
 import type { KindleSyncState } from '../services/kindle/kindleTypes';
-import type { AiStatusProperty } from './aiStatus';
 import { FEATURE_REGISTRY, type FeatureId } from './features';
 import { isResumeIntent, type ResumeIntent } from './resumeIntent';
 import { normaliseContexts } from '../services/inboxSweep/sweepContexts';
@@ -281,8 +280,6 @@ export interface AIOrganiserSettings {
     // === OBSIDIAN BASES INTEGRATION ===
     enableStructuredMetadata: boolean;   // Use structured frontmatter properties for Bases
     autoDetectContentType: boolean;      // Auto-classify content type
-    /** Where the AI's processing mark is kept: the shared `status` (default, unchanged) or the plugin-owned `aio-status` (opt-in) */
-    aiStatusProperty: AiStatusProperty;
 
     // Mobile Settings
     mobileProviderMode: 'auto' | 'cloud-only' | 'custom';
@@ -1117,7 +1114,6 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     // Bases Integration Defaults
     enableStructuredMetadata: true,                     // Enable by default
     autoDetectContentType: true,                        // Auto-classify content
-    aiStatusProperty: 'status',                         // Opt-in only: the mark stays in `status` unless the user moves it
     
     mobileProviderMode: 'auto',
     mobileFallbackProvider: 'claude',
@@ -1951,10 +1947,8 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (typeof o.meetingActionsDeviceId !== 'string') o.meetingActionsDeviceId = '';
     }
 
-    // The AI mark's property: anything but an explicit opt-in is the shared `status` (fail closed to the old behaviour).
-    if (oldSettings.aiStatusProperty !== undefined && oldSettings.aiStatusProperty !== 'status' && oldSettings.aiStatusProperty !== 'aio-status') {
-        oldSettings.aiStatusProperty = 'status';
-    }
+    // The AI mark is always kept in `aio-status` now: the earlier choice is gone
+    delete oldSettings.aiStatusProperty;
 
     // Migrate old Ollama settings to local
     if (oldSettings.serviceType === 'ollama') {

@@ -7,8 +7,9 @@ import { App, TFolder, Notice } from 'obsidian';
 import * as yaml from 'js-yaml';
 import type AIOrganiserPlugin from '../main';
 import type { BasesTemplate } from './configurationService';
+import { DEFAULT_BASES_TEMPLATES, LEGACY_NOTES_DASHBOARD } from './configurationService';
 import { logger } from '../utils/logger';
-import { aiStatusKey, retargetStatusFilter } from '../core/aiStatus';
+import { retargetStatusFilter } from '../core/aiStatus';
 
 function isMapping(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -201,6 +202,10 @@ export interface DashboardCreationOptions {
     folder: TFolder;
 }
 
+/** The standard template an earlier release wrote into the config folder is read as today's: its column stays empty now. */
+const currentContent = (content: string): string =>
+    content.replace(/\r\n/g, '\n').trim() === LEGACY_NOTES_DASHBOARD ? DEFAULT_BASES_TEMPLATES[0].content : content;
+
 /**
  * Dashboard Service for creating Bases dashboard files
  */
@@ -225,11 +230,13 @@ export class DashboardService {
 
         try {
             // Get template from config service
-            const template = await this.plugin.configService.getBasesTemplateByName(options.template);
-            if (!template) {
+            const found = await this.plugin.configService.getBasesTemplateByName(options.template);
+            if (!found) {
                 new Notice(`Template not found: ${options.template}`);
                 return false;
             }
+
+            const template = { ...found, content: currentContent(found.content) };
 
             // Determine file name
             const fileName = options.customFileName || template.fileName;
@@ -248,8 +255,8 @@ export class DashboardService {
             }
 
             // Write the native Bases schema (a template-dialect document is converted), scoped to the folder
-            // With the AI mark moved to `aio-status`, a template's `status == "processed"` filter follows it (unchanged otherwise).
-            const content = this.injectFolderFilter(retargetStatusFilter(toNativeBase(template.content), aiStatusKey(this.plugin.settings)), options.folder.path);
+            // A template's `status == "processed"` filter also finds the mark in `aio-status`.
+            const content = this.injectFolderFilter(retargetStatusFilter(toNativeBase(template.content)), options.folder.path);
 
             // Create dashboard file
             await this.app.vault.create(filePath, content);

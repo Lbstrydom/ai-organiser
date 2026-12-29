@@ -17,8 +17,6 @@ export const AIO_META = {
     /** Content type classification: 'note' | 'research' | 'meeting' | 'project' | 'reference' */
     TYPE: 'type',
 
-    /** ISO timestamp of last AI processing */
-    PROCESSED: 'processed',
 
     /** LLM model used (e.g., 'gpt-4o', 'claude-3-5-sonnet') */
     MODEL: 'model',
@@ -29,11 +27,7 @@ export const AIO_META = {
     /** Original URL if web content */
     SOURCE_URL: 'source_url',
 
-    /** Approximate word count */
-    WORD_COUNT: 'word_count',
 
-    /** Detected content language */
-    LANGUAGE: 'language',
 
     /** Persona ID used for summarization (e.g., 'brief', 'study') */
     PERSONA: 'persona',

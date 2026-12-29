@@ -1,6 +1,6 @@
 /**
- * Upgrade metadata (MigrationService.migrateNote) and the `status` property: the plugin's processing mark is written only
- * over no status or its own mark. A user's status and any adopted note's status survive, even with "Overwrite existing".
+ * Upgrade metadata (MigrationService.migrateNote): the mark goes to `aio-status`; `status` is the person's and is never
+ * written, even with "Overwrite existing". No `processed`, `word_count` or `language`.
  */
 import { describe, it, expect, vi } from 'vitest';
 import { TFile } from 'obsidian';
@@ -24,31 +24,12 @@ function setup(initial: Fm) {
 
 const overwrite = { overwriteExisting: true, extractSummary: false } as never;
 
-describe('Upgrade metadata keeps a status that is not the AI mark', () => {
-    it('writes the mark over no status, and over its own mark when overwriting (unchanged behaviour)', async () => {
-        const none = setup({ tags: ['a'] });
-        await none.service.migrateNote(none.file, overwrite);
-        expect(none.fm.status).toBe('processed');
-        const own = setup({ status: 'pending', tags: ['a'] });
-        await own.service.migrateNote(own.file, overwrite);
-        expect(own.fm.status).toBe('processed');
-    });
-
-    it('never replaces a user status, even with Overwrite existing metadata', async () => {
-        for (const status of ['active', 'draft', 'Processed']) {
-            const w = setup({ status, tags: ['a'] });
+describe('Upgrade metadata never writes status', () => {
+    it('writes the mark to aio-status, over no status, the old mark and the person\'s own word alike', async () => {
+        for (const initial of [{}, { status: 'pending' }, { status: 'active' }, { status: 'draft' }, { 'aio-role': 'project' }]) {
+            const w = setup({ ...initial, tags: ['a'] });
             await w.service.migrateNote(w.file, overwrite);
-            expect(w.fm.status).toBe(status);
-            expect(w.fm.word_count).toBeDefined();
+            expect(w.fm).toEqual({ ...initial, tags: ['a'], 'aio-status': 'processed' });
         }
-    });
-
-    it('never writes a status on an adopted project, area or container', async () => {
-        const project = setup({ 'aio-role': 'project', tags: ['a'] });
-        await project.service.migrateNote(project.file, overwrite);
-        expect(project.fm.status).toBeUndefined();
-        const area = setup({ 'aio-role': 'area', status: 'processed', tags: ['a'] });
-        await area.service.migrateNote(area.file, overwrite);
-        expect(area.fm.status).toBe('processed');
     });
 });
