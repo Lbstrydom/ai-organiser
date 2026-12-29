@@ -2277,9 +2277,10 @@ export default class AIOrganiserPlugin extends Plugin {
             await runtime.service.enqueue(async () => {
                 const fresh = migrateOldSettings(await this.loadData());
                 if (!fresh) return;
-                const s = this.settings;
-                s.aiWorkspaces = (fresh.aiWorkspaces as typeof s.aiWorkspaces | undefined) ?? s.aiWorkspaces;
-                s.aiWorkspaceLiveRevocations = (fresh.aiWorkspaceLiveRevocations as typeof s.aiWorkspaceLiveRevocations | undefined) ?? s.aiWorkspaceLiveRevocations;
+                const synced = (fresh.aiWorkspaces as typeof this.settings.aiWorkspaces | undefined) ?? {};
+                const kept = runtime.service.applySynced(synced, (fresh.aiWorkspaceLiveRevocations as typeof this.settings.aiWorkspaceLiveRevocations | undefined) ?? []);
+                // What was kept goes back into the file, and only that: the rest stays as the other device wrote it.
+                if (kept) await saveSettingsData(this, { ...fresh, aiWorkspaces: this.settings.aiWorkspaces });
                 runtime.service.bumpEpoch();
             });
             runtime.externalChange();

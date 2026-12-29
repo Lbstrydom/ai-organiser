@@ -19,7 +19,7 @@ import { checkLiveFolder, liveFileName, verifyLiveFile, writeLiveFile, type Inte
 import type { LiveStatus } from './liveStatus';
 import { stripWorkspaceBlock } from './workspaceBlock';
 import type { PackNotes } from './workspaceService';
-import { emptyWorkspace, normaliseWorkspace, type LiveApproval, type PendingRevocation, type WorkspaceRecord } from './workspaceRecord';
+import { emptyWorkspace, mergeSyncedWorkspaces, normaliseRevocations, normaliseWorkspace, type LiveApproval, type PendingRevocation, type WorkspaceRecord } from './workspaceRecord';
 import { toForwardSlashes } from '../../utils/typeGuards';
 
 export interface LiveEnv {
@@ -152,6 +152,19 @@ export class LivePackService {
             logger.error('AiWorkspaces', 'Could not read the live pack sources', e);
             return err('project-not-found');
         }
+    }
+
+    /**
+     * Take over settings synced from another device; true when something kept here was missing from them. A turn-off still waiting on
+     * this computer is kept too: only this computer finishes it.
+     */
+    applySynced(synced: Record<string, WorkspaceRecord>, revocations: PendingRevocation[]): boolean {
+        const s = this.env.settings();
+        const me = this.env.deviceId();
+        s.aiWorkspaceLiveRevocations = normaliseRevocations([...revocations, ...s.aiWorkspaceLiveRevocations.filter((r) => r.deviceId === me)]);
+        const merged = mergeSyncedWorkspaces(s.aiWorkspaces, synced, s.aiWorkspaceLiveRevocations, me);
+        s.aiWorkspaces = merged;
+        return Object.keys(merged).some((id) => merged[id] !== synced[id]);
     }
 
     /** Run a job in the live pack queue (for settings applied from another device, so they never interleave with a consent change). */
