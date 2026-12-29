@@ -34,7 +34,9 @@ describe('the write', () => {
     it('changes only the status line, or adds it', () => {
         expect(withStatus('---\r\nz: 1 # keep\r\nstatus: planning\r\na: "2"\r\n---\r\nBody', 'on hold')).toBe('---\r\nz: 1 # keep\r\nstatus: on hold\r\na: "2"\r\n---\r\nBody');
         expect(withStatus('---\naio-role: project\n---\nB', 'done')).toBe('---\naio-role: project\nstatus: done\n---\nB');
-        expect(withStatus('---\nstatus: [a, b]\n---\n', 'done')).toBeNull();
+        expect(withStatus('---\nk: "keep"\nstatus:\nz: 1\n---\n', 'done')).toBe('---\nk: "keep"\nstatus: done\nz: 1\n---\n');
+        expect(withStatus('---\r\nstatus:\r\n  - a\r\n  - b\r\nk: "keep"\r\n---\r\n', 'done')).toBe('---\r\nstatus: done\r\nk: "keep"\r\n---\r\n');
+        expect(withStatus('---\n"status": [a]\n---\n', 'done')).toBeNull();
     });
 
     function world(text: string) {
@@ -47,14 +49,14 @@ describe('the write', () => {
         return { app, fm, text: () => now };
     }
 
-    it('falls back to Obsidian\'s property writer for a list value', async () => {
-        const w = world('---\nstatus: [a]\n---\n');
+    it('falls back to Obsidian\'s property writer when a line edit cannot do it', async () => {
+        const w = world('---\n"status": [a]\n---\n');
         expect((await setProjectStatus(w.app as never, createTFile('P.md') as never, 'done')).ok).toBe(true);
         expect(w.fm.status).toBe('done');
     });
 
     it('does not write a note that moved into a protected folder while the write was on its way', async () => {
-        for (const text of ['---\nstatus: active\n---\n', '---\nstatus: [a]\n---\n']) {
+        for (const text of ['---\nstatus: active\n---\n', '---\n"status": [a]\n---\n']) {
             setActiveProtection(() => ['Locked']);
             const w = world(text);
             const file = createTFile('P.md') as unknown as { path: string };
@@ -111,6 +113,15 @@ describe('the button', () => {
         w.frontmatter['aio-role'] = 'area';
         w.buttons.refresh();
         expect(document.querySelector('[role="menu"]')).toBeNull();
+    });
+
+    it('keeps the keyboard on the button when the status redraws it', () => {
+        const w = world({ 'aio-role': 'project', status: 'active' });
+        w.containerEl.querySelector('button')!.focus();
+        w.frontmatter.status = 'done';
+        w.buttons.refresh();
+        expect(document.activeElement).toBe(w.containerEl.querySelector('button'));
+        expect(document.activeElement?.textContent).toContain('Done');
     });
 
     it('leaves Source mode alone', () => {

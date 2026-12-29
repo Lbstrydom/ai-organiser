@@ -167,7 +167,10 @@ export class ProjectStatusButtons {
             this.menuButton = button;
             this.closeMenu = openStatusMenu(button, t, status, Platform.isPhone, (choice) => { void this.write(file, choice); });
         });
+        // A pick redraws the button: the keyboard stays on it
+        const focused = host.contains(title.ownerDocument.activeElement);
         host.replaceChildren(button);
+        if (focused) button.focus();
         return host;
     }
 

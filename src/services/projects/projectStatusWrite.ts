@@ -6,7 +6,7 @@
 import { App, TFile } from 'obsidian';
 import { err, ok, type Result } from '../../core/result';
 import { assertWritableActive, PROTECTED_PATH_ERROR } from '../../core/protectedPaths';
-import { insertFrontmatterKeys, replaceFrontmatterScalar } from '../../utils/frontmatterKeys';
+import { insertFrontmatterKeys, readFrontmatterRecord, replaceFrontmatterScalar, yamlScalar } from '../../utils/frontmatterKeys';
 import { saveOpenViews, untilViewsShow } from '../../utils/frontmatterUtils';
 import { logger } from '../../utils/logger';
 
@@ -15,7 +15,23 @@ export function withStatus(text: string, status: string): string | null {
     const replaced = replaceFrontmatterScalar(text, 'status', () => true, status);
     if (replaced.ok) return replaced.value;
     const inserted = insertFrontmatterKeys(text, [['status', status]]);
-    return inserted.ok ? inserted.value.text : null;
+    return inserted.ok ? inserted.value.text : overEmptyOrList(text, status);
+}
+
+/** An empty or list `status`: its own lines give way to one line. Null unless every other property reads as before. */
+function overEmptyOrList(text: string, status: string): string | null {
+    const before = readFrontmatterRecord(text);
+    const lines = text.split('\n');
+    const close = lines.findIndex((l, i) => i > 0 && /^(?:---|\.\.\.)[ \t]*\r?$/.test(l));
+    const at = lines.findIndex((l, i) => i > 0 && i < close && /^status[ \t]*:/.test(l));
+    if (!before || at === -1) return null;
+    let end = at + 1;
+    while (end < close && /^(?:[ \t]+\S|-(?:\s|$))/.test(lines[end])) end++;
+    lines.splice(at, end - at, `status: ${yamlScalar(status)}${lines[at].endsWith('\r') ? '\r' : ''}`);
+    const out = lines.join('\n');
+    const after = readFrontmatterRecord(out);
+    const others = (record: Record<string, unknown>): string => JSON.stringify({ ...record, status: undefined });
+    return after?.status === status && others(after) === others(before) ? out : null;
 }
 
 export async function setProjectStatus(app: App, file: TFile, status: string): Promise<Result<void>> {
