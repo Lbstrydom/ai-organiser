@@ -155,6 +155,40 @@ Works with **14 cloud providers** and **5+ local options** — pick what fits yo
 
 ---
 
+## Privacy, network use and accounts
+
+**No telemetry and no ads.** The plugin has no server of its own. Your notes stay on your device until you use a feature that sends text, audio or pictures to a service you chose. Folders you exclude are left out of search indexing, and protected folders are never changed.
+
+**Accounts and cost.** The plugin is free. AI features need an account and an API key with a provider you choose, and most providers charge for use. With a local model (Ollama, LM Studio and similar) no account is needed.
+
+**Online services.** Each one is contacted only when you use the feature named.
+
+| Service | Why it is used |
+|---|---|
+| The AI provider you choose (see [Supported Providers](#supported-providers)), or your own Azure resource | Summaries, chat, tags, translation, minutes, transcription, spoken audio, reading pictures and PDFs, and the search index |
+| Deepgram | Telling speakers apart in a recording, if you turn it on |
+| Voyage AI, Cohere | Search index and picture search, if you choose them |
+| Web pages, PDF links and Google Drive links | Fetching what you ask to summarise or read |
+| Jina Reader (`r.jina.ai`) | Reading a web page that cannot be read directly. It receives the page address |
+| Bright Data, Tavily, Claude web search | Web research, with your own key |
+| YouTube, DuckDuckGo | Video captions, and finding resources |
+| Amazon | Kindle highlights, if you connect your Amazon account |
+| Your own Google Apps Scripts (`script.google.com`) | Newsletters from Gmail, Google Tasks and Drive folder lists, if you set them up |
+| Plaud | Bringing in your recordings, through Plaud's own command-line tool |
+| Hugging Face, jsDelivr | Downloading the built-in search model and the files that run it, only after you turn that model on |
+
+**Files outside your vault (desktop only).** Each of these is off, or does nothing, until you choose the file or folder or start the action.
+
+- **Files you pick** in a system window (audio, documents, OneDrive files) are read, and exports are saved where you choose.
+- **Audio**: long recordings are cut and compressed in the system's temporary folder with FFmpeg, if you have it installed. The temporary files are removed afterwards.
+- **Kindle Scribe and Import from Claude** read new files from the folder you choose. The Kindle clean-up moves older copies to the bin only when you ask it to.
+- **Large-file offload** copies a file into your Google Drive for desktop folder, then moves the vault copy to the bin.
+- **Live pack** keeps one file up to date in a Google Drive for desktop folder, for a project you choose to share with an AI app.
+- **Plaud** starts Node.js and Plaud's command-line tool on your computer. The setup window can install that tool (`npm install -g @plaud-ai/cli`) and sign you in, only when you click.
+- **Read-only connector** is a small local program that you can add to an AI app yourself. It reads only the notes inside the scope you set, and it can save new files to your vault only if you turn that on.
+
+---
+
 ## Mobile
 
 Works on iOS and Android — cloud providers, touch-optimized modals, audio recording with automatic codec negotiation, RAM-aware indexing.

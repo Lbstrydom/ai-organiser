@@ -23,6 +23,14 @@ export function pdfSourceKind(value: string, inVault: (path: string) => boolean)
     return 'vault';
 }
 
+/**
+ * Whether a ticked PDF is looked up in the vault. Only a path the person typed or chose may be read from the computer: one written in
+ * the note can come from somebody else, and on Windows opening `//server/x.pdf` signs in to that server.
+ */
+export function pdfIsInVault(value: string, chosen: boolean, inVault: (path: string) => boolean): boolean {
+    return chosen ? pdfSourceKind(value, inVault) === 'vault' : !isWebAddress(value);
+}
+
 /** The id of a Google Drive file link (`/file/d/ID`, `open?id=`, `uc?id=`), else null. */
 export function driveFileId(url: string): string | null {
     try {

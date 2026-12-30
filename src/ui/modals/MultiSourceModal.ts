@@ -12,7 +12,7 @@
 import { markJob } from '../components/jobNotice';
 import { shownStyleName } from '../../utils/styleNames';
 import { App, Modal, Notice, Platform, Setting, setIcon } from 'obsidian';
-import { cleanSourceText, isWebAddress, pdfSourceKind } from '../../utils/pdfSource';
+import { cleanSourceText, isWebAddress, pdfIsInVault } from '../../utils/pdfSource';
 import { getElectron } from '../../utils/desktopRequire';
 import { keepFieldsNamed } from '../utils/domUtils';
 import type AIOrganiserPlugin from '../../main';
@@ -864,7 +864,7 @@ export class MultiSourceModal extends Modal {
                 youtube: Array.from(this.selectedYoutube),
                 pdfs: Array.from(this.selectedPdfs).map(path => ({
                     path,
-                    isVaultFile: pdfSourceKind(path, p => this.app.vault.getAbstractFileByPath(p.replace(/^\//, '')) !== null) === 'vault'
+                    isVaultFile: pdfIsInVault(path, this.manualPdfs.includes(path), p => this.app.vault.getAbstractFileByPath(p.replace(/^\//, '')) !== null)
                 })),
                 documents: Array.from(this.selectedDocuments).map(path => ({
                     path,

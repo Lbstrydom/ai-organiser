@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cleanSourceText, driveFileId, fileUrl, looksLikePdf, pdfSourceKind } from '../src/utils/pdfSource';
+import { cleanSourceText, driveFileId, fileUrl, looksLikePdf, pdfIsInVault, pdfSourceKind } from '../src/utils/pdfSource';
 
 const none = () => false;
 
@@ -15,6 +15,15 @@ describe('pdfSource', () => {
         expect(pdfSourceKind('Folder/a.pdf', none)).toBe('vault');
         expect(pdfSourceKind('/Folder/a.pdf', () => true)).toBe('vault');
         expect(pdfSourceKind('https://example.com/a.pdf', none)).toBe('url');
+    });
+
+    it('never reads a path from the computer because a note names it, only because the person chose it', () => {
+        for (const path of ['file://files.example.test/s/a.pdf', '//files.example.test/s/a.pdf', '\\\\files.example.test\\s\\a.pdf', 'C:/a.pdf', '/home/a.pdf']) {
+            expect(pdfIsInVault(path, false, none)).toBe(true);
+            expect(pdfIsInVault(path, true, none)).toBe(false);
+        }
+        expect(pdfIsInVault('Folder/a.pdf', false, none)).toBe(true);
+        expect(pdfIsInVault('https://example.com/a.pdf', false, none)).toBe(false);
     });
 
     it('reads the file id of a Drive link', () => {
