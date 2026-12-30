@@ -214,6 +214,27 @@ export function buildOneDriveEmbedBlock(
 // written before that rounding existed, or hand-edited, must still parse.
 const MARKER_RE = /<!-- onedrive-embed: source="([^"]*)" vault="([^"]*)" mtime="(\d+(?:\.\d+)?)" -->/g;
 
+/** Where the copies are kept in the vault. */
+export const ONEDRIVE_EMBED_FOLDER = 'AI-Organiser/OneDrive Embeds';
+
+const segmentsOf = (path: string): string[] => path.replace(/\\/g, '/').toLowerCase().split('/');
+
+function isInside(path: string, folder: string): boolean {
+    const [inner, outer] = [segmentsOf(path), segmentsOf(folder)];
+    return inner.length > outer.length && !inner.includes('..') && outer.every((s, i) => s === inner[i]);
+}
+
+/**
+ * Whether a marker may be refreshed. The note can come from somebody else, so its source is touched only when it is in a OneDrive folder
+ * of this computer or was chosen here, and only the plugin's own copy of the same type is replaced.
+ */
+export function mayRefreshEmbed(marker: OneDriveEmbedMarker, oneDriveFolders: readonly string[], chosenHere: (path: string) => boolean): boolean {
+    const extension = (path: string): string => /\.([^./\\]+)$/.exec(path)?.[1].toLowerCase() ?? '';
+    return isInside(marker.vaultPath, ONEDRIVE_EMBED_FOLDER)
+        && extension(marker.source) === extension(marker.vaultPath)
+        && (oneDriveFolders.some((folder) => isInside(marker.source, folder)) || chosenHere(marker.source));
+}
+
 /** Find every `onedrive-embed` marker in note content, in document order. */
 export function parseOneDriveEmbedMarkers(content: string): OneDriveEmbedMarker[] {
     const markers: OneDriveEmbedMarker[] = [];

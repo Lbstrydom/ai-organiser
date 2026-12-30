@@ -3844,6 +3844,7 @@ export const en: Translations = {
         embedFailedNotice: "Couldn't embed the file — inserted as a link instead",
         refreshNoEmbedsNotice: "No OneDrive embeds found in this note",
         refreshUpToDateNotice: "All OneDrive embeds are up to date",
+        refreshNotOursNotice: "Some embeds were left alone, because their file is not in a OneDrive folder on this computer. Insert the file again to keep it up to date.",
         refreshConfirmTitle: "Update the OneDrive files in this note?",
         refreshConfirmBody: "These source files have changed since they were embedded. Refreshing replaces the copy stored in your vault with the current version:",
         refreshConfirmConfirm: "Refresh",

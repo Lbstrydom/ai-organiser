@@ -1,6 +1,7 @@
 import { App, Notice, TFile } from 'obsidian';
 import { toModelText } from '../../utils/excalidrawContent';
 import { getFs } from '../../utils/desktopRequire';
+import { rememberPickedFile, wasPickedHere } from '../../utils/pickedFiles';
 import { tryNativeFilePicker, openVaultFilePicker } from '../utils/filePickers';
 import type { ChatMode, ChatModeHandler, ModalContext, SendResult, ActionDescriptor, ActionCallbacks, FreeChatCallbacks } from './ChatModeHandler';
 import type { Translations } from '../../i18n/types';
@@ -443,6 +444,7 @@ export class FreeChatModeHandler implements ChatModeHandler {
                 callbacks.notify(this.attachmentMessage(ctx, fileName, read.error));
                 return;
             }
+            rememberPickedFile(this.app, filePath);
             const text = read.value;
             if (!text.trim()) {
                 callbacks.notify(this.attachmentMessage(ctx, fileName, 'attachment-empty'));
@@ -700,7 +702,8 @@ export class FreeChatModeHandler implements ChatModeHandler {
         const isAbsolutePath = /^[A-Za-z]:[/\\]/.test(att.path) || att.path.startsWith('/');
         let read: Result<string>;
         if (isAbsolutePath) {
-            read = await this.readExternalAttachment(att.path);
+            // A saved chat is a note: its paths can be somebody else's, so only a file chosen on this computer is read again
+            read = wasPickedHere(this.app, att.path) ? await this.readExternalAttachment(att.path) : err('attachment-read-failed');
         } else {
             const file = this.app.vault.getAbstractFileByPath(att.path);
             read = file instanceof TFile ? await this.readVaultAttachment(file) : err('attachment-read-failed');

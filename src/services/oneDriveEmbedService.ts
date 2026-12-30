@@ -16,7 +16,7 @@ import { getFs } from '../utils/desktopRequire';
 import { ensureFolderExists, getAvailableFilePath, sanitizeFileName } from '../utils/minutesUtils';
 import { logger } from '../utils/logger';
 import { Result, ok, err } from '../core/result';
-import type { OneDriveEmbedMarker } from '../ui/utils/oneDriveLinkUtils';
+import { ONEDRIVE_EMBED_FOLDER, type OneDriveEmbedMarker } from '../ui/utils/oneDriveLinkUtils';
 import { assertWritableActive } from '../core/protectedPaths';
 
 /** 25 MB — matches this codebase's existing "large attachment" ceiling
@@ -25,7 +25,7 @@ import { assertWritableActive } from '../core/protectedPaths';
  *  into the vault. */
 export const ONEDRIVE_EMBED_MAX_BYTES = 25 * 1024 * 1024;
 
-export const ONEDRIVE_EMBED_FOLDER = 'AI-Organiser/OneDrive Embeds';
+export { ONEDRIVE_EMBED_FOLDER };
 
 export interface OneDriveEmbedCopy {
     vaultPath: string;
