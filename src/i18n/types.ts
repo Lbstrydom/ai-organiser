@@ -3773,6 +3773,7 @@ export interface Translations {
         embedFailedNotice: string;
         refreshNoEmbedsNotice: string;
         refreshUpToDateNotice: string;
+        refreshNotOursNotice: string;
         refreshConfirmTitle: string;
         refreshConfirmBody: string;
         refreshConfirmConfirm: string;

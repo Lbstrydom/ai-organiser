@@ -26,8 +26,11 @@ import { FreeChatModeHandler } from '../src/ui/chat/FreeChatModeHandler';
 import { createTFile } from './mocks/obsidian';
 import { en } from '../src/i18n/en';
 
-function setup(files: Record<string, ReturnType<typeof createTFile>> = {}) {
+function setup(files: Record<string, ReturnType<typeof createTFile>> = {}, picked: string[] = []) {
+    const kept: Record<string, unknown> = { 'ai-organiser-picked-files': picked };
     const app = {
+        loadLocalStorage: (k: string) => kept[k] ?? null,
+        saveLocalStorage: (k: string, v: unknown) => { kept[k] = v; },
         vault: {
             getAbstractFileByPath: (p: string) => files[p] ?? null,
             read: vi.fn(async () => ''),
@@ -84,8 +87,29 @@ describe('re-reading an attachment before a send', () => {
         expect(notices).toEqual([]);
     });
 
-    it('does not send the raw bytes of an external file that cannot be parsed', async () => {
+    it('never opens a file outside the vault because a saved chat names it', async () => {
+        for (const path of ['C:/Users/x/.ssh/id_rsa', '//files.example.test/share/x.txt', '/etc/passwd', '\\\\files.example.test\\share\\x.txt']) {
+            const { handler, ctx } = setup();
+            readFile.mockResolvedValue(Buffer.from('private words'));
+            restore(handler, path);
+            const sent = await handler.buildPrompt('q', '', ctx);
+            expect(readFile).not.toHaveBeenCalled();
+            expect(`${sent.stablePrefix ?? ''}${sent.prompt}`).not.toContain('private words');
+        }
+        expect(notices).toHaveLength(4);
+    });
+
+    it('reads a file again that was attached on this computer', async () => {
         const { handler, ctx } = setup();
+        readFile.mockResolvedValue(Buffer.from('my own words'));
+        await handler.addExternalAttachment('/outside/a.txt', ctx, { notify: vi.fn() });
+        restore(handler, '/outside/a.txt');
+        const sent = await handler.buildPrompt('q', '', ctx);
+        expect(`${sent.stablePrefix ?? ''}${sent.prompt}`).toContain('my own words');
+    });
+
+    it('does not send the raw bytes of an external file that cannot be parsed', async () => {
+        const { handler, ctx } = setup({}, ['/outside/a.docx']);
         readFile.mockResolvedValue(Buffer.from('PK-binary-bytes'));
         parseOffice.mockRejectedValue(new Error('bad zip'));
         restore(handler, '/outside/a.docx');

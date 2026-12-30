@@ -3,10 +3,11 @@ import { Platform, MarkdownView, Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import {
     detectOneDriveFolders, buildFileUrl, formatMarkdownLink,
-    classifyOneDriveEmbed, buildOneDriveEmbedBlock, buildOneDriveEmbedMarkerText, parseOneDriveEmbedMarkers,
+    classifyOneDriveEmbed, buildOneDriveEmbedBlock, buildOneDriveEmbedMarkerText, mayRefreshEmbed, parseOneDriveEmbedMarkers,
 } from '../ui/utils/oneDriveLinkUtils';
 import { tryNativeFilePicker, isNativeFilePickerAvailable } from '../ui/utils/filePickers';
 import { getPath } from '../utils/desktopRequire';
+import { rememberPickedFile, wasPickedHere } from '../utils/pickedFiles';
 import { OneDriveLinkModal, type PickOutcome, type ShareOutcome } from '../ui/modals/OneDriveLinkModal';
 import { OneDriveRefreshConfirmModal } from '../ui/modals/OneDriveRefreshConfirmModal';
 import { captureSnapshot, applyNoteEdit, type EditSnapshot } from '../services/noteEdit/applyNoteEdit';
@@ -103,6 +104,7 @@ export function runOneDriveLinkFlow(plugin: AIOrganiserPlugin, snapshot: EditSna
             if (embedKind !== 'file-url') {
                 const copyResult = await copyOneDriveFileIntoVault(app, absolutePath);
                 if (copyResult.ok) {
+                    rememberPickedFile(app, absolutePath);
                     const block = buildOneDriveEmbedBlock(
                         absolutePath, copyResult.value.vaultPath, copyResult.value.mtimeMs, embedKind,
                     );
@@ -181,13 +183,16 @@ export function runOneDriveRefreshFlow(plugin: AIOrganiserPlugin, snapshot: Edit
         return;
     }
 
-    const stale = findStaleOneDriveEmbeds(markers);
+    const folders = detectOneDriveFolders();
+    const own = markers.filter((m) => mayRefreshEmbed(m, folders, (path) => wasPickedHere(app, path)));
+    const stale = findStaleOneDriveEmbeds(own);
+    if (own.length < markers.length) new Notice(t.oneDriveLink.refreshNotOursNotice);
     if (stale.length === 0) {
-        new Notice(t.oneDriveLink.refreshUpToDateNotice);
+        if (own.length === markers.length) new Notice(t.oneDriveLink.refreshUpToDateNotice);
         return;
     }
 
-    const fileNames = stale.map((s) => s.marker.vaultPath.split('/').pop() ?? s.marker.vaultPath);
+    const fileNames = stale.map((s) => `${s.marker.vaultPath.split('/').pop() ?? s.marker.vaultPath} (${s.marker.source})`);
     new OneDriveRefreshConfirmModal(app, {
         title: t.oneDriveLink.refreshConfirmTitle,
         body: t.oneDriveLink.refreshConfirmBody,

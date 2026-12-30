@@ -113,7 +113,10 @@ function makeSnapshot(): EditSnapshot {
 
 function makePlugin(): any {
     return {
-        app: {},
+        app: {
+            loadLocalStorage: () => ['C:\\a\\report.pdf', 'C:\\a\\b.pptx'],
+            saveLocalStorage: vi.fn(),
+        },
         t: {
             oneDriveLink: {
                 pickerUnavailableNotice: 'Picker unavailable',
@@ -124,6 +127,7 @@ function makePlugin(): any {
                 embedFailedNotice: 'Embed failed',
                 refreshNoEmbedsNotice: 'No embeds found',
                 refreshUpToDateNotice: 'Up to date',
+                refreshNotOursNotice: 'Left alone',
                 refreshConfirmTitle: 'Refresh?',
                 refreshConfirmBody: 'These changed:',
                 refreshConfirmConfirm: 'Refresh',
@@ -463,6 +467,15 @@ describe('runOneDriveRefreshFlow (brainstormed 2026-07-15)', () => {
         expect(mockedFindStale).not.toHaveBeenCalled();
     });
 
+    it('never looks at a source that was not chosen here and is in no OneDrive folder', () => {
+        mockedFindStale.mockReturnValue([]);
+        runOneDriveRefreshFlow(makePlugin(), makeRefreshSnapshot(
+            '<!-- onedrive-embed: source="\\\\files.example.test\\s\\x.pdf" vault="AI-Organiser/OneDrive Embeds/x.pdf" mtime="1" -->',
+        ));
+        expect(mockedFindStale).toHaveBeenCalledWith([]);
+        expect(mockNotices).toEqual(['Left alone']);
+    });
+
     it('markers present but none stale fires refreshUpToDateNotice', () => {
         mockedFindStale.mockReturnValue([]);
         runOneDriveRefreshFlow(makePlugin(), makeRefreshSnapshot(NOTE_WITH_MARKER));
@@ -484,7 +497,7 @@ describe('runOneDriveRefreshFlow (brainstormed 2026-07-15)', () => {
         runOneDriveRefreshFlow(makePlugin(), makeRefreshSnapshot(NOTE_WITH_MARKER));
 
         expect(hoisted.state.refreshConfirmOptions).not.toBeNull();
-        expect(hoisted.state.refreshConfirmOptions!.fileNames).toEqual(['report.pdf']);
+        expect(hoisted.state.refreshConfirmOptions!.fileNames).toEqual(['report.pdf (C:\\a\\report.pdf)']);
     });
 
     it('confirming the refresh calls refreshOneDriveEmbed and applies a composite edit updating just the marker mtime', async () => {

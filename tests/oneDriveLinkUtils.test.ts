@@ -12,7 +12,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
     buildFileUrl, formatMarkdownLink, detectOneDriveFolders,
-    classifyOneDriveEmbed, buildOneDriveEmbedMarkerText, buildOneDriveEmbedBlock, parseOneDriveEmbedMarkers,
+    classifyOneDriveEmbed, buildOneDriveEmbedMarkerText, buildOneDriveEmbedBlock, mayRefreshEmbed, parseOneDriveEmbedMarkers,
 } from '../src/ui/utils/oneDriveLinkUtils';
 import { setRequireImpl } from './helpers/testUtils';
 
@@ -390,5 +390,29 @@ describe('buildOneDriveEmbedMarkerText / buildOneDriveEmbedBlock / parseOneDrive
         const parsed = parseOneDriveEmbedMarkers(raw);
         expect(parsed).toHaveLength(1);
         expect(parsed[0].mtimeMs).toBeCloseTo(1784046442609.943);
+    });
+});
+
+describe('mayRefreshEmbed', () => {
+    const folders = ['C:\\Users\\x/OneDrive'];
+    const may = (source: string, vaultPath = 'AI-Organiser/OneDrive Embeds/a.pdf', chosen: string[] = []) =>
+        mayRefreshEmbed({ source, vaultPath, mtimeMs: 1, raw: '' }, folders, (p) => chosen.includes(p));
+
+    it('takes a file in a OneDrive folder of this computer, or one chosen here', () => {
+        expect(may('C:\\Users\\x\\OneDrive\\Work\\a.pdf')).toBe(true);
+        expect(may('D:\\Work\\a.pdf', undefined, ['D:\\Work\\a.pdf'])).toBe(true);
+    });
+
+    it('refuses every other source', () => {
+        for (const source of ['D:\\Work\\a.pdf', '\\\\server\\s\\a.pdf', '//server/s/a.pdf', 'C:\\Users\\x\\OneDrive\\..\\a.pdf', 'C:\\Users\\x\\OneDriveOld\\a.pdf']) {
+            expect(may(source)).toBe(false);
+        }
+    });
+
+    it('replaces only the plugin\'s own copy, of the same type', () => {
+        const source = 'C:\\Users\\x\\OneDrive\\a.pdf';
+        expect(may(source, 'Notes/a.pdf')).toBe(false);
+        expect(may(source, 'AI-Organiser/OneDrive Embeds/../a.pdf')).toBe(false);
+        expect(may(source, 'AI-Organiser/OneDrive Embeds/a.md')).toBe(false);
     });
 });
